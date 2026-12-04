@@ -6,6 +6,7 @@ import {
   Calendar,
   Inbox,
   BadgeCheck,
+  CreditCard,
   Hourglass,
   ClipboardList,
   Megaphone,
@@ -101,6 +102,8 @@ export default function App() {
         return <Inbox {...iconProps} />;
       case 'badge-check':
         return <BadgeCheck {...iconProps} />;
+      case 'credit-card':
+        return <CreditCard {...iconProps} />;
       case 'hourglass':
         return <Hourglass {...iconProps} />;
       case 'clipboard-list':
@@ -413,7 +416,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* SECTION: ALUR PENDAFTARAN (5 TAHAP TIMELINE) */}
+        {/* SECTION: ALUR PENDAFTARAN (6 TAHAP TIMELINE TERMASUK 3. UPLOAD ADM. PSB 300) */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -427,44 +430,58 @@ export default function App() {
               onClick={() => setModalMode('cek')}
               className="text-xs font-bold text-[#0B4F32] hover:underline cursor-pointer"
             >
-              Cek Tahap Pendaftaran Santri →
+              Cek Tahap Pendaftaran & Upload adm. PSB 300 →
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {config.timeline.map((stage) => (
-              <div
-                key={stage.id}
-                onClick={() => setModalMode('cek')}
-                className={`group rounded-2xl bg-white p-5 border transition-all cursor-pointer flex flex-col justify-between ${
-                  stage.isActive
-                    ? 'border-[#0B4F32]/40 shadow-xs hover:border-[#0B4F32]'
-                    : 'border-stone-200/90 hover:border-stone-300'
-                }`}
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="w-9 h-9 rounded-xl bg-[#FDF8E7] border border-[#E5C158]/50 flex items-center justify-center">
-                      {renderTimelineIcon(stage.iconName)}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+            {config.timeline.map((stage) => {
+              const isAdmStage =
+                stage.id === 3 ||
+                stage.title.toLowerCase().includes('adm. psb 300') ||
+                stage.title.toLowerCase().includes('upload adm');
+              return (
+                <div
+                  key={stage.id}
+                  onClick={() => setModalMode('cek')}
+                  className={`group rounded-2xl bg-white p-5 border transition-all cursor-pointer flex flex-col justify-between ${
+                    isAdmStage
+                      ? 'border-[#C59B27] bg-[#FDF8E7]/40 shadow-xs hover:border-[#0B4F32]'
+                      : stage.isActive
+                      ? 'border-[#0B4F32]/40 shadow-xs hover:border-[#0B4F32]'
+                      : 'border-stone-200/90 hover:border-stone-300'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="w-9 h-9 rounded-xl bg-[#FDF8E7] border border-[#E5C158]/50 flex items-center justify-center">
+                        {renderTimelineIcon(stage.iconName)}
+                      </div>
+                      {stage.isActive && (
+                        <span className="text-[11px] font-bold text-[#0B4F32]">
+                          Tahap Berjalan
+                        </span>
+                      )}
                     </div>
-                    {stage.isActive && (
-                      <span className="text-[11px] font-bold text-[#0B4F32]">
-                        Tahap Berjalan
-                      </span>
-                    )}
+
+                    <h4 className="text-base font-extrabold text-[#0B4F32] pt-1">
+                      {stage.title}
+                    </h4>
+
+                    <div className="space-y-1 text-xs text-stone-600 leading-relaxed">
+                      <p>{stage.dateRange}</p>
+                      {stage.description && <p>{stage.description}</p>}
+                    </div>
                   </div>
 
-                  <h4 className="text-base font-extrabold text-[#0B4F32] pt-1">
-                    {stage.title}
-                  </h4>
-
-                  <div className="space-y-1 text-xs text-stone-600 leading-relaxed">
-                    <p>{stage.dateRange}</p>
-                    {stage.description && <p>{stage.description}</p>}
-                  </div>
+                  {isAdmStage && (
+                    <div className="pt-3 mt-3 border-t border-[#E5C158]/50 flex items-center justify-between text-[11px] font-extrabold text-[#0B4F32] group-hover:underline">
+                      <span>Upload di Cek PSB →</span>
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
@@ -685,6 +702,7 @@ export default function App() {
       <RegistrationModal
         mode={modalMode}
         onClose={() => setModalMode(null)}
+        onSwitchMode={(nextMode) => setModalMode(nextMode)}
         driveFolderName={config.driveConfig.folderName}
         formConfig={config.formConfig}
         onApplicantSaved={(app) => {

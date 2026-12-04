@@ -4,7 +4,13 @@ export interface TimelineStage {
   title: string;
   dateRange: string;
   description: string;
-  iconName: 'inbox' | 'badge-check' | 'hourglass' | 'clipboard-list' | 'megaphone';
+  iconName:
+    | 'inbox'
+    | 'badge-check'
+    | 'credit-card'
+    | 'hourglass'
+    | 'clipboard-list'
+    | 'megaphone';
   isActive: boolean;
 }
 
@@ -112,7 +118,10 @@ export interface SantriApplicant {
   address: string;
   previousSchool: string;
   bsiVaNumber?: string;
-  currentStage: 1 | 2 | 3 | 4 | 5;
+  examQueueNumber?: string;
+  paymentProofUrl?: string;
+  isPaymentVerified?: boolean;
+  currentStage: 1 | 2 | 3 | 4 | 5 | 6;
   verificationStatus: 'Menunggu Verifikasi' | 'Terverifikasi' | 'Perlu Perbaikan';
   examScore?: number;
   graduationStatus: 'Belum Ditentukan' | 'Lulus Seleksi' | 'Cadangan' | 'Tidak Lulus';

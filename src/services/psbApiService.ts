@@ -6,8 +6,8 @@ import {
   uploadBlobToSupabase
 } from './supabaseStorageService';
 
-const CONFIG_STORAGE_KEY = 'psb_trubus_iman_config_v4';
-const APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_applicants_v1';
+const CONFIG_STORAGE_KEY = 'psb_trubus_iman_config_v5';
+const APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_applicants_v2';
 const DEFAULT_ADMIN_PIN = '2011';
 
 export const DEFAULT_PSB_CONFIG: PSBConfig = {
@@ -37,7 +37,8 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
         'Akta Kelahiran',
         'Kartu Keluarga',
         'KTP Orang Tua',
-        'Rapor Terakhir'
+        'Rapor Terakhir',
+        'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359 a.n. Pondok Pesantren Trubus Iman)'
       ],
       variant: 'opening'
     },
@@ -47,58 +48,67 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       dateText: '16 Desember 2026',
       title: 'PENUTUPAN',
       content:
-        'Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir dan berkas persyaratan telah diunggah dan terverifikasi sebelum batas waktu berakhir.',
+        'Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir, berkas persyaratan, dan bukti transfer adm. PSB 300 telah diunggah dan terverifikasi sebelum batas waktu berakhir.',
       checklist: [],
       variant: 'closing'
     }
   ],
-    timeline: [
-      {
-        id: 1,
-        numberLabel: '1. Data Masuk',
-        title: '1. Data Masuk',
-        dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
-        description: 'Isi formulir & lakukan pembayaran',
-        iconName: 'inbox',
-        isActive: true
-      },
-      {
-        id: 2,
-        numberLabel: '2. Verifikasi',
-        title: '2. Verifikasi',
-        dateRange: 'Panitia memeriksa data & berkas',
-        description: '(16 Nov - 16 Des 2026)',
-        iconName: 'badge-check',
-        isActive: true
-      },
-      {
-        id: 3,
-        numberLabel: '3. Ujian',
-        title: '3. Ujian',
-        dateRange: 'Ujian Offline',
-        description: '24 - 26 Desember 2026',
-        iconName: 'hourglass',
-        isActive: false
-      },
-      {
-        id: 4,
-        numberLabel: '4. Penilaian',
-        title: '4. Penilaian',
-        dateRange: 'Hasil ujian dinilai panitia',
-        description: '27 - 30 Desember 2026',
-        iconName: 'clipboard-list',
-        isActive: false
-      },
-      {
-        id: 5,
-        numberLabel: '5. Pengumuman',
-        title: '5. Pengumuman',
-        dateRange: 'Kamis, 31 Desember 2026',
-        description: 'Pengumuman kelulusan via Portal & WhatsApp',
-        iconName: 'megaphone',
-        isActive: false
-      }
-    ],
+  timeline: [
+    {
+      id: 1,
+      numberLabel: '1. Data Masuk',
+      title: '1. Data Masuk',
+      dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
+      description: 'Isi formulir & unggah berkas persyaratan',
+      iconName: 'inbox',
+      isActive: true
+    },
+    {
+      id: 2,
+      numberLabel: '2. Verifikasi',
+      title: '2. Verifikasi',
+      dateRange: 'Panitia memeriksa data & berkas',
+      description: '(16 Nov - 16 Des 2026)',
+      iconName: 'badge-check',
+      isActive: true
+    },
+    {
+      id: 3,
+      numberLabel: '3. Upload adm. PSB 300',
+      title: '3. Upload adm. PSB 300',
+      dateRange: 'Transfer BSI 7177124359 (Rp 300.000)',
+      description: 'Upload bukti transfer & dapat Nomor Urut Tes',
+      iconName: 'credit-card',
+      isActive: true
+    },
+    {
+      id: 4,
+      numberLabel: '4. Ujian',
+      title: '4. Ujian',
+      dateRange: 'Pelaksanaan ujian seleksi santri baru',
+      description: '24 - 26 Desember 2026',
+      iconName: 'hourglass',
+      isActive: false
+    },
+    {
+      id: 5,
+      numberLabel: '5. Penilaian',
+      title: '5. Penilaian',
+      dateRange: 'Hasil ujian dinilai panitia',
+      description: '27 - 30 Desember 2026',
+      iconName: 'clipboard-list',
+      isActive: false
+    },
+    {
+      id: 6,
+      numberLabel: '6. Pengumuman',
+      title: '6. Pengumuman',
+      dateRange: 'Kamis, 31 Desember 2026',
+      description: 'Pengumuman kelulusan via Portal & WhatsApp',
+      iconName: 'megaphone',
+      isActive: false
+    }
+  ],
     infoLinks: [
       {
         id: 'link-1',
@@ -257,7 +267,10 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
     address: 'Perum Balikpapan Baru Blok C2 No. 12, Balikpapan',
     previousSchool: 'SD Muhammadiyah 1 Balikpapan',
     bsiVaNumber: '900120270002',
-    currentStage: 3,
+    examQueueNumber: 'TES-2027-001',
+    paymentProofUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
+    isPaymentVerified: true,
+    currentStage: 4,
     verificationStatus: 'Terverifikasi',
     examScore: 94,
     graduationStatus: 'Lulus Seleksi',
@@ -277,6 +290,14 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
         fileSize: 840000,
         mimeType: 'application/pdf',
         uploadedAt: '2026-11-29T10:02:00.000Z'
+      },
+      {
+        docType: 'bukti_transfer_adm',
+        label: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+        fileName: 'Bukti_Transfer_BSI_300rb_Aisyah.jpg',
+        fileSize: 195000,
+        mimeType: 'image/jpeg',
+        uploadedAt: '2026-11-29T10:05:00.000Z'
       }
     ],
     createdAt: '2026-11-29T10:00:00.000Z',
@@ -285,9 +306,18 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
 ];
 
 function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
+  const hasAdmStageInTimeline =
+    Array.isArray(cfg.timeline) &&
+    cfg.timeline.some(
+      (st) =>
+        st.title?.toLowerCase().includes('adm. psb 300') ||
+        st.title?.toLowerCase().includes('upload adm')
+    );
+
   const merged: PSBConfig = {
     ...DEFAULT_PSB_CONFIG,
     ...cfg,
+    timeline: hasAdmStageInTimeline ? cfg.timeline! : DEFAULT_PSB_CONFIG.timeline,
     infoLinks: Array.isArray(cfg.infoLinks)
       ? cfg.infoLinks
       : DEFAULT_PSB_CONFIG.infoLinks,
@@ -541,15 +571,44 @@ function findApplicantInList(
   );
 }
 
+export function generateNextExamQueueNumber(existingList?: SantriApplicant[]): string {
+  const list = existingList || getLocalApplicants();
+  const countWithQueue = list.filter(
+    (a) =>
+      Boolean(a.examQueueNumber) ||
+      Boolean(a.paymentProofUrl) ||
+      (a.documents || []).some((d) => d.docType === 'bukti_transfer_adm')
+  ).length;
+  const nextSeq = String(countWithQueue + 1).padStart(3, '0');
+  return `TES-2027-${nextSeq}`;
+}
+
 export async function registerSantriApplicant(
   payload: Partial<SantriApplicant>
 ): Promise<SantriApplicant> {
+  const currentBefore = getLocalApplicants();
+  const hasTransferDoc =
+    Boolean(payload.paymentProofUrl) ||
+    (Array.isArray(payload.documents) &&
+      payload.documents.some((d) => d.docType === 'bukti_transfer_adm'));
+  const autoQueueNumber =
+    payload.examQueueNumber ||
+    (hasTransferDoc ? generateNextExamQueueNumber(currentBefore) : undefined);
+
+  const initialStage: 1 | 2 | 3 | 4 | 5 | 6 = hasTransferDoc ? 3 : 1;
+
+  const enrichedPayload: Partial<SantriApplicant> = {
+    ...payload,
+    examQueueNumber: autoQueueNumber,
+    currentStage: initialStage
+  };
+
   const apiRes = await safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
     '/api/applicants',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(enrichedPayload)
     }
   );
 
@@ -564,28 +623,38 @@ export async function registerSantriApplicant(
     const registrationNumber = `PSB-TI-2027-${padded}`;
     const now = new Date().toISOString();
 
+    const transferDoc = (enrichedPayload.documents || []).find(
+      (d) => d.docType === 'bukti_transfer_adm'
+    );
+
     createdApplicant = {
       id: `santri-${Date.now()}`,
       registrationNumber,
-      fullName: payload.fullName || '',
-      nik: payload.nik || '',
-      nisn: payload.nisn || '-',
-      gender: payload.gender || 'Putra',
-      level: payload.level || 'SMP / MTs',
-      birthPlace: payload.birthPlace || '',
-      birthDate: payload.birthDate || '',
-      parentName: payload.parentName || '',
-      whatsapp: payload.whatsapp || '',
-      email: payload.email || '',
-      address: payload.address || '',
-      previousSchool: payload.previousSchool || '',
-      bsiVaNumber: payload.bsiVaNumber || `90012027${padded}`,
-      currentStage: 1,
+      fullName: enrichedPayload.fullName || '',
+      nik: enrichedPayload.nik || '',
+      nisn: enrichedPayload.nisn || '-',
+      gender: enrichedPayload.gender || 'Putra',
+      level: enrichedPayload.level || 'SMP / MTs',
+      birthPlace: enrichedPayload.birthPlace || '',
+      birthDate: enrichedPayload.birthDate || '',
+      parentName: enrichedPayload.parentName || '',
+      whatsapp: enrichedPayload.whatsapp || '',
+      email: enrichedPayload.email || '',
+      address: enrichedPayload.address || '',
+      previousSchool: enrichedPayload.previousSchool || '',
+      bsiVaNumber: enrichedPayload.bsiVaNumber || `90012027${padded}`,
+      examQueueNumber: autoQueueNumber,
+      paymentProofUrl:
+        enrichedPayload.paymentProofUrl ||
+        transferDoc?.driveWebViewLink ||
+        transferDoc?.localDataUrl,
+      isPaymentVerified: Boolean(enrichedPayload.isPaymentVerified),
+      currentStage: initialStage,
       verificationStatus: 'Menunggu Verifikasi',
       graduationStatus: 'Belum Ditentukan',
-      documents: Array.isArray(payload.documents) ? payload.documents : [],
-      driveDossierFileId: payload.driveDossierFileId || '',
-      driveDossierLink: payload.driveDossierLink || '',
+      documents: Array.isArray(enrichedPayload.documents) ? enrichedPayload.documents : [],
+      driveDossierFileId: enrichedPayload.driveDossierFileId || '',
+      driveDossierLink: enrichedPayload.driveDossierLink || '',
       createdAt: now,
       updatedAt: now
     };
@@ -619,6 +688,44 @@ export async function updateSantriApplicant(
   updates: Partial<SantriApplicant>,
   password?: string
 ): Promise<SantriApplicant> {
+  const current = getLocalApplicants();
+  const idx = current.findIndex((a) => a.id === id || a.registrationNumber === id);
+  const existing = idx !== -1 ? current[idx] : undefined;
+
+  const mergedDocs = Array.isArray(updates.documents)
+    ? updates.documents
+    : existing?.documents || [];
+  const transferDoc = mergedDocs.find((d) => d.docType === 'bukti_transfer_adm');
+  const hasTransfer =
+    Boolean(updates.paymentProofUrl) ||
+    Boolean(existing?.paymentProofUrl) ||
+    Boolean(transferDoc);
+
+  const resolvedQueueNumber =
+    updates.examQueueNumber ??
+    existing?.examQueueNumber ??
+    (hasTransfer ? generateNextExamQueueNumber(current) : undefined);
+
+  const prevStage = existing?.currentStage || 1;
+  const resolvedStage = (
+    updates.currentStage !== undefined
+      ? updates.currentStage
+      : hasTransfer && prevStage < 3
+      ? 3
+      : prevStage
+  ) as 1 | 2 | 3 | 4 | 5 | 6;
+
+  const enrichedUpdates: Partial<SantriApplicant> = {
+    ...updates,
+    currentStage: resolvedStage,
+    examQueueNumber: resolvedQueueNumber,
+    paymentProofUrl:
+      updates.paymentProofUrl ??
+      existing?.paymentProofUrl ??
+      transferDoc?.driveWebViewLink ??
+      transferDoc?.localDataUrl
+  };
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json'
   };
@@ -631,12 +738,9 @@ export async function updateSantriApplicant(
     {
       method: 'PUT',
       headers,
-      body: JSON.stringify(updates)
+      body: JSON.stringify(enrichedUpdates)
     }
   );
-
-  const current = getLocalApplicants();
-  const idx = current.findIndex((a) => a.id === id || a.registrationNumber === id);
 
   let updatedApplicant: SantriApplicant;
 
@@ -645,7 +749,7 @@ export async function updateSantriApplicant(
   } else if (idx !== -1) {
     updatedApplicant = {
       ...current[idx],
-      ...updates,
+      ...enrichedUpdates,
       updatedAt: new Date().toISOString()
     };
   } else {

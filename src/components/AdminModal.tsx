@@ -948,6 +948,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           >
                             <option value="inbox">Ikon Kotak Masuk</option>
                             <option value="badge-check">Ikon Verifikasi</option>
+                            <option value="credit-card">Ikon Transfer (adm. PSB 300)</option>
                             <option value="hourglass">Ikon Jam Pasir</option>
                             <option value="clipboard-list">Ikon Penilaian</option>
                             <option value="megaphone">Ikon Pengumuman</option>
@@ -2141,7 +2142,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           <th className="p-3 font-bold">Jenjang</th>
                           <th className="p-3 font-bold">Rekening BSI-VA</th>
                           <th className="p-3 font-bold">Berkas Supabase</th>
-                          <th className="p-3 font-bold">Tahap (1-5)</th>
+                          <th className="p-3 font-bold">Tahap Seleksi (1-6)</th>
                           <th className="p-3 font-bold">Status Verifikasi</th>
                           <th className="p-3 font-bold">Nilai Ujian</th>
                           <th className="p-3 font-bold">Kelulusan</th>
@@ -2155,6 +2156,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                               <div className="font-mono font-bold text-[#0B4F32]">
                                 {applicant.registrationNumber}
                               </div>
+                              {applicant.examQueueNumber ? (
+                                <div className="inline-flex items-center gap-1 px-2 py-0.5 my-0.5 rounded bg-[#0B4F32] text-[#E5C158] font-mono text-[10px] font-extrabold">
+                                  No. Urut Tes: {applicant.examQueueNumber}
+                                </div>
+                              ) : (
+                                <div className="text-[10px] text-amber-700 font-semibold">
+                                  Belum Upload Adm. PSB 300
+                                </div>
+                              )}
                               <div className="font-bold text-gray-900">{applicant.fullName}</div>
                               <div className="text-gray-500">
                                 NIK: {applicant.nik} · WA: {applicant.whatsapp}
@@ -2191,6 +2201,26 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                   <FileText className="w-3.5 h-3.5 text-[#0B4F32]" />
                                   {applicant.documents?.length || 0} Berkas
                                 </span>
+                                {(() => {
+                                  const transferDoc = applicant.documents?.find(
+                                    (d) => d.docType === 'bukti_transfer_adm'
+                                  );
+                                  const transferLink =
+                                    applicant.paymentProofUrl ||
+                                    transferDoc?.driveWebViewLink ||
+                                    transferDoc?.localDataUrl;
+                                  return transferLink ? (
+                                    <a
+                                      href={transferLink}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200 text-[10px] font-extrabold border border-amber-300 w-fit"
+                                      title="Lihat Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)"
+                                    >
+                                      Bukti Adm. PSB 300 <ExternalLink className="w-2.5 h-2.5" />
+                                    </a>
+                                  ) : null;
+                                })()}
                                 {applicant.driveDossierLink && (
                                   <a
                                     href={applicant.driveDossierLink}
@@ -2219,31 +2249,93 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                               </div>
                             </td>
                             <td className="p-3">
-                              <select
-                                value={applicant.currentStage}
-                                onChange={(e) =>
-                                  handleUpdateApplicantField(applicant.id, {
-                                    currentStage: Number(e.target.value) as 1 | 2 | 3 | 4 | 5
-                                  })
-                                }
-                                className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold"
-                              >
-                                <option value={1}>1. Data Masuk</option>
-                                <option value={2}>2. Verifikasi</option>
-                                <option value={3}>3. Ujian</option>
-                                <option value={4}>4. Penilaian</option>
-                                <option value={5}>5. Pengumuman</option>
-                              </select>
+                              <div className="flex flex-col gap-1.5">
+                                <select
+                                  value={applicant.currentStage}
+                                  onChange={(e) => {
+                                    const nextStage = Number(e.target.value) as
+                                      | 1
+                                      | 2
+                                      | 3
+                                      | 4
+                                      | 5
+                                      | 6;
+                                    handleUpdateApplicantField(applicant.id, {
+                                      currentStage: nextStage,
+                                      isPaymentVerified:
+                                        nextStage >= 4 ? true : applicant.isPaymentVerified
+                                    });
+                                  }}
+                                  className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold"
+                                >
+                                  <option value={1}>1. Data Masuk</option>
+                                  <option value={2}>2. Verifikasi</option>
+                                  <option value={3}>3. Upload adm. PSB 300</option>
+                                  <option value={4}>4. Ujian (✓ Adm. 300)</option>
+                                  <option value={5}>5. Penilaian</option>
+                                  <option value={6}>6. Pengumuman</option>
+                                </select>
+
+                                {/* Tombol Ceklis Verifikasi Bukti Transfer Adm. PSB 300 & Pelaksanaan Ujian */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextVerified = !applicant.isPaymentVerified;
+                                    const nextStage: 1 | 2 | 3 | 4 | 5 | 6 = nextVerified
+                                      ? (Math.max(applicant.currentStage, 4) as
+                                          | 1
+                                          | 2
+                                          | 3
+                                          | 4
+                                          | 5
+                                          | 6)
+                                      : applicant.currentStage === 4
+                                        ? 3
+                                        : applicant.currentStage;
+                                    handleUpdateApplicantField(applicant.id, {
+                                      isPaymentVerified: nextVerified,
+                                      currentStage: nextStage,
+                                      verificationStatus: nextVerified
+                                        ? 'Terverifikasi'
+                                        : applicant.verificationStatus
+                                    });
+                                  }}
+                                  title="Klik untuk memverifikasi bukti transfer Adm. PSB 300.000 dengan tanda ceklis selesai pada tahap '3. Upload adm. PSB 300' dan '4. Ujian — Pelaksanaan ujian seleksi santri baru'"
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 transition cursor-pointer border ${
+                                    applicant.isPaymentVerified || applicant.currentStage >= 4
+                                      ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs'
+                                      : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                                  }`}
+                                >
+                                  <CheckCircle2
+                                    className={`w-3.5 h-3.5 shrink-0 ${
+                                      applicant.isPaymentVerified || applicant.currentStage >= 4
+                                        ? 'text-[#E5C158]'
+                                        : 'text-amber-600'
+                                    }`}
+                                  />
+                                  <span>
+                                    {applicant.isPaymentVerified || applicant.currentStage >= 4
+                                      ? '✓ Adm. 300 & Ujian Selesai'
+                                      : 'Ceklis Verifikasi Adm. 300'}
+                                  </span>
+                                </button>
+                              </div>
                             </td>
                             <td className="p-3">
                               <select
                                 value={applicant.verificationStatus}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nextVerif = e.target
+                                    .value as SantriApplicant['verificationStatus'];
                                   handleUpdateApplicantField(applicant.id, {
-                                    verificationStatus: e.target
-                                      .value as SantriApplicant['verificationStatus']
-                                  })
-                                }
+                                    verificationStatus: nextVerif,
+                                    currentStage:
+                                      nextVerif === 'Terverifikasi' && applicant.currentStage < 2
+                                        ? 2
+                                        : applicant.currentStage
+                                  });
+                                }}
                                 className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold"
                               >
                                 <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
@@ -2258,24 +2350,32 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                 max={100}
                                 value={applicant.examScore ?? ''}
                                 placeholder="0-100"
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const scoreVal =
+                                    e.target.value === '' ? undefined : Number(e.target.value);
                                   handleUpdateApplicantField(applicant.id, {
-                                    examScore:
-                                      e.target.value === '' ? undefined : Number(e.target.value)
-                                  })
-                                }
+                                    examScore: scoreVal,
+                                    currentStage:
+                                      scoreVal !== undefined && applicant.currentStage < 5
+                                        ? 5
+                                        : applicant.currentStage
+                                  });
+                                }}
                                 className="w-16 px-2 py-1.5 rounded-lg border border-gray-300 text-center font-bold"
                               />
                             </td>
                             <td className="p-3">
                               <select
                                 value={applicant.graduationStatus}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const gradVal = e.target
+                                    .value as SantriApplicant['graduationStatus'];
                                   handleUpdateApplicantField(applicant.id, {
-                                    graduationStatus: e.target
-                                      .value as SantriApplicant['graduationStatus']
-                                  })
-                                }
+                                    graduationStatus: gradVal,
+                                    currentStage:
+                                      gradVal !== 'Belum Ditentukan' ? 6 : applicant.currentStage
+                                  });
+                                }}
                                 className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-bold"
                               >
                                 <option value="Belum Ditentukan">Belum Ditentukan</option>

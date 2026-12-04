@@ -13,7 +13,8 @@ import {
   Edit3,
   Camera,
   FileDown,
-  Image as ImageIcon
+  Image as ImageIcon,
+  CreditCard
 } from 'lucide-react';
 import { FormConfig, RequiredDocumentConfig, SantriApplicant, UploadedDocumentMeta } from '../types';
 import {
@@ -26,13 +27,16 @@ import {
 import {
   lookupSantriApplicant,
   registerSantriApplicant,
-  updateSantriApplicant
+  updateSantriApplicant,
+  generateNextExamQueueNumber
 } from '../services/psbApiService';
 import {
   downloadBothRegistrationJpegs,
   downloadRegistrationFormJpeg,
   downloadEntranceTestCardJpeg,
-  downloadGraduationLetterPdf
+  downloadGraduationLetterPdf,
+  PONDOK_ADM_BSI_NUMBER,
+  PONDOK_ADM_BSI_HOLDER
 } from '../services/documentGeneratorService';
 import {
   DocumentCameraStudioModal,
@@ -44,6 +48,7 @@ export type ModalMode = 'pendaftaran' | 'edit' | 'cek' | null;
 interface RegistrationModalProps {
   mode: ModalMode;
   onClose: () => void;
+  onSwitchMode?: (nextMode: ModalMode) => void;
   driveFolderName: string;
   formConfig?: FormConfig;
   onApplicantSaved: (applicant: SantriApplicant) => void;
@@ -81,14 +86,20 @@ const DEFAULT_REQUIRED_DOCS: RequiredDocumentConfig[] = [
 const STAGE_NAMES = [
   { id: 1, title: '1. Data Masuk', desc: 'Formulir & berkas diterima sistem' },
   { id: 2, title: '2. Verifikasi', desc: 'Pemeriksaan validitas berkas oleh panitia' },
-  { id: 3, title: '3. Ujian', desc: 'Pelaksanaan ujian seleksi santri baru' },
-  { id: 4, title: '4. Penilaian', desc: 'Rekapitulasi nilai tes akademik & Al-Qur’an' },
-  { id: 5, title: '5. Pengumuman', desc: 'Keputusan akhir kelulusan PSB' }
+  {
+    id: 3,
+    title: '3. Upload adm. PSB 300',
+    desc: 'Upload bukti transfer Rp 300.000 & terbit Nomor Urut Tes'
+  },
+  { id: 4, title: '4. Ujian', desc: 'Pelaksanaan ujian seleksi santri baru' },
+  { id: 5, title: '5. Penilaian', desc: 'Rekapitulasi nilai tes akademik & Al-Qur’an' },
+  { id: 6, title: '6. Pengumuman', desc: 'Keputusan akhir kelulusan PSB' }
 ];
 
 export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   mode,
   onClose,
+  onSwitchMode,
   driveFolderName,
   formConfig,
   onApplicantSaved
@@ -301,10 +312,53 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         uploadedAt: new Date().toISOString()
       };
 
-      setDocuments((prev) => [
-        ...prev.filter((d) => d.docType !== docType),
+      const nextDocs = [
+        ...documents.filter((d) => d.docType !== docType),
         newDocMeta
-      ]);
+      ];
+      setDocuments(nextDocs);
+
+      // If user is uploading "adm. PSB 300" directly from "Cek Status Pendaftaran & Kelulusan PSB"
+      // or from the Registration Success screen, immediately persist the transfer proof to their
+      // applicant record, advance stage to "3. Upload adm. PSB 300", and assign their Nomor Urut Tes!
+      const targetActiveApplicant =
+        mode === 'cek' && foundApplicant ? foundApplicant : registeredResult;
+      if (targetActiveApplicant && docType === 'bukti_transfer_adm') {
+        const currentApplicantDocs = [
+          ...(targetActiveApplicant.documents || []).filter(
+            (d) => d.docType !== 'bukti_transfer_adm'
+          ),
+          newDocMeta
+        ];
+        const assignedQueue =
+          targetActiveApplicant.examQueueNumber || generateNextExamQueueNumber();
+        const nextStage = Math.max(targetActiveApplicant.currentStage || 1, 3) as
+          | 1
+          | 2
+          | 3
+          | 4
+          | 5
+          | 6;
+        const updated = await updateSantriApplicant(targetActiveApplicant.id, {
+          documents: currentApplicantDocs,
+          paymentProofUrl: driveWebViewLink || localDataUrl,
+          examQueueNumber: assignedQueue,
+          currentStage: nextStage
+        });
+        if (foundApplicant && foundApplicant.id === updated.id) {
+          setFoundApplicant(updated);
+        }
+        if (registeredResult && registeredResult.id === updated.id) {
+          setRegisteredResult(updated);
+          try {
+            const jpegs = await downloadBothRegistrationJpegs(updated);
+            setGeneratedJpegs(jpegs);
+          } catch {
+            // ignore auto-download error
+          }
+        }
+        onApplicantSaved(updated);
+      }
     } catch (err: any) {
       setSubmitError(err.message || 'Gagal memproses berkas.');
     } finally {
@@ -472,7 +526,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   }}
                   className="underline font-mono-tabular text-[#0B4F32] hover:text-[#06301E] font-semibold"
                 >
-                  PSB-TI-2027-0001 (Muhammad Azzam)
+                  PSB-TI-2027-0001 (Muhammad Azzam - Belum Upload adm. PSB 300)
                 </button>
                 <span>·</span>
                 <button
@@ -483,7 +537,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   }}
                   className="underline font-mono-tabular text-[#0B4F32] hover:text-[#06301E] font-semibold"
                 >
-                  PSB-TI-2027-0002 (Aisyah Humaira)
+                  PSB-TI-2027-0002 (Aisyah Humaira - Terverifikasi)
                 </button>
               </div>
 
@@ -499,193 +553,439 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           {/* CEK PSB RESULT VIEW */}
           {mode === 'cek' && foundApplicant && (
             <div className="space-y-6">
-              <div className="p-5 rounded-xl bg-white border border-stone-200 shadow-xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200">
-                  <div>
-                    <div className="text-xs text-stone-500 font-medium">
-                      Nomor Pendaftaran Resmi
-                    </div>
-                    <div className="text-xl font-bold font-mono-tabular text-[#0B4F32]">
-                      {foundApplicant.registrationNumber}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <span className="font-semibold text-stone-700">
-                      Status Verifikasi:{' '}
-                      <strong className="text-[#0B4F32]">{foundApplicant.verificationStatus}</strong>
-                    </span>
-                    <span>·</span>
-                    <span className="font-semibold text-stone-700">
-                      Hasil Seleksi:{' '}
-                      <strong className="text-[#9A7409]">{foundApplicant.graduationStatus}</strong>
-                    </span>
-                  </div>
-                </div>
+              {(() => {
+                const transferDocInCek = (foundApplicant.documents || []).find(
+                  (d) => d.docType === 'bukti_transfer_adm'
+                );
+                const hasTransferProofInCek =
+                  Boolean(foundApplicant.paymentProofUrl) || Boolean(transferDocInCek);
+                const transferViewUrl =
+                  foundApplicant.paymentProofUrl ||
+                  transferDocInCek?.driveWebViewLink ||
+                  transferDocInCek?.localDataUrl;
+                const isAdmVerifiedByAdmin =
+                  Boolean(foundApplicant.isPaymentVerified) || foundApplicant.currentStage >= 4;
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                  <div>
-                    <div className="text-xs text-stone-500">Nama Lengkap Santri</div>
-                    <div className="font-bold text-stone-900">{foundApplicant.fullName}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-stone-500">Jenjang & Kategori</div>
-                    <div className="font-semibold text-stone-800">
-                      {foundApplicant.level} ({foundApplicant.gender})
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-stone-500">NIK / NISN</div>
-                    <div className="font-mono-tabular text-stone-800">
-                      {foundApplicant.nik} / {foundApplicant.nisn}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-stone-500">Nama Orang Tua / Wali</div>
-                    <div className="font-medium text-stone-800">{foundApplicant.parentName}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-stone-500">Nomor Rekening BSI-VA</div>
-                    <div className="font-mono-tabular font-bold text-[#0B4F32]">
-                      {foundApplicant.bsiVaNumber || '900120270001'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-stone-500">Nilai Ujian Seleksi</div>
-                    <div className="font-mono-tabular font-bold text-[#0B4F32]">
-                      {foundApplicant.examScore !== undefined
-                        ? `${foundApplicant.examScore} / 100`
-                        : 'Belum Ujian'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Download Official Documents Bar */}
-                <div className="pt-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#0B4F32]">
-                    Unduh Dokumen Resmi Pendaftaran & Kelulusan:
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => downloadRegistrationFormJpeg(foundApplicant)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
-                      <span>JPEG Formulir Resmi</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => downloadEntranceTestCardJpeg(foundApplicant)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
-                      <span>JPEG Kartu Tes Masuk</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => downloadGraduationLetterPdf(foundApplicant)}
-                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <FileDown className="w-3.5 h-3.5" />
-                      <span>PDF Surat Kelulusan</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 5-Stage Progress Tracker synced with database */}
-              <div className="space-y-3">
-                <h4 className="text-sm font-bold text-[#0B4F32]">
-                  Posisi Tahapan Seleksi Santri (Real-Time Database Sync)
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                  {STAGE_NAMES.map((st) => {
-                    const isPassed = foundApplicant.currentStage >= st.id;
-                    const isCurrent = foundApplicant.currentStage === st.id;
-                    return (
-                      <div
-                        key={st.id}
-                        className={`p-3.5 rounded-xl border transition-all ${
-                          isCurrent
-                            ? 'bg-[#0B4F32] text-white border-[#C59B27] shadow-md'
-                            : isPassed
-                            ? 'bg-emerald-50/70 border-emerald-300 text-[#0B4F32]'
-                            : 'bg-stone-50 border-stone-200 text-stone-400'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold">{st.title}</span>
-                          {isPassed && (
-                            <CheckCircle2
-                              className={`w-4 h-4 ${
-                                isCurrent ? 'text-[#E5C158]' : 'text-[#0B4F32]'
-                              }`}
-                            />
-                          )}
-                        </div>
-                        <p
-                          className={`text-[11px] leading-snug ${
-                            isCurrent ? 'text-emerald-100' : 'text-stone-500'
-                          }`}
-                        >
-                          {st.desc}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Uploaded Documents list */}
-              <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-[#0B4F32]">
-                    Berkas Persyaratan Terunggah ({foundApplicant.documents.length}/5)
-                  </h4>
-                  {foundApplicant.driveDossierLink && (
-                    <a
-                      href={foundApplicant.driveDossierLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs font-semibold text-[#0B4F32] hover:underline flex items-center gap-1"
-                    >
-                      <span>Buka Arsip Supabase</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  )}
-                </div>
-                {foundApplicant.documents.length === 0 ? (
-                  <p className="text-xs text-stone-500">Belum ada berkas yang diunggah.</p>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {foundApplicant.documents.map((doc, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2.5 rounded-lg bg-white border border-stone-200 flex items-center justify-between text-xs"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <FileText className="w-4 h-4 text-[#0B4F32] shrink-0" />
-                          <div className="truncate">
-                            <div className="font-semibold text-stone-800 truncate">{doc.label}</div>
-                            <div className="text-stone-500 truncate">{doc.fileName}</div>
+                return (
+                  <>
+                    <div className="p-5 rounded-xl bg-white border border-stone-200 shadow-xs space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200">
+                        <div className="flex flex-wrap items-center gap-4">
+                          <div>
+                            <div className="text-xs text-stone-500 font-medium">
+                              Nomor Pendaftaran Resmi
+                            </div>
+                            <div className="text-xl font-bold font-mono-tabular text-[#0B4F32]">
+                              {foundApplicant.registrationNumber}
+                            </div>
+                          </div>
+                          <div className="h-8 w-px bg-stone-200 hidden sm:block" />
+                          <div>
+                            <div className="text-xs text-stone-500 font-medium">
+                              Nomor Urut Tes / Ujian Masuk
+                            </div>
+                            {foundApplicant.examQueueNumber ? (
+                              <div className="text-lg font-extrabold font-mono-tabular text-[#06301E] bg-[#E5C158]/40 px-2.5 py-0.5 rounded-lg border border-[#C59B27] inline-block">
+                                {foundApplicant.examQueueNumber}
+                              </div>
+                            ) : (
+                              <div className="text-xs font-bold text-amber-700">
+                                Belum Terbit (Upload di Tahap 3. adm. PSB 300)
+                              </div>
+                            )}
                           </div>
                         </div>
-                        {doc.driveWebViewLink && (
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                          <span className="font-semibold text-stone-700">
+                            Status Verifikasi:{' '}
+                            <strong className="text-[#0B4F32]">
+                              {foundApplicant.verificationStatus}
+                            </strong>
+                          </span>
+                          <span>·</span>
+                          <span className="font-semibold text-stone-700">
+                            Hasil Seleksi:{' '}
+                            <strong className="text-[#9A7409]">
+                              {foundApplicant.graduationStatus}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                        <div>
+                          <div className="text-xs text-stone-500">Nama Lengkap Santri</div>
+                          <div className="font-bold text-stone-900">{foundApplicant.fullName}</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stone-500">Jenjang & Kategori</div>
+                          <div className="font-semibold text-stone-800">
+                            {foundApplicant.level} ({foundApplicant.gender})
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stone-500">NIK / NISN</div>
+                          <div className="font-mono-tabular text-stone-800">
+                            {foundApplicant.nik} / {foundApplicant.nisn}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stone-500">Nama Orang Tua / Wali</div>
+                          <div className="font-medium text-stone-800">
+                            {foundApplicant.parentName}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stone-500">Nomor Rekening BSI-VA</div>
+                          <div className="font-mono-tabular font-bold text-[#0B4F32]">
+                            {foundApplicant.bsiVaNumber || '900120270001'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-stone-500">Nilai Ujian Seleksi</div>
+                          <div className="font-mono-tabular font-bold text-[#0B4F32]">
+                            {foundApplicant.examScore !== undefined
+                              ? `${foundApplicant.examScore} / 100`
+                              : 'Belum Ujian'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Quick Download Official Documents Bar */}
+                      <div className="pt-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0B4F32]">
+                          Unduh Dokumen Resmi Pendaftaran & Kelulusan:
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => downloadRegistrationFormJpeg(foundApplicant)}
+                            className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
+                            <span>JPEG Formulir Resmi</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadEntranceTestCardJpeg(foundApplicant)}
+                            className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
+                            <span>JPEG Kartu Tes Masuk</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadGraduationLetterPdf(foundApplicant)}
+                            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>PDF Surat Kelulusan</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* TAHAP 3: UPLOAD ADM. PSB 300 CARD INSIDE CEK STATUS PSB */}
+                    <div
+                      className={`p-4 sm:p-5 rounded-xl border-2 transition-all space-y-3 ${
+                        hasTransferProofInCek
+                          ? 'bg-emerald-50/75 border-emerald-400'
+                          : 'bg-[#FDF8E7] border-[#C59B27]'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B4F32] text-[#E5C158] text-xs font-extrabold">
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>3. Upload adm. PSB 300</span>
+                            </span>
+                            <span className="text-xs font-extrabold text-[#0B4F32]">
+                              Rekening BSI {PONDOK_ADM_BSI_NUMBER} a.n. {PONDOK_ADM_BSI_HOLDER} (Rp
+                              300.000)
+                            </span>
+                          </div>
+
+                          {!hasTransferProofInCek ? (
+                            <p className="text-xs text-stone-700 leading-relaxed">
+                              Anda belum mengunggah bukti transfer biaya administrasi PSB sebesar{' '}
+                              <strong>Rp 300.000</strong>. Silakan unggah bukti transfer melalui
+                              tombol <strong>adm. PSB 300</strong> atau <strong>Kamera</strong> di
+                              samping untuk menyelesaikan tahap{' '}
+                              <strong>3. Upload adm. PSB 300</strong> dan otomatis mendapatkan{' '}
+                              <strong>Nomor Urut Tes / Ujian Masuk</strong>.
+                            </p>
+                          ) : (
+                            <div className="text-xs text-stone-800 space-y-1">
+                              <div className="font-bold text-[#0B4F32] flex flex-wrap items-center gap-2">
+                                <span>
+                                  ✓ Bukti Transfer Rp 300.000 Telah Diunggah (
+                                  {transferDocInCek?.fileName || 'Bukti_Transfer_BSI_300rb.jpg'})
+                                </span>
+                                {transferViewUrl && (
+                                  <a
+                                    href={transferViewUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-blue-700 underline font-extrabold"
+                                  >
+                                    <span>Lihat Bukti Transfer</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                <span>
+                                  Nomor Urut Tes / Ujian Masuk:{' '}
+                                  <strong className="font-mono-tabular text-[#0B4F32] bg-white px-2 py-0.5 rounded border border-emerald-300">
+                                    {foundApplicant.examQueueNumber || 'TES-2027-001'}
+                                  </strong>
+                                </span>
+                                <span>·</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                                    isAdmVerifiedByAdmin
+                                      ? 'bg-emerald-700 text-white'
+                                      : 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  }`}
+                                >
+                                  {isAdmVerifiedByAdmin
+                                    ? '✓ Terverifikasi Admin (Tahap 4. Ujian Aktif)'
+                                    : 'Menunggu Verifikasi Admin Panitia'}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <label className="cursor-pointer px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md transition-all">
+                            {uploadingDocType === 'bukti_transfer_adm' ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-[#E5C158]" />
+                            ) : (
+                              <Upload className="w-4 h-4 text-[#E5C158]" />
+                            )}
+                            <span>
+                              {hasTransferProofInCek ? 'Ganti adm. PSB 300' : 'adm. PSB 300'}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".jpg,.jpeg,.png,.pdf"
+                              className="hidden"
+                              onChange={(e) => {
+                                handleFileChange(
+                                  'bukti_transfer_adm',
+                                  'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                  e.target.files
+                                );
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStudioModalState({
+                                isOpen: true,
+                                docType: 'bukti_transfer_adm',
+                                docLabel: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                mode: 'camera',
+                                initialFile: null
+                              })
+                            }
+                            className="px-3 py-2.5 rounded-xl bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Camera className="w-4 h-4" />
+                            <span>Kamera</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 6-Stage Progress Tracker synced with database */}
+                    <div className="space-y-3">
+                      <h4 className="text-sm font-bold text-[#0B4F32]">
+                        Posisi Tahapan Seleksi Santri (6 Tahap Tersinkronisasi Real-Time)
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
+                        {STAGE_NAMES.map((st) => {
+                          const isStage3Adm = st.id === 3;
+                          const isStage4Ujian = st.id === 4;
+                          const isStage5Penilaian = st.id === 5;
+                          const isStage6Pengumuman = st.id === 6;
+
+                          const isPassed =
+                            (isStage3Adm && (hasTransferProofInCek || foundApplicant.currentStage >= 3)) ||
+                            (isStage4Ujian && (isAdmVerifiedByAdmin || foundApplicant.currentStage >= 4)) ||
+                            (isStage5Penilaian &&
+                              (foundApplicant.currentStage >= 5 ||
+                                foundApplicant.examScore !== undefined)) ||
+                            (isStage6Pengumuman &&
+                              (foundApplicant.currentStage >= 6 ||
+                                foundApplicant.graduationStatus !== 'Belum Ditentukan')) ||
+                            foundApplicant.currentStage >= st.id;
+
+                          const isCurrent =
+                            foundApplicant.currentStage === st.id ||
+                            (isStage3Adm && !hasTransferProofInCek && foundApplicant.currentStage === 2);
+
+                          return (
+                            <div
+                              key={st.id}
+                              className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between ${
+                                isCurrent
+                                  ? 'bg-[#0B4F32] text-white border-[#C59B27] shadow-md'
+                                  : isPassed
+                                  ? 'bg-emerald-50/70 border-emerald-300 text-[#0B4F32]'
+                                  : 'bg-stone-50 border-stone-200 text-stone-400'
+                              }`}
+                            >
+                              <div>
+                                <div className="flex items-center justify-between mb-1 gap-1">
+                                  <span className="text-xs font-extrabold">{st.title}</span>
+                                  {isPassed && (
+                                    <CheckCircle2
+                                      className={`w-4 h-4 shrink-0 ${
+                                        isCurrent ? 'text-[#E5C158]' : 'text-[#0B4F32]'
+                                      }`}
+                                    />
+                                  )}
+                                </div>
+                                <p
+                                  className={`text-[11px] leading-snug ${
+                                    isCurrent ? 'text-emerald-100' : 'text-stone-500'
+                                  }`}
+                                >
+                                  {st.desc}
+                                </p>
+                              </div>
+
+                              {/* Synchronized Stage 3 Badge / Inline Upload Trigger */}
+                              {isStage3Adm && (
+                                <div className="mt-2.5 pt-2 border-t border-current/15">
+                                  {hasTransferProofInCek ? (
+                                    <div
+                                      className={`text-[10px] font-extrabold font-mono-tabular px-2 py-0.5 rounded inline-block ${
+                                        isCurrent
+                                          ? 'bg-[#E5C158] text-[#06301E]'
+                                          : 'bg-[#0B4F32] text-[#E5C158]'
+                                      }`}
+                                    >
+                                      ✓ No. Tes: {foundApplicant.examQueueNumber || 'TES-2027-001'}
+                                    </div>
+                                  ) : (
+                                    <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E5C158] hover:bg-[#d4ae3f] text-[#06301E] text-[10px] font-extrabold shadow-2xs">
+                                      <Upload className="w-3 h-3" />
+                                      <span>Upload adm. PSB 300</span>
+                                      <input
+                                        type="file"
+                                        accept=".jpg,.jpeg,.png,.pdf"
+                                        className="hidden"
+                                        onChange={(e) => {
+                                          handleFileChange(
+                                            'bukti_transfer_adm',
+                                            'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                            e.target.files
+                                          );
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Synchronized Stage 4 (Ujian) Admin Payment Verification Checkmark Badge */}
+                              {isStage4Ujian && (
+                                <div className="mt-2.5 pt-2 border-t border-current/15">
+                                  {isAdmVerifiedByAdmin ? (
+                                    <span
+                                      className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded ${
+                                        isCurrent
+                                          ? 'bg-[#E5C158] text-[#06301E]'
+                                          : 'bg-emerald-700 text-white'
+                                      }`}
+                                    >
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      <span>Bukti Transfer Terverifikasi</span>
+                                    </span>
+                                  ) : hasTransferProofInCek ? (
+                                    <span className="text-[10px] font-semibold text-amber-700">
+                                      Menunggu Ceklis Verifikasi Admin
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-stone-400">
+                                      Upload adm. PSB 300 terlebih dahulu
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Uploaded Documents list */}
+                    <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-bold text-[#0B4F32]">
+                          Berkas Persyaratan & Bukti Transfer Terunggah (
+                          {foundApplicant.documents.length} Berkas)
+                        </h4>
+                        {foundApplicant.driveDossierLink && (
                           <a
-                            href={doc.driveWebViewLink}
+                            href={foundApplicant.driveDossierLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-[#0B4F32] font-semibold hover:underline flex items-center gap-1 shrink-0 ml-2"
+                            className="text-xs font-semibold text-[#0B4F32] hover:underline flex items-center gap-1"
                           >
-                            <span>Supabase</span>
-                            <ExternalLink className="w-3 h-3" />
+                            <span>Buka Arsip Supabase</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
                           </a>
                         )}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                      {foundApplicant.documents.length === 0 ? (
+                        <p className="text-xs text-stone-500">Belum ada berkas yang diunggah.</p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {foundApplicant.documents.map((doc, idx) => {
+                            const docUrl = doc.driveWebViewLink || doc.localDataUrl;
+                            return (
+                              <div
+                                key={idx}
+                                className="p-2.5 rounded-lg bg-white border border-stone-200 flex items-center justify-between text-xs"
+                              >
+                                <div className="flex items-center gap-2 truncate">
+                                  <FileText className="w-4 h-4 text-[#0B4F32] shrink-0" />
+                                  <div className="truncate">
+                                    <div className="font-semibold text-stone-800 truncate">
+                                      {doc.label}
+                                    </div>
+                                    <div className="text-stone-500 truncate">{doc.fileName}</div>
+                                  </div>
+                                </div>
+                                {docUrl && (
+                                  <a
+                                    href={docUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[#0B4F32] font-semibold hover:underline flex items-center gap-1 shrink-0 ml-2"
+                                  >
+                                    <span>Buka Berkas</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 
@@ -714,6 +1014,13 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                   <div className="h-8 w-px bg-stone-200 hidden sm:block" />
                   <div>
+                    <div className="text-xs text-stone-500">Nomor Urut Tes / Ujian Masuk</div>
+                    <div className="text-lg sm:text-xl font-extrabold font-mono-tabular text-[#06301E]">
+                      {registeredResult.examQueueNumber || 'Belum Upload adm. PSB 300'}
+                    </div>
+                  </div>
+                  <div className="h-8 w-px bg-stone-200 hidden sm:block" />
+                  <div>
                     <div className="text-xs text-stone-500">Nomor Rekening BSI-VA</div>
                     <div className="text-lg sm:text-xl font-extrabold font-mono-tabular text-[#9A7409]">
                       {registeredResult.bsiVaNumber || '900120270001'}
@@ -721,6 +1028,62 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* If applicant hasn't uploaded adm. PSB 300 yet, allow uploading right now OR jumping to Cek Status PSB */}
+              {!registeredResult.examQueueNumber && (
+                <div className="p-4 rounded-xl bg-[#FDF8E7] border-2 border-[#C59B27] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-stone-800 space-y-1">
+                    <div className="font-extrabold text-[#0B4F32]">
+                      Tahap 3. Upload adm. PSB 300 (Rp 300.000 ke BSI {PONDOK_ADM_BSI_NUMBER} a.n.{' '}
+                      {PONDOK_ADM_BSI_HOLDER})
+                    </div>
+                    <p>
+                      Anda belum mengunggah bukti transfer Rp 300.000. Anda dapat mengunggahnya
+                      sekarang atau kapan saja melalui menu{' '}
+                      <strong>Cek Status Pendaftaran & Kelulusan PSB</strong> untuk mendapatkan
+                      Nomor Urut Tes / Ujian Masuk.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label className="cursor-pointer px-3.5 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
+                      {uploadingDocType === 'bukti_transfer_adm' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E5C158]" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 text-[#E5C158]" />
+                      )}
+                      <span>adm. PSB 300</span>
+                      <input
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleFileChange(
+                            'bukti_transfer_adm',
+                            'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                            e.target.files
+                          );
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {onSwitchMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const regNum = registeredResult.registrationNumber;
+                          setFoundApplicant(registeredResult);
+                          setSearchQuery(regNum);
+                          setRegisteredResult(null);
+                          onSwitchMode('cek');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-bold cursor-pointer"
+                      >
+                        Buka di Cek Status PSB →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Action Buttons to Re-Download File 1 JPEG & File 2 JPEG */}
               <div className="flex flex-wrap items-center justify-center gap-3">
@@ -1172,6 +1535,115 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     })}
                   </div>
                 </div>
+
+                {/* Section D: Tombol "adm. PSB 300" (Bukti Transfer Rp 300.000 ke BSI 7177124359 a.n. Pondok Pesantren Trubus Iman) */}
+                {(() => {
+                  const transferDoc = documents.find((d) => d.docType === 'bukti_transfer_adm');
+                  const isUploadingAdm = uploadingDocType === 'bukti_transfer_adm';
+                  const previewQueueNumber =
+                    foundApplicant?.examQueueNumber || generateNextExamQueueNumber();
+
+                  return (
+                    <div className="space-y-3">
+                      <div className="border-b border-stone-200 pb-2">
+                        <h3 className="text-sm font-bold text-[#0B4F32]">
+                          D. Biaya Administrasi PSB (Rp 300.000) & Nomor Urut Tes / Ujian Masuk
+                        </h3>
+                        <p className="text-xs text-stone-500">
+                          Transfer biaya administrasi pendaftaran sebesar <strong>Rp 300.000</strong>{' '}
+                          ke Rekening Pondok <strong>BSI {PONDOK_ADM_BSI_NUMBER}</strong> a.n.{' '}
+                          <strong>{PONDOK_ADM_BSI_HOLDER}</strong> untuk otomatis mendapatkan Nomor
+                          Urut Tes / Ujian Masuk.
+                        </p>
+                      </div>
+
+                      <div
+                        className={`p-4 rounded-xl border-2 transition-all ${
+                          transferDoc
+                            ? 'bg-emerald-50/70 border-emerald-400'
+                            : 'bg-[#FDF8E7] border-[#C59B27]'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#0B4F32] text-[#E5C158] text-[11px] font-extrabold">
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>REKENING PONDOK BSI: {PONDOK_ADM_BSI_NUMBER}</span>
+                              </span>
+                              <span className="text-xs font-extrabold text-[#0B4F32]">
+                                a.n. {PONDOK_ADM_BSI_HOLDER} · Nominal: Rp 300.000
+                              </span>
+                            </div>
+
+                            {transferDoc ? (
+                              <div className="text-xs text-emerald-900 space-y-0.5">
+                                <div className="font-bold text-[#0B4F32]">
+                                  ✓ Bukti Transfer Rp 300.000 Berhasil Dilampirkan ({transferDoc.fileName})
+                                </div>
+                                <div>
+                                  Nomor Urut Tes / Ujian Masuk Otomatis Anda:{' '}
+                                  <strong className="font-mono-tabular text-sm text-[#0B4F32] bg-white px-2 py-0.5 rounded border border-emerald-300">
+                                    {previewQueueNumber}
+                                  </strong>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-stone-700 leading-relaxed">
+                                Klik tombol <strong>adm. PSB 300</strong> untuk mengunggah bukti
+                                transfer Rp 300.000 dan otomatis mendapatkan{' '}
+                                <strong>Nomor Urut Tes / Ujian Masuk</strong>. (Bila belum sempat
+                                upload sekarang, Anda juga dapat menguploadnya nanti di menu{' '}
+                                <strong>Cek Status Pendaftaran & Kelulusan PSB</strong>).
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <label className="cursor-pointer px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md transition-all">
+                              {isUploadingAdm ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-[#E5C158]" />
+                              ) : (
+                                <Upload className="w-4 h-4 text-[#E5C158]" />
+                              )}
+                              <span>adm. PSB 300</span>
+                              <input
+                                type="file"
+                                accept=".jpg,.jpeg,.png,.pdf"
+                                className="hidden"
+                                onChange={(e) => {
+                                  handleFileChange(
+                                    'bukti_transfer_adm',
+                                    'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                    e.target.files
+                                  );
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStudioModalState({
+                                  isOpen: true,
+                                  docType: 'bukti_transfer_adm',
+                                  docLabel: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                  mode: 'camera',
+                                  initialFile: null
+                                })
+                              }
+                              className="px-3 py-2.5 rounded-xl bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Camera className="w-4 h-4" />
+                              <span>Kamera</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {submitError && (
                   <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">

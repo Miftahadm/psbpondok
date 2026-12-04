@@ -85,7 +85,7 @@ const DEFAULT_STORE = {
         numberLabel: '1. Data Masuk',
         title: '1. Data Masuk',
         dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
-        description: 'Isi formulir & lakukan pembayaran',
+        description: 'Isi formulir & unggah berkas persyaratan',
         iconName: 'inbox',
         isActive: true
       },
@@ -100,26 +100,35 @@ const DEFAULT_STORE = {
       },
       {
         id: 3,
-        numberLabel: '3. Ujian',
-        title: '3. Ujian',
-        dateRange: 'Ujian Offline',
+        numberLabel: '3. Upload adm. PSB 300',
+        title: '3. Upload adm. PSB 300',
+        dateRange: 'Transfer BSI 7177124359 (Rp 300.000)',
+        description: 'Upload bukti transfer & dapat Nomor Urut Tes',
+        iconName: 'credit-card',
+        isActive: true
+      },
+      {
+        id: 4,
+        numberLabel: '4. Ujian',
+        title: '4. Ujian',
+        dateRange: 'Pelaksanaan ujian seleksi santri baru',
         description: '24 - 26 Desember 2026',
         iconName: 'hourglass',
         isActive: false
       },
       {
-        id: 4,
-        numberLabel: '4. Penilaian',
-        title: '4. Penilaian',
+        id: 5,
+        numberLabel: '5. Penilaian',
+        title: '5. Penilaian',
         dateRange: 'Hasil ujian dinilai panitia',
         description: '27 - 30 Desember 2026',
         iconName: 'clipboard-list',
         isActive: false
       },
       {
-        id: 5,
-        numberLabel: '5. Pengumuman',
-        title: '5. Pengumuman',
+        id: 6,
+        numberLabel: '6. Pengumuman',
+        title: '6. Pengumuman',
         dateRange: 'Kamis, 31 Desember 2026',
         description: 'Pengumuman kelulusan via Portal & WhatsApp',
         iconName: 'megaphone',
@@ -205,6 +214,7 @@ const DEFAULT_STORE = {
       email: 'ahmad.fauzi@email.com',
       address: 'Jl. Jenderal Sudirman No. 45, Tanah Grogot, Kab. Paser',
       previousSchool: 'SDIT Al-Khawarizmi Paser',
+      bsiVaNumber: '900120270001',
       currentStage: 2,
       verificationStatus: 'Terverifikasi',
       examScore: 89,
@@ -253,7 +263,12 @@ const DEFAULT_STORE = {
       email: 'hendra.wijaya@email.com',
       address: 'Perum Balikpapan Baru Blok C2 No. 12, Balikpapan',
       previousSchool: 'SD Muhammadiyah 1 Balikpapan',
-      currentStage: 3,
+      bsiVaNumber: '900120270002',
+      examQueueNumber: 'TES-2027-001',
+      paymentProofUrl:
+        'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
+      isPaymentVerified: true,
+      currentStage: 4,
       verificationStatus: 'Terverifikasi',
       examScore: 94,
       graduationStatus: 'Lulus Seleksi',
@@ -273,6 +288,14 @@ const DEFAULT_STORE = {
           fileSize: 840000,
           mimeType: 'application/pdf',
           uploadedAt: '2026-11-29T10:02:00.000Z'
+        },
+        {
+          docType: 'bukti_transfer_adm',
+          label: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+          fileName: 'Bukti_Transfer_BSI_300rb_Aisyah.jpg',
+          fileSize: 195000,
+          mimeType: 'image/jpeg',
+          uploadedAt: '2026-11-29T10:05:00.000Z'
         }
       ],
       createdAt: '2026-11-29T10:00:00.000Z',
@@ -292,6 +315,8 @@ function loadStore() {
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf-8');
     const parsed = JSON.parse(raw);
+    let needsSave = false;
+
     if (!parsed.config?.driveConfig?.connectedAdminEmail) {
       parsed.config = {
         ...DEFAULT_STORE.config,
@@ -307,18 +332,36 @@ function loadStore() {
           lastSyncedAt: parsed.config?.driveConfig?.lastSyncedAt || ''
         }
       };
+      needsSave = true;
     }
     if (
       parsed.config?.institutionSubtitle === "Li Tahfizhil Qur'an & Pendidikan Islam Modern" ||
       !parsed.config?.institutionSubtitle
     ) {
       parsed.config.institutionSubtitle = "Berfikir Modern, Berakhlak Al-Qur'an";
+      needsSave = true;
     }
+
+    // Automatically upgrade timeline to include "3. Upload adm. PSB 300" if missing
+    const hasAdmStage =
+      Array.isArray(parsed.config?.timeline) &&
+      parsed.config.timeline.some(
+        (st: any) =>
+          st.title?.toLowerCase().includes('adm. psb 300') ||
+          st.title?.toLowerCase().includes('upload adm')
+      );
+    if (!hasAdmStage && parsed.config) {
+      parsed.config.timeline = DEFAULT_STORE.config.timeline;
+      needsSave = true;
+    }
+
     if (!parsed.config?.socialLinks) {
       parsed.config.socialLinks = DEFAULT_STORE.config.socialLinks;
+      needsSave = true;
     }
     if (!parsed.config?.formConfig) {
       parsed.config.formConfig = DEFAULT_STORE.config.formConfig;
+      needsSave = true;
     }
     if (!Array.isArray(parsed.config?.infoLinks)) {
       parsed.config.infoLinks = [
@@ -350,15 +393,43 @@ function loadStore() {
             'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
         }
       ];
+      needsSave = true;
     }
     if (Array.isArray(parsed.applicants)) {
-      parsed.applicants = parsed.applicants.map((a: any, idx: number) => ({
-        ...a,
-        bsiVaNumber: a.bsiVaNumber || `90012027${String(idx + 1).padStart(4, '0')}`
-      }));
+      parsed.applicants = parsed.applicants.map((a: any, idx: number) => {
+        const nextApp = {
+          ...a,
+          bsiVaNumber: a.bsiVaNumber || `90012027${String(idx + 1).padStart(4, '0')}`
+        };
+        if (nextApp.registrationNumber === 'PSB-TI-2027-0002' && !nextApp.examQueueNumber) {
+          nextApp.examQueueNumber = 'TES-2027-001';
+          nextApp.paymentProofUrl =
+            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png';
+          nextApp.isPaymentVerified = true;
+          nextApp.currentStage = 4;
+          if (!(nextApp.documents || []).some((d: any) => d.docType === 'bukti_transfer_adm')) {
+            nextApp.documents = [
+              ...(nextApp.documents || []),
+              {
+                docType: 'bukti_transfer_adm',
+                label: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                fileName: 'Bukti_Transfer_BSI_300rb_Aisyah.jpg',
+                fileSize: 195000,
+                mimeType: 'image/jpeg',
+                uploadedAt: '2026-11-29T10:05:00.000Z'
+              }
+            ];
+          }
+          needsSave = true;
+        }
+        return nextApp;
+      });
     }
     if (!Array.isArray(parsed.supabaseFiles)) {
       parsed.supabaseFiles = [];
+    }
+    if (needsSave) {
+      saveStore(parsed);
     }
     return parsed;
   } catch (err) {
@@ -480,6 +551,23 @@ async function startServer() {
     const registrationNumber = `PSB-TI-2027-${padded}`;
     const now = new Date().toISOString();
 
+    const hasTransferDoc =
+      Boolean(payload.paymentProofUrl) ||
+      (Array.isArray(payload.documents) &&
+        payload.documents.some((d: any) => d.docType === 'bukti_transfer_adm'));
+    const countWithQueue = store.applicants.filter(
+      (a: any) =>
+        Boolean(a.examQueueNumber) ||
+        Boolean(a.paymentProofUrl) ||
+        (a.documents || []).some((d: any) => d.docType === 'bukti_transfer_adm')
+    ).length;
+    const autoQueueNumber =
+      payload.examQueueNumber ||
+      (hasTransferDoc ? `TES-2027-${String(countWithQueue + 1).padStart(3, '0')}` : undefined);
+    const transferDoc = (payload.documents || []).find(
+      (d: any) => d.docType === 'bukti_transfer_adm'
+    );
+
     const newApplicant = {
       id: `santri-${Date.now()}`,
       registrationNumber,
@@ -496,7 +584,14 @@ async function startServer() {
       address: payload.address || '',
       previousSchool: payload.previousSchool || '',
       bsiVaNumber: payload.bsiVaNumber || `90012027${padded}`,
-      currentStage: 1,
+      examQueueNumber: autoQueueNumber,
+      paymentProofUrl:
+        payload.paymentProofUrl ||
+        transferDoc?.driveWebViewLink ||
+        transferDoc?.localDataUrl ||
+        '',
+      isPaymentVerified: Boolean(payload.isPaymentVerified),
+      currentStage: hasTransferDoc ? 3 : 1,
       verificationStatus: 'Menunggu Verifikasi',
       graduationStatus: 'Belum Ditentukan',
       documents: Array.isArray(payload.documents) ? payload.documents : [],
@@ -515,7 +610,7 @@ async function startServer() {
     });
   });
 
-  // 7. Update existing Santri Applicant ("Edit Formulir" or Admin Stage Update)
+  // 7. Update existing Santri Applicant ("Edit Formulir", "adm. PSB 300" Upload in Cek Status PSB, or Admin Stage Update)
   app.put('/api/applicants/:id', (req, res) => {
     const store = loadStore();
     const { id } = req.params;
@@ -527,6 +622,40 @@ async function startServer() {
     const existing = store.applicants[idx];
     const updates = req.body;
     const isAdmin = verifyAdminHeader(req);
+
+    const mergedDocs = Array.isArray(updates.documents) ? updates.documents : existing.documents;
+    const transferDoc = (mergedDocs || []).find((d: any) => d.docType === 'bukti_transfer_adm');
+    const hasTransfer =
+      Boolean(updates.paymentProofUrl) ||
+      Boolean(existing.paymentProofUrl) ||
+      Boolean(transferDoc);
+
+    const countWithQueue = store.applicants.filter(
+      (a: any) =>
+        Boolean(a.examQueueNumber) ||
+        Boolean(a.paymentProofUrl) ||
+        (a.documents || []).some((d: any) => d.docType === 'bukti_transfer_adm')
+    ).length;
+
+    const resolvedQueueNumber =
+      updates.examQueueNumber ??
+      existing.examQueueNumber ??
+      (hasTransfer ? `TES-2027-${String(countWithQueue + 1).padStart(3, '0')}` : undefined);
+
+    const prevStage = Number(existing.currentStage) || 1;
+    const nextStage =
+      isAdmin && updates.currentStage
+        ? Number(updates.currentStage)
+        : hasTransfer && prevStage < 3
+        ? 3
+        : prevStage;
+
+    const nextIsPaymentVerified =
+      isAdmin && updates.isPaymentVerified !== undefined
+        ? Boolean(updates.isPaymentVerified)
+        : isAdmin && updates.currentStage !== undefined
+        ? Number(updates.currentStage) >= 4
+        : Boolean(existing.isPaymentVerified);
 
     const updatedApplicant = {
       ...existing,
@@ -542,11 +671,18 @@ async function startServer() {
       email: updates.email ?? existing.email,
       address: updates.address ?? existing.address,
       previousSchool: updates.previousSchool ?? existing.previousSchool,
-      documents: Array.isArray(updates.documents) ? updates.documents : existing.documents,
+      bsiVaNumber: updates.bsiVaNumber ?? existing.bsiVaNumber,
+      examQueueNumber: resolvedQueueNumber,
+      paymentProofUrl:
+        updates.paymentProofUrl ??
+        transferDoc?.driveWebViewLink ??
+        transferDoc?.localDataUrl ??
+        existing.paymentProofUrl,
+      isPaymentVerified: nextIsPaymentVerified,
+      documents: mergedDocs,
       driveDossierFileId: updates.driveDossierFileId ?? existing.driveDossierFileId,
       driveDossierLink: updates.driveDossierLink ?? existing.driveDossierLink,
-      currentStage:
-        isAdmin && updates.currentStage ? Number(updates.currentStage) : existing.currentStage,
+      currentStage: nextStage,
       verificationStatus:
         isAdmin && updates.verificationStatus
           ? updates.verificationStatus

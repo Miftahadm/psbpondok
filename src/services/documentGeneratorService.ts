@@ -313,6 +313,11 @@ function resolveDocumentClickableUrl(
   )}&doc=${encodeURIComponent(docType || 'berkas')}`;
 }
 
+export const PONDOK_ADM_BSI_BANK = 'Bank Syariah Indonesia (BSI)';
+export const PONDOK_ADM_BSI_NUMBER = '7177124359';
+export const PONDOK_ADM_BSI_HOLDER = 'Pondok Pesantren Trubus Iman';
+export const PONDOK_ADM_FEE_TEXT = 'Rp 300.000,-';
+
 /**
  * 1. FILE PERTAMA (JPEG): Formulir Resmi Pendaftaran Santri Baru disertai Foto Santri & Tautan Berkas
  */
@@ -353,16 +358,16 @@ export async function downloadRegistrationFormJpeg(
   ctx.fillText(
     'FORMULIR RESMI PENDAFTARAN SANTRI - SANTRIWATI BARU',
     canvas.width / 2,
-    255
+    253
   );
   ctx.fillStyle = '#E5C158';
   ctx.font = 'bold 14px sans-serif';
   ctx.fillText(
-    `NOMOR PENDAFTARAN: ${applicant.registrationNumber}   |   REKENING BSI-VA: ${
-      applicant.bsiVaNumber || '900120270001'
-    }`,
+    `NO. PENDAFTARAN: ${applicant.registrationNumber}  |  NO. URUT TES: ${
+      applicant.examQueueNumber || 'MENUNGGU UPLOAD ADM. PSB 300'
+    }  |  BSI-VA: ${applicant.bsiVaNumber || '900120270001'}`,
     canvas.width / 2,
-    276
+    275
   );
 
   // Draw Pas Foto Santri on top-right
@@ -376,8 +381,16 @@ export async function downloadRegistrationFormJpeg(
   ctx.fillStyle = '#C59B27';
   ctx.fillRect(65, 340, 825, 3);
 
+  const hasTransferProof =
+    Boolean(applicant.paymentProofUrl) ||
+    (applicant.documents || []).some((d) => d.docType === 'bukti_transfer_adm');
+
   const biodataRows: Array<[string, string]> = [
     ['Nomor Pendaftaran Resmi', applicant.registrationNumber],
+    [
+      'Nomor Urut Tes / Ujian Masuk',
+      applicant.examQueueNumber || 'Belum Ada (Upload Bukti Transfer adm. PSB 300)'
+    ],
     ['Nama Lengkap Santri', applicant.fullName],
     ['NIK / NISN', `${applicant.nik} / ${applicant.nisn || '-'}`],
     ['Jenjang & Kategori', `${applicant.level} (${applicant.gender})`],
@@ -385,10 +398,16 @@ export async function downloadRegistrationFormJpeg(
     ['Asal Sekolah', applicant.previousSchool || '-'],
     ['Nama Orang Tua / Wali', applicant.parentName || '-'],
     ['Nomor WhatsApp Aktif', applicant.whatsapp || '-'],
-    ['Alamat E-mail', applicant.email || '-'],
     ['Alamat Lengkap Domisili', applicant.address || '-'],
-    ['Nomor Rekening BSI-VA', applicant.bsiVaNumber || '900120270001'],
-    ['Status Verifikasi Berkas', applicant.verificationStatus]
+    [
+      '3. Upload adm. PSB 300 (BSI 7177124359)',
+      applicant.isPaymentVerified || applicant.currentStage >= 4
+        ? '✓ Terverifikasi Admin (4. Ujian Selesai)'
+        : hasTransferProof
+        ? '✓ Tahap 3 Selesai (Bukti Transfer Terunggah)'
+        : 'Belum Upload Bukti Transfer'
+    ],
+    ['Nomor Rekening BSI-VA', applicant.bsiVaNumber || '900120270001']
   ];
 
   let startY = 378;
@@ -405,9 +424,9 @@ export async function downloadRegistrationFormJpeg(
     ctx.font = 'bold 16px sans-serif';
     ctx.fillText(label, 80, rowY);
 
-    ctx.fillStyle = '#111827';
-    ctx.font = idx === 0 || idx === 10 ? 'bold 17px monospace' : 'bold 16px sans-serif';
-    ctx.fillText(`:  ${value}`.slice(0, 72), 330, rowY);
+    ctx.fillStyle = idx === 1 ? '#0B4F32' : '#111827';
+    ctx.font = idx === 0 || idx === 1 || idx === 11 ? 'bold 17px monospace' : 'bold 16px sans-serif';
+    ctx.fillText(`:  ${value}`.slice(0, 72), 345, rowY);
   });
 
   // Section C: Tautan / Link Berkas Persyaratan (Clickable URLs printed clearly)
@@ -518,7 +537,7 @@ export async function downloadRegistrationFormJpeg(
   ctx.fillStyle = '#374151';
   ctx.font = '15px sans-serif';
   ctx.fillText(
-    'Catatan: Simpan bukti formulir resmi ini beserta Kartu Tes Masuk untuk dibawa saat pelaksanaan ujian seleksi.',
+    'Catatan: Transfer Adm. PSB Rp 300.000 ke Rekening BSI 7177124359 a.n. Pondok Pesantren Trubus Iman.',
     65,
     footerY
   );
@@ -561,7 +580,7 @@ export async function downloadRegistrationFormJpeg(
 }
 
 /**
- * 2. FILE KEDUA (JPEG): Kartu Tes Masuk / Kartu Peserta Ujian Seleksi PSB disertai Foto Santri
+ * 2. FILE KEDUA (JPEG): Kartu Tes Masuk / Kartu Peserta Ujian Seleksi PSB disertai Foto Santri & Nomor Urut Tes
  */
 export async function downloadEntranceTestCardJpeg(
   applicant: SantriApplicant,
@@ -602,28 +621,38 @@ export async function downloadEntranceTestCardJpeg(
   // Left: Pas Foto Santri (3x4)
   await drawSantriPhotoBox(ctx, applicant, 70, 305, 240, 320);
 
-  // Below photo: Nomor Peserta Box
+  // Below photo: Nomor Urut Tes / Ujian Masuk Box
   ctx.fillStyle = '#0B4F32';
-  ctx.fillRect(64, 645, 252, 70);
+  ctx.fillRect(64, 645, 252, 85);
   ctx.fillStyle = '#E5C158';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('NOMOR PESERTA UJIAN', 190, 668);
+  ctx.fillText('NOMOR URUT TES / UJIAN MASUK', 190, 668);
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 21px monospace';
-  ctx.fillText(applicant.registrationNumber, 190, 698);
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText(applicant.examQueueNumber || 'MENUNGGU ADM. 300', 190, 696);
+  ctx.fillStyle = '#D1FAE5';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText(`No. PSB: ${applicant.registrationNumber}`, 190, 718);
 
   // Right: Participant Details & Exam Schedule
   ctx.textAlign = 'left';
   const infoX = 355;
   const rows: Array<[string, string]> = [
-    ['Nomor Peserta / PSB', applicant.registrationNumber],
+    ['Nomor Urut Tes Masuk', applicant.examQueueNumber || 'Menunggu Upload Bukti Adm. PSB 300'],
+    ['Nomor Pendaftaran PSB', applicant.registrationNumber],
     ['Nama Lengkap Peserta', applicant.fullName],
     ['NIK / NISN', `${applicant.nik} / ${applicant.nisn || '-'}`],
     ['Jenjang & Kategori', `${applicant.level} (${applicant.gender})`],
     ['Asal Sekolah', applicant.previousSchool || '-'],
-    ['Nama Orang Tua / Wali', applicant.parentName || '-'],
-    ['Nomor Rekening BSI-VA', applicant.bsiVaNumber || '900120270001']
+    [
+      '3. Upload adm. PSB 300 (BSI)',
+      applicant.isPaymentVerified || applicant.currentStage >= 4
+        ? '✓ Terverifikasi Admin (4. Ujian)'
+        : applicant.examQueueNumber
+        ? '✓ Tahap 3 Selesai (Bukti Terunggah)'
+        : 'Belum Upload Bukti Transfer'
+    ]
   ];
 
   rows.forEach(([label, val], idx) => {
@@ -637,8 +666,8 @@ export async function downloadEntranceTestCardJpeg(
     ctx.fillText(label, infoX + 14, y);
 
     ctx.fillStyle = '#06301E';
-    ctx.font = idx === 0 || idx === 6 ? 'bold 18px monospace' : 'bold 17px sans-serif';
-    ctx.fillText(`:  ${val}`.slice(0, 52), infoX + 240, y);
+    ctx.font = idx === 0 || idx === 1 ? 'bold 18px monospace' : 'bold 17px sans-serif';
+    ctx.fillText(`:  ${val}`.slice(0, 52), infoX + 255, y);
   });
 
   // Exam Schedule & Materials Box
