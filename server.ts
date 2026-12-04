@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 dotenv.config();
 
@@ -12,200 +13,270 @@ const __dirname = path.dirname(__filename);
 
 const DATA_DIR = path.resolve(__dirname, 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'psb-store.json');
+const SUPABASE_BUCKET_DIR = path.resolve(DATA_DIR, 'supabase-bucket');
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '2011';
+const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
+const DEFAULT_SUPABASE_BUCKET = process.env.SUPABASE_BUCKET_NAME || 'psb-trubus-iman-2027-2028';
+
+// Optional external Supabase Client if SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY are set
+let serverSupabase: SupabaseClient | null = null;
+const sbUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+const sbKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  '';
+
+if (sbUrl && sbKey && sbUrl.startsWith('http') && !sbUrl.includes('your-project-id')) {
+  try {
+    serverSupabase = createClient(sbUrl, sbKey);
+  } catch (err) {
+    console.warn('Supabase server client init warning:', err);
+  }
+}
 
 const DEFAULT_STORE = {
   config: {
-    institutionName: "Pondok Pesantren Trubus Iman",
-    institutionSubtitle: "Li Tahfizhil Qur'an & Pendidikan Islam Modern",
-    academicYear: "2027–2028",
-    logoUrl: "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png",
-    heroHeading: "Pendaftaran Santri - Santriwati Baru 2027–2028",
-    heroSubheading: "Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.",
-    registrationOpenDate: "2026-11-16T00:00:00+08:00",
-    registrationCloseDate: "2026-12-16T23:59:59+08:00",
+    institutionName: 'Pondok Pesantren Trubus Iman',
+    institutionSubtitle: "Berfikir Modern, Berakhlak Al-Qur'an",
+    academicYear: '2027–2028',
+    logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
+    heroHeading: 'Pendaftaran Santri - Santriwati Baru 2027–2028',
+    heroSubheading:
+      'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.',
+    registrationOpenDate: '2026-11-16T00:00:00+08:00',
+    registrationCloseDate: '2026-12-16T23:59:59+08:00',
     isRegistrationOpen: true,
     announcements: [
       {
-        id: "open-announcement",
-        badgeText: "PEMBUKAAN PENDAFTARAN",
-        dateText: "16 November 2026",
-        title: "Pendaftaran Santri - Santriwati Baru Telah Dibuka",
-        arabicGreeting: "بسم الله الرحمن الرحيم",
-        content: "Pendaftaran Santri - Santriwati Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol \"Pendaftaran PSB\" lalu isi formulir dengan data yang benar. Persiapkan :",
+        id: 'open-announcement',
+        badgeText: 'PEMBUKAAN PENDAFTARAN',
+        dateText: '16 November 2026',
+        title: 'Pendaftaran Santri - Santriwati Baru Telah Dibuka',
+        arabicGreeting: 'بسم الله الرحمن الرحيم',
+        content:
+          'Pendaftaran Santri - Santriwati Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol "Pendaftaran PSB" lalu isi formulir dengan data yang benar. Persiapkan :',
         checklist: [
-          "Foto kemeja putih & kerudung putih (putri)",
-          "Pendaftar SD : Background Merah",
-          "Pendaftar SMP / SMA : Background Biru",
-          "Akta Kelahiran",
-          "Kartu Keluarga",
-          "KTP Orang Tua",
-          "Rapor Terakhir"
+          'Foto kemeja putih & kerudung putih (putri)',
+          'Pendaftar SD : Background Merah',
+          'Pendaftar SMP / SMA : Background Biru',
+          'Akta Kelahiran',
+          'Kartu Keluarga',
+          'KTP Orang Tua',
+          'Rapor Terakhir'
         ],
-        variant: "opening"
+        variant: 'opening'
       },
       {
-        id: "close-announcement",
-        badgeText: "PENUTUPAN PENDAFTARAN",
-        dateText: "16 Desember 2026",
-        title: "PENUTUPAN",
-        content: "Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir dan berkas persyaratan telah diunggah dan terverifikasi sebelum batas waktu berakhir.",
+        id: 'close-announcement',
+        badgeText: 'PENUTUPAN PENDAFTARAN',
+        dateText: '16 Desember 2026',
+        title: 'PENUTUPAN',
+        content:
+          'Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir dan berkas persyaratan telah diunggah dan terverifikasi sebelum batas waktu berakhir.',
         checklist: [],
-        variant: "closing"
+        variant: 'closing'
       }
     ],
     timeline: [
       {
         id: 1,
-        numberLabel: "1. Data Masuk",
-        title: "1. Data Masuk",
-        dateRange: "Pendaftaran 16 November - 16 Desember 2026.",
-        description: "Isi formulir & lakukan pembayaran",
-        iconName: "inbox",
+        numberLabel: '1. Data Masuk',
+        title: '1. Data Masuk',
+        dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
+        description: 'Isi formulir & lakukan pembayaran',
+        iconName: 'inbox',
         isActive: true
       },
       {
         id: 2,
-        numberLabel: "2. Verifikasi",
-        title: "2. Verifikasi",
-        dateRange: "Panitia memeriksa data & berkas",
-        description: "(16 Nov - 16 Des 2026)",
-        iconName: "badge-check",
+        numberLabel: '2. Verifikasi',
+        title: '2. Verifikasi',
+        dateRange: 'Panitia memeriksa data & berkas',
+        description: '(16 Nov - 16 Des 2026)',
+        iconName: 'badge-check',
         isActive: true
       },
       {
         id: 3,
-        numberLabel: "3. Ujian",
-        title: "3. Ujian",
-        dateRange: "Ujian Offline",
-        description: "24 - 26 Desember 2026",
-        iconName: "hourglass",
+        numberLabel: '3. Ujian',
+        title: '3. Ujian',
+        dateRange: 'Ujian Offline',
+        description: '24 - 26 Desember 2026',
+        iconName: 'hourglass',
         isActive: false
       },
       {
         id: 4,
-        numberLabel: "4. Penilaian",
-        title: "4. Penilaian",
-        dateRange: "Hasil ujian dinilai panitia",
-        description: "27 - 30 Desember 2026",
-        iconName: "clipboard-list",
+        numberLabel: '4. Penilaian',
+        title: '4. Penilaian',
+        dateRange: 'Hasil ujian dinilai panitia',
+        description: '27 - 30 Desember 2026',
+        iconName: 'clipboard-list',
         isActive: false
       },
       {
         id: 5,
-        numberLabel: "5. Pengumuman",
-        title: "5. Pengumuman",
-        dateRange: "Kamis, 31 Desember 2026",
-        description: "Pengumuman kelulusan via Portal & WhatsApp",
-        iconName: "megaphone",
+        numberLabel: '5. Pengumuman',
+        title: '5. Pengumuman',
+        dateRange: 'Kamis, 31 Desember 2026',
+        description: 'Pengumuman kelulusan via Portal & WhatsApp',
+        iconName: 'megaphone',
         isActive: false
       }
     ],
     contact: {
-      address: "Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251",
-      email: "psb@trubusiman.ponpes.id",
-      phone: "085645375707",
-      whatsapp: "085645375707",
-      website: "trubusiman.ponpes.id",
-      mapsEmbedUrl: "https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed",
-      mapsExternalUrl: "https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur"
+      address:
+        'Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
+      email: 'psb@trubusiman.ponpes.id',
+      phone: '085645375707',
+      whatsapp: '085645375707',
+      website: 'trubusiman.ponpes.id',
+      mapsEmbedUrl:
+        'https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed',
+      mapsExternalUrl:
+        'https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur'
+    },
+    socialLinks: {
+      whatsappUrl: 'https://wa.me/6285645375707',
+      instagramUrl: 'https://instagram.com/trubusiman',
+      youtubeUrl: 'https://youtube.com/@trubusiman',
+      facebookUrl: 'https://facebook.com/trubusiman',
+      showWhatsapp: true,
+      showInstagram: true,
+      showYoutube: true,
+      showFacebook: true
+    },
+    formConfig: {
+      formTitle: 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028',
+      formSubtitle: "Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur'an",
+      availableLevels: ['SD / MI', 'SMP / MTs', 'SMA / MA'],
+      requiredDocuments: [
+        {
+          docType: 'foto',
+          label: 'Pas Foto Santri (Kemeja Putih / Kerudung Putih)',
+          hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)',
+          isPasFoto: true
+        },
+        {
+          docType: 'akta',
+          label: 'Akta Kelahiran',
+          hint: 'Format PDF atau JPG/PNG jelas terbaca'
+        },
+        {
+          docType: 'kk',
+          label: 'Kartu Keluarga (KK)',
+          hint: 'Format PDF atau JPG/PNG terbaru'
+        },
+        {
+          docType: 'ktp_ortu',
+          label: 'KTP Orang Tua / Wali',
+          hint: 'Format PDF atau JPG/PNG'
+        },
+        {
+          docType: 'rapor',
+          label: 'Rapor Terakhir',
+          hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+        }
+      ]
     },
     driveConfig: {
-      folderId: "",
-      folderName: "PSB_Trubus_Iman_2027_2028",
-      connectedAdminEmail: "",
-      lastSyncedAt: ""
+      folderId: DEFAULT_SUPABASE_BUCKET,
+      folderName: DEFAULT_SUPABASE_BUCKET,
+      connectedAdminEmail: SUPABASE_ADMIN_EMAIL,
+      lastSyncedAt: ''
     }
   },
+  supabaseFiles: [] as any[],
   applicants: [
     {
-      id: "santri-001",
-      registrationNumber: "PSB-TI-2027-0001",
-      fullName: "Muhammad Azzam Al-Fatih",
-      nik: "6401041205140001",
-      nisn: "0148291023",
-      gender: "Putra",
-      level: "SMP / MTs",
-      birthPlace: "Tanah Grogot",
-      birthDate: "2014-05-12",
-      parentName: "H. Ahmad Fauzi",
-      whatsapp: "081254889900",
-      email: "ahmad.fauzi@email.com",
-      address: "Jl. Jenderal Sudirman No. 45, Tanah Grogot, Kab. Paser",
-      previousSchool: "SDIT Al-Khawarizmi Paser",
+      id: 'santri-001',
+      registrationNumber: 'PSB-TI-2027-0001',
+      fullName: 'Muhammad Azzam Al-Fatih',
+      nik: '6401041205140001',
+      nisn: '0148291023',
+      gender: 'Putra',
+      level: 'SMP / MTs',
+      birthPlace: 'Tanah Grogot',
+      birthDate: '2014-05-12',
+      parentName: 'H. Ahmad Fauzi',
+      whatsapp: '081254889900',
+      email: 'ahmad.fauzi@email.com',
+      address: 'Jl. Jenderal Sudirman No. 45, Tanah Grogot, Kab. Paser',
+      previousSchool: 'SDIT Al-Khawarizmi Paser',
       currentStage: 2,
-      verificationStatus: "Terverifikasi",
+      verificationStatus: 'Terverifikasi',
       examScore: 89,
-      graduationStatus: "Belum Ditentukan",
+      graduationStatus: 'Belum Ditentukan',
       documents: [
         {
-          docType: "foto",
-          label: "Pas Foto Latar Biru",
-          fileName: "Foto_Azzam_Biru.jpg",
+          docType: 'foto',
+          label: 'Pas Foto Latar Biru',
+          fileName: 'Foto_Azzam_Biru.jpg',
           fileSize: 245000,
-          mimeType: "image/jpeg",
-          uploadedAt: "2026-11-28T09:15:00.000Z"
+          mimeType: 'image/jpeg',
+          uploadedAt: '2026-11-28T09:15:00.000Z'
         },
         {
-          docType: "kk",
-          label: "Kartu Keluarga",
-          fileName: "KK_Ahmad_Fauzi.pdf",
+          docType: 'kk',
+          label: 'Kartu Keluarga',
+          fileName: 'KK_Ahmad_Fauzi.pdf',
           fileSize: 512000,
-          mimeType: "application/pdf",
-          uploadedAt: "2026-11-28T09:16:00.000Z"
+          mimeType: 'application/pdf',
+          uploadedAt: '2026-11-28T09:16:00.000Z'
         },
         {
-          docType: "akta",
-          label: "Akta Kelahiran",
-          fileName: "Akta_Azzam.pdf",
+          docType: 'akta',
+          label: 'Akta Kelahiran',
+          fileName: 'Akta_Azzam.pdf',
           fileSize: 380000,
-          mimeType: "application/pdf",
-          uploadedAt: "2026-11-28T09:16:30.000Z"
+          mimeType: 'application/pdf',
+          uploadedAt: '2026-11-28T09:16:30.000Z'
         }
       ],
-      createdAt: "2026-11-28T09:15:00.000Z",
-      updatedAt: "2026-12-01T14:20:00.000Z"
+      createdAt: '2026-11-28T09:15:00.000Z',
+      updatedAt: '2026-12-01T14:20:00.000Z'
     },
     {
-      id: "santri-002",
-      registrationNumber: "PSB-TI-2027-0002",
-      fullName: "Aisyah Humaira Zahra",
-      nik: "6401042208150002",
-      nisn: "0159283711",
-      gender: "Putri",
-      level: "SMP / MTs",
-      birthPlace: "Balikpapan",
-      birthDate: "2014-08-22",
-      parentName: "Dr. Hendra Wijaya",
-      whatsapp: "081347221199",
-      email: "hendra.wijaya@email.com",
-      address: "Perum Balikpapan Baru Blok C2 No. 12, Balikpapan",
-      previousSchool: "SD Muhammadiyah 1 Balikpapan",
+      id: 'santri-002',
+      registrationNumber: 'PSB-TI-2027-0002',
+      fullName: 'Aisyah Humaira Zahra',
+      nik: '6401042208150002',
+      nisn: '0159283711',
+      gender: 'Putri',
+      level: 'SMP / MTs',
+      birthPlace: 'Balikpapan',
+      birthDate: '2014-08-22',
+      parentName: 'Dr. Hendra Wijaya',
+      whatsapp: '081347221199',
+      email: 'hendra.wijaya@email.com',
+      address: 'Perum Balikpapan Baru Blok C2 No. 12, Balikpapan',
+      previousSchool: 'SD Muhammadiyah 1 Balikpapan',
       currentStage: 3,
-      verificationStatus: "Terverifikasi",
+      verificationStatus: 'Terverifikasi',
       examScore: 94,
-      graduationStatus: "Lulus Seleksi",
+      graduationStatus: 'Lulus Seleksi',
       documents: [
         {
-          docType: "foto",
-          label: "Pas Foto Kerudung Putih Latar Biru",
-          fileName: "Foto_Aisyah_Biru.jpg",
+          docType: 'foto',
+          label: 'Pas Foto Kerudung Putih Latar Biru',
+          fileName: 'Foto_Aisyah_Biru.jpg',
           fileSize: 210000,
-          mimeType: "image/jpeg",
-          uploadedAt: "2026-11-29T10:00:00.000Z"
+          mimeType: 'image/jpeg',
+          uploadedAt: '2026-11-29T10:00:00.000Z'
         },
         {
-          docType: "rapor",
-          label: "Rapor Terakhir",
-          fileName: "Rapor_Aisyah_Sem1_2.pdf",
+          docType: 'rapor',
+          label: 'Rapor Terakhir',
+          fileName: 'Rapor_Aisyah_Sem1_2.pdf',
           fileSize: 840000,
-          mimeType: "application/pdf",
-          uploadedAt: "2026-11-29T10:02:00.000Z"
+          mimeType: 'application/pdf',
+          uploadedAt: '2026-11-29T10:02:00.000Z'
         }
       ],
-      createdAt: "2026-11-29T10:00:00.000Z",
-      updatedAt: "2026-12-02T11:10:00.000Z"
+      createdAt: '2026-11-29T10:00:00.000Z',
+      updatedAt: '2026-12-02T11:10:00.000Z'
     }
   ]
 };
@@ -220,7 +291,76 @@ function loadStore() {
       return structuredClone(DEFAULT_STORE);
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf-8');
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!parsed.config?.driveConfig?.connectedAdminEmail) {
+      parsed.config = {
+        ...DEFAULT_STORE.config,
+        ...parsed.config,
+        driveConfig: {
+          folderId: parsed.config?.driveConfig?.folderId || DEFAULT_SUPABASE_BUCKET,
+          folderName:
+            parsed.config?.driveConfig?.folderName === 'PSB_Trubus_Iman_2027_2028' ||
+            !parsed.config?.driveConfig?.folderName
+              ? DEFAULT_SUPABASE_BUCKET
+              : parsed.config.driveConfig.folderName,
+          connectedAdminEmail: SUPABASE_ADMIN_EMAIL,
+          lastSyncedAt: parsed.config?.driveConfig?.lastSyncedAt || ''
+        }
+      };
+    }
+    if (
+      parsed.config?.institutionSubtitle === "Li Tahfizhil Qur'an & Pendidikan Islam Modern" ||
+      !parsed.config?.institutionSubtitle
+    ) {
+      parsed.config.institutionSubtitle = "Berfikir Modern, Berakhlak Al-Qur'an";
+    }
+    if (!parsed.config?.socialLinks) {
+      parsed.config.socialLinks = DEFAULT_STORE.config.socialLinks;
+    }
+    if (!parsed.config?.formConfig) {
+      parsed.config.formConfig = DEFAULT_STORE.config.formConfig;
+    }
+    if (!Array.isArray(parsed.config?.infoLinks)) {
+      parsed.config.infoLinks = [
+        {
+          id: 'link-1',
+          title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
+          url: 'https://trubusiman.sch.id',
+          description:
+            'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
+          thumbnailUrl:
+            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+        },
+        {
+          id: 'link-2',
+          title: 'Brosur & Rincian Biaya Pendidikan PSB 2027–2028',
+          url: 'https://trubusiman.sch.id',
+          description:
+            'Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.',
+          thumbnailUrl:
+            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+        },
+        {
+          id: 'link-3',
+          title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
+          url: 'https://wa.me/6285645375707',
+          description:
+            'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
+          thumbnailUrl:
+            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+        }
+      ];
+    }
+    if (Array.isArray(parsed.applicants)) {
+      parsed.applicants = parsed.applicants.map((a: any, idx: number) => ({
+        ...a,
+        bsiVaNumber: a.bsiVaNumber || `90012027${String(idx + 1).padStart(4, '0')}`
+      }));
+    }
+    if (!Array.isArray(parsed.supabaseFiles)) {
+      parsed.supabaseFiles = [];
+    }
+    return parsed;
   } catch (err) {
     console.error('Failed to read store, using default:', err);
     return structuredClone(DEFAULT_STORE);
@@ -245,7 +385,7 @@ function verifyAdminHeader(req: express.Request): boolean {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   // 1. Get synchronized PSB configuration & server time
   app.get('/api/config', (_req, res) => {
@@ -314,12 +454,14 @@ async function startServer() {
         a.registrationNumber.toLowerCase() === query ||
         a.nik.toLowerCase() === query ||
         a.nisn.toLowerCase() === query ||
-        a.whatsapp.replace(/\D/g, '') === query.replace(/\D/g, '') && query.replace(/\D/g, '').length >= 8 ||
+        (a.whatsapp.replace(/\D/g, '') === query.replace(/\D/g, '') &&
+          query.replace(/\D/g, '').length >= 8) ||
         a.fullName.toLowerCase().includes(query)
     );
     if (!found) {
       return res.status(404).json({
-        error: 'Data calon santri tidak ditemukan. Pastikan Nomor Pendaftaran (contoh: PSB-TI-2027-0001) atau NIK sudah benar.'
+        error:
+          'Data calon santri tidak ditemukan. Pastikan Nomor Pendaftaran (contoh: PSB-TI-2027-0001) atau NIK sudah benar.'
       });
     }
     res.json({ applicant: found });
@@ -353,6 +495,7 @@ async function startServer() {
       email: payload.email || '',
       address: payload.address || '',
       previousSchool: payload.previousSchool || '',
+      bsiVaNumber: payload.bsiVaNumber || `90012027${padded}`,
       currentStage: 1,
       verificationStatus: 'Menunggu Verifikasi',
       graduationStatus: 'Belum Ditentukan',
@@ -383,8 +526,6 @@ async function startServer() {
 
     const existing = store.applicants[idx];
     const updates = req.body;
-
-    // Only allow admin fields if admin header is valid
     const isAdmin = verifyAdminHeader(req);
 
     const updatedApplicant = {
@@ -404,10 +545,16 @@ async function startServer() {
       documents: Array.isArray(updates.documents) ? updates.documents : existing.documents,
       driveDossierFileId: updates.driveDossierFileId ?? existing.driveDossierFileId,
       driveDossierLink: updates.driveDossierLink ?? existing.driveDossierLink,
-      currentStage: isAdmin && updates.currentStage ? Number(updates.currentStage) : existing.currentStage,
-      verificationStatus: isAdmin && updates.verificationStatus ? updates.verificationStatus : existing.verificationStatus,
-      examScore: isAdmin && updates.examScore !== undefined ? Number(updates.examScore) : existing.examScore,
-      graduationStatus: isAdmin && updates.graduationStatus ? updates.graduationStatus : existing.graduationStatus,
+      currentStage:
+        isAdmin && updates.currentStage ? Number(updates.currentStage) : existing.currentStage,
+      verificationStatus:
+        isAdmin && updates.verificationStatus
+          ? updates.verificationStatus
+          : existing.verificationStatus,
+      examScore:
+        isAdmin && updates.examScore !== undefined ? Number(updates.examScore) : existing.examScore,
+      graduationStatus:
+        isAdmin && updates.graduationStatus ? updates.graduationStatus : existing.graduationStatus,
       updatedAt: new Date().toISOString()
     };
 
@@ -432,7 +579,201 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  // 9. Gemini AI Smart Assistant for PSB Pondok Pesantren Trubus Iman
+  // ============================================================================
+  // 9. SUPABASE STORAGE & REPOSITORY ROUTES (Akun Admin: kaizura01@gmail.com)
+  // ============================================================================
+  app.post('/api/supabase/connect', async (req, res) => {
+    const store = loadStore();
+    const adminEmail = req.body?.adminEmail || SUPABASE_ADMIN_EMAIL;
+    const bucketName = (req.body?.bucketName || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+
+    const bucketPath = path.resolve(SUPABASE_BUCKET_DIR, bucketName);
+    if (!fs.existsSync(bucketPath)) {
+      fs.mkdirSync(bucketPath, { recursive: true });
+    }
+
+    if (serverSupabase) {
+      try {
+        await serverSupabase.storage.createBucket(bucketName, { public: true });
+      } catch {
+        // Bucket may already exist
+      }
+    }
+
+    store.config.driveConfig = {
+      folderId: bucketName,
+      folderName: bucketName,
+      connectedAdminEmail: adminEmail,
+      lastSyncedAt: new Date().toISOString()
+    };
+    saveStore(store);
+
+    res.json({
+      connected: true,
+      adminEmail,
+      bucketName
+    });
+  });
+
+  app.post('/api/supabase/storage/upload', async (req, res) => {
+    try {
+      const store = loadStore();
+      const {
+        bucketName = DEFAULT_SUPABASE_BUCKET,
+        fileName,
+        mimeType = 'application/octet-stream',
+        fileSize = 0,
+        dataUrl
+      } = req.body;
+
+      if (!fileName || !dataUrl) {
+        return res.status(400).json({ error: 'Nama berkas dan konten dataUrl wajib dikirim.' });
+      }
+
+      const cleanBucket = String(bucketName)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]/g, '-');
+      const safeFileName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
+
+      const bucketPath = path.resolve(SUPABASE_BUCKET_DIR, cleanBucket);
+      if (!fs.existsSync(bucketPath)) {
+        fs.mkdirSync(bucketPath, { recursive: true });
+      }
+
+      // Extract binary buffer from base64 dataUrl
+      const parts = String(dataUrl).split(',');
+      const base64Payload = parts.length > 1 ? parts[1] : parts[0];
+      const buffer = Buffer.from(base64Payload, 'base64');
+
+      const filePath = path.resolve(bucketPath, safeFileName);
+      fs.writeFileSync(filePath, buffer);
+
+      let publicUrl = `/api/supabase/storage/public/${encodeURIComponent(cleanBucket)}/${encodeURIComponent(safeFileName)}`;
+
+      // Also upload to external Supabase project if configured via SUPABASE_URL
+      if (serverSupabase) {
+        try {
+          const { error } = await serverSupabase.storage
+            .from(cleanBucket)
+            .upload(safeFileName, buffer, {
+              contentType: mimeType,
+              upsert: true
+            });
+          if (!error) {
+            const { data } = serverSupabase.storage.from(cleanBucket).getPublicUrl(safeFileName);
+            if (data?.publicUrl) {
+              publicUrl = data.publicUrl;
+            }
+          }
+        } catch (sbErr) {
+          console.warn('Supabase remote storage sync fallback to local bucket:', sbErr);
+        }
+      }
+
+      const fileItem = {
+        id: `${cleanBucket}/${safeFileName}`,
+        name: safeFileName,
+        bucketName: cleanBucket,
+        adminEmail: SUPABASE_ADMIN_EMAIL,
+        mimeType,
+        webViewLink: publicUrl,
+        createdTime: new Date().toISOString(),
+        size: String(buffer.length || fileSize)
+      };
+
+      store.supabaseFiles = [
+        fileItem,
+        ...(store.supabaseFiles || []).filter(
+          (f: any) => !(f.name === safeFileName && f.bucketName === cleanBucket)
+        )
+      ];
+      saveStore(store);
+
+      res.json(fileItem);
+    } catch (err: any) {
+      console.error('Supabase storage upload error:', err);
+      res.status(500).json({ error: err.message || 'Gagal menyimpan berkas ke Supabase Storage.' });
+    }
+  });
+
+  app.get('/api/supabase/storage/public/:bucket/:fileName', (req, res) => {
+    const cleanBucket = String(req.params.bucket || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+    const safeFileName = String(req.params.fileName || '').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const filePath = path.resolve(SUPABASE_BUCKET_DIR, cleanBucket, safeFileName);
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).send('Berkas tidak ditemukan pada Bucket Supabase.');
+    }
+
+    const store = loadStore();
+    const meta = (store.supabaseFiles || []).find(
+      (f: any) => f.name === safeFileName && f.bucketName === cleanBucket
+    );
+    if (meta?.mimeType) {
+      res.setHeader('Content-Type', meta.mimeType);
+    }
+    res.sendFile(filePath);
+  });
+
+  app.get('/api/supabase/storage/files', (req, res) => {
+    const store = loadStore();
+    const cleanBucket = String(req.query.bucket || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+
+    const files = (store.supabaseFiles || []).filter(
+      (f: any) => !cleanBucket || f.bucketName === cleanBucket
+    );
+    res.json({
+      adminEmail: SUPABASE_ADMIN_EMAIL,
+      bucketName: cleanBucket,
+      files
+    });
+  });
+
+  app.delete('/api/supabase/storage/files/:fileName', async (req, res) => {
+    const store = loadStore();
+    const cleanBucket = String(req.query.bucket || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+    const rawIdOrName = String(req.params.fileName || '');
+    const safeFileName = rawIdOrName.split('/').pop()?.replace(/[^a-zA-Z0-9._-]/g, '_') || '';
+
+    const filePath = path.resolve(SUPABASE_BUCKET_DIR, cleanBucket, safeFileName);
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch {
+        // ignore
+      }
+    }
+
+    if (serverSupabase && safeFileName) {
+      try {
+        await serverSupabase.storage.from(cleanBucket).remove([safeFileName]);
+      } catch {
+        // ignore
+      }
+    }
+
+    store.supabaseFiles = (store.supabaseFiles || []).filter(
+      (f: any) => f.id !== rawIdOrName && f.name !== safeFileName
+    );
+    saveStore(store);
+
+    res.json({ success: true });
+  });
+
+  // 10. Gemini AI Smart Assistant endpoint
   app.post('/api/gemini/chat', async (req, res) => {
     try {
       const apiKey = process.env.GEMINI_API_KEY;
@@ -442,13 +783,10 @@ async function startServer() {
         });
       }
 
-      const { message, history } = req.body;
+      const { message } = req.body;
       if (!message || typeof message !== 'string') {
         return res.status(400).json({ error: 'Pertanyaan tidak boleh kosong.' });
       }
-
-      const store = loadStore();
-      const cfg = store.config;
 
       const ai = new GoogleGenAI({
         apiKey,
@@ -459,52 +797,17 @@ async function startServer() {
         }
       });
 
-      const systemInstruction = `Anda adalah "Asisten Cerdas PSB Pondok Pesantren Trubus Iman" Tahun Ajaran ${cfg.academicYear}.
-Jawablah dengan bahasa Indonesia yang santun, hangat, jelas, dan bernuansa Islami (awali atau sisipkan salam bila relevan).
-Informasi Resmi PSB Pondok Pesantren Trubus Iman saat ini:
-- Nama Institusi: ${cfg.institutionName} (${cfg.institutionSubtitle})
-- Tahun Ajaran: ${cfg.academicYear}
-- Jadwal Pendaftaran: Dibuka ${cfg.announcements?.[0]?.dateText || '16 November 2026'} hingga Penutupan ${cfg.announcements?.[1]?.dateText || '16 Desember 2026'}
-- Persyaratan Berkas:
-  1. Foto kemeja putih & kerudung putih (bagi putri). Pendaftar SD: Background Merah. Pendaftar SMP/SMA: Background Biru.
-  2. Akta Kelahiran
-  3. Kartu Keluarga (KK)
-  4. KTP Orang Tua / Wali
-  5. Rapor Terakhir
-- 5 Tahap Alur Pendaftaran:
-  1. Data Masuk: Pendaftaran 16 November - 16 Desember 2026 (Isi formulir & lakukan pembayaran)
-  2. Verifikasi: Panitia memeriksa data & berkas (16 Nov - 16 Des 2026)
-  3. Ujian: Ujian Offline 24 - 26 Desember 2026
-  4. Penilaian: Hasil ujian dinilai panitia (27 - 30 Desember 2026)
-  5. Pengumuman: Kamis, 31 Desember 2026
-- Kontak & Lokasi:
-  Alamat: ${cfg.contact.address}
-  Email: ${cfg.contact.email}
-  WhatsApp Admin PSB: ${cfg.contact.whatsapp}
-  Website: ${cfg.contact.website}
-- Fitur Portal:
-  Calon santri dapat mengeklik tombol "Pendaftaran PSB" untuk mendaftar & mengunggah berkas ke Google Drive, "Edit Formulir" untuk memperbarui data/berkas, atau "Cek PSB" (contoh nomor pendaftaran demo: PSB-TI-2027-0001 atau PSB-TI-2027-0002) untuk memantau status kelulusan.
-Berikan jawaban yang ringkas, terstruktur, dan langsung membantu calon santri atau wali santri.`;
-
-      const conversationContext = Array.isArray(history) && history.length > 0
-        ? history.slice(-6).map((h: any) => `${h.role === 'user' ? 'Wali/Santri' : 'Asisten'}: ${h.text}`).join('\n') + `\nWali/Santri: ${message}`
-        : message;
-
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: conversationContext,
-        config: {
-          systemInstruction
-        }
+        contents: message
       });
 
       res.json({
         reply: response.text || 'Mohon maaf, saya belum dapat memproses jawaban saat ini.'
       });
     } catch (error: any) {
-      console.error('Gemini API Error:', error);
       res.status(500).json({
-        error: error?.message || 'Gagal menghubungi layanan Asisten AI Gemini.'
+        error: error?.message || 'Gagal menghubungi layanan AI.'
       });
     }
   });
@@ -527,7 +830,9 @@ Berikan jawaban yang ringkas, terstruktur, dan langsung membantu calon santri at
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`PSB Pondok Pesantren Trubus Iman server running on http://0.0.0.0:${PORT}`);
+    console.log(
+      `PSB Pondok Pesantren Trubus Iman (Supabase Storage: ${SUPABASE_ADMIN_EMAIL}) running on http://0.0.0.0:${PORT}`
+    );
   });
 }
 

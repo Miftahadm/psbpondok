@@ -1,12 +1,18 @@
 import { PSBConfig, SantriApplicant } from '../types';
+import {
+  DEFAULT_SUPABASE_BUCKET,
+  SUPABASE_ADMIN_ACCOUNT,
+  syncApplicantAndDocumentsToSupabase,
+  uploadBlobToSupabase
+} from './supabaseStorageService';
 
-const CONFIG_STORAGE_KEY = 'psb_trubus_iman_config_v2';
+const CONFIG_STORAGE_KEY = 'psb_trubus_iman_config_v4';
 const APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_applicants_v1';
 const DEFAULT_ADMIN_PIN = '2011';
 
 export const DEFAULT_PSB_CONFIG: PSBConfig = {
   institutionName: 'Pondok Pesantren Trubus Iman',
-  institutionSubtitle: "Li Tahfizhil Qur'an & Pendidikan Islam Modern",
+  institutionSubtitle: "Berfikir Modern, Berakhlak Al-Qur'an",
   academicYear: '2027–2028',
   logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
   heroHeading: 'Pendaftaran Santri - Santriwati Baru 2027–2028',
@@ -46,72 +52,144 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       variant: 'closing'
     }
   ],
-  timeline: [
-    {
-      id: 1,
-      numberLabel: '1. Data Masuk',
-      title: '1. Data Masuk',
-      dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
-      description: 'Isi formulir & lakukan pembayaran',
-      iconName: 'inbox',
-      isActive: true
+    timeline: [
+      {
+        id: 1,
+        numberLabel: '1. Data Masuk',
+        title: '1. Data Masuk',
+        dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
+        description: 'Isi formulir & lakukan pembayaran',
+        iconName: 'inbox',
+        isActive: true
+      },
+      {
+        id: 2,
+        numberLabel: '2. Verifikasi',
+        title: '2. Verifikasi',
+        dateRange: 'Panitia memeriksa data & berkas',
+        description: '(16 Nov - 16 Des 2026)',
+        iconName: 'badge-check',
+        isActive: true
+      },
+      {
+        id: 3,
+        numberLabel: '3. Ujian',
+        title: '3. Ujian',
+        dateRange: 'Ujian Offline',
+        description: '24 - 26 Desember 2026',
+        iconName: 'hourglass',
+        isActive: false
+      },
+      {
+        id: 4,
+        numberLabel: '4. Penilaian',
+        title: '4. Penilaian',
+        dateRange: 'Hasil ujian dinilai panitia',
+        description: '27 - 30 Desember 2026',
+        iconName: 'clipboard-list',
+        isActive: false
+      },
+      {
+        id: 5,
+        numberLabel: '5. Pengumuman',
+        title: '5. Pengumuman',
+        dateRange: 'Kamis, 31 Desember 2026',
+        description: 'Pengumuman kelulusan via Portal & WhatsApp',
+        iconName: 'megaphone',
+        isActive: false
+      }
+    ],
+    infoLinks: [
+      {
+        id: 'link-1',
+        title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
+        url: 'https://trubusiman.sch.id',
+        description:
+          'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
+        thumbnailUrl:
+          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+      },
+      {
+        id: 'link-2',
+        title: 'Brosur & Rincian Biaya Pendidikan PSB 2027–2028',
+        url: 'https://trubusiman.sch.id',
+        description:
+          'Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.',
+        thumbnailUrl:
+          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+      },
+      {
+        id: 'link-3',
+        title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
+        url: 'https://wa.me/6285645375707',
+        description:
+          'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
+        thumbnailUrl:
+          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+      }
+    ],
+    contact: {
+      address:
+        'Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
+      email: 'psb@trubusiman.ponpes.id',
+      phone: '085645375707',
+      whatsapp: '085645375707',
+      website: 'trubusiman.ponpes.id',
+      mapsEmbedUrl:
+        'https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed',
+      mapsExternalUrl:
+        'https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur'
     },
-    {
-      id: 2,
-      numberLabel: '2. Verifikasi',
-      title: '2. Verifikasi',
-      dateRange: 'Panitia memeriksa data & berkas',
-      description: '(16 Nov - 16 Des 2026)',
-      iconName: 'badge-check',
-      isActive: true
+    socialLinks: {
+      whatsappUrl: 'https://wa.me/6285645375707',
+      instagramUrl: 'https://instagram.com/trubusiman',
+      youtubeUrl: 'https://youtube.com/@trubusiman',
+      facebookUrl: 'https://facebook.com/trubusiman',
+      showWhatsapp: true,
+      showInstagram: true,
+      showYoutube: true,
+      showFacebook: true
     },
-    {
-      id: 3,
-      numberLabel: '3. Ujian',
-      title: '3. Ujian',
-      dateRange: 'Ujian Offline',
-      description: '24 - 26 Desember 2026',
-      iconName: 'hourglass',
-      isActive: false
+    formConfig: {
+      formTitle: 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028',
+      formSubtitle: 'Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur\'an',
+      availableLevels: ['SD / MI', 'SMP / MTs', 'SMA / MA'],
+      requiredDocuments: [
+        {
+          docType: 'foto',
+          label: 'Pas Foto Santri (Kemeja Putih / Kerudung Putih)',
+          hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)',
+          isPasFoto: true
+        },
+        {
+          docType: 'akta',
+          label: 'Akta Kelahiran',
+          hint: 'Format PDF atau JPG/PNG jelas terbaca'
+        },
+        {
+          docType: 'kk',
+          label: 'Kartu Keluarga (KK)',
+          hint: 'Format PDF atau JPG/PNG terbaru'
+        },
+        {
+          docType: 'ktp_ortu',
+          label: 'KTP Orang Tua / Wali',
+          hint: 'Format PDF atau JPG/PNG'
+        },
+        {
+          docType: 'rapor',
+          label: 'Rapor Terakhir',
+          hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+        }
+      ]
     },
-    {
-      id: 4,
-      numberLabel: '4. Penilaian',
-      title: '4. Penilaian',
-      dateRange: 'Hasil ujian dinilai panitia',
-      description: '27 - 30 Desember 2026',
-      iconName: 'clipboard-list',
-      isActive: false
-    },
-    {
-      id: 5,
-      numberLabel: '5. Pengumuman',
-      title: '5. Pengumuman',
-      dateRange: 'Kamis, 31 Desember 2026',
-      description: 'Pengumuman kelulusan via Portal & WhatsApp',
-      iconName: 'megaphone',
-      isActive: false
+    driveConfig: {
+      folderId: DEFAULT_SUPABASE_BUCKET,
+      folderName: DEFAULT_SUPABASE_BUCKET,
+      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT,
+      lastSyncedAt: ''
     }
-  ],
-  contact: {
-    address:
-      'Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
-    email: 'psb@trubusiman.ponpes.id',
-    phone: '085645375707',
-    whatsapp: '085645375707',
-    website: 'trubusiman.ponpes.id',
-    mapsEmbedUrl:
-      'https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed',
-    mapsExternalUrl:
-      'https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur'
-  },
-  driveConfig: {
-    folderId: '',
-    folderName: 'PSB_Trubus_Iman_2027_2028',
-    connectedAdminEmail: '',
-    lastSyncedAt: ''
-  }
-};
+  };
 
 export const DEFAULT_APPLICANTS: SantriApplicant[] = [
   {
@@ -129,6 +207,7 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
     email: 'ahmad.fauzi@email.com',
     address: 'Jl. Jenderal Sudirman No. 45, Tanah Grogot, Kab. Paser',
     previousSchool: 'SDIT Al-Khawarizmi Paser',
+    bsiVaNumber: '900120270001',
     currentStage: 2,
     verificationStatus: 'Terverifikasi',
     examScore: 89,
@@ -177,6 +256,7 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
     email: 'hendra.wijaya@email.com',
     address: 'Perum Balikpapan Baru Blok C2 No. 12, Balikpapan',
     previousSchool: 'SD Muhammadiyah 1 Balikpapan',
+    bsiVaNumber: '900120270002',
     currentStage: 3,
     verificationStatus: 'Terverifikasi',
     examScore: 94,
@@ -204,11 +284,55 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
   }
 ];
 
+function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
+  const merged: PSBConfig = {
+    ...DEFAULT_PSB_CONFIG,
+    ...cfg,
+    infoLinks: Array.isArray(cfg.infoLinks)
+      ? cfg.infoLinks
+      : DEFAULT_PSB_CONFIG.infoLinks,
+    contact: {
+      ...DEFAULT_PSB_CONFIG.contact,
+      ...(cfg.contact || {})
+    },
+    socialLinks: {
+      ...DEFAULT_PSB_CONFIG.socialLinks!,
+      ...(cfg.socialLinks || {})
+    },
+    formConfig: {
+      ...DEFAULT_PSB_CONFIG.formConfig!,
+      ...(cfg.formConfig || {}),
+      availableLevels:
+        cfg.formConfig?.availableLevels && cfg.formConfig.availableLevels.length > 0
+          ? cfg.formConfig.availableLevels
+          : DEFAULT_PSB_CONFIG.formConfig!.availableLevels,
+      requiredDocuments:
+        cfg.formConfig?.requiredDocuments && cfg.formConfig.requiredDocuments.length > 0
+          ? cfg.formConfig.requiredDocuments
+          : DEFAULT_PSB_CONFIG.formConfig!.requiredDocuments
+    },
+    driveConfig: {
+      ...DEFAULT_PSB_CONFIG.driveConfig,
+      ...(cfg.driveConfig || {}),
+      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT
+    }
+  };
+
+  if (
+    merged.institutionSubtitle === "Li Tahfizhil Qur'an & Pendidikan Islam Modern" ||
+    !merged.institutionSubtitle
+  ) {
+    merged.institutionSubtitle = "Berfikir Modern, Berakhlak Al-Qur'an";
+  }
+
+  return merged;
+}
+
 function getLocalConfig(): PSBConfig {
   try {
     const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_PSB_CONFIG, ...JSON.parse(raw) };
+      return normalizeConfig(JSON.parse(raw));
     }
   } catch {
     // ignore storage read error
@@ -218,7 +342,7 @@ function getLocalConfig(): PSBConfig {
 
 function setLocalConfig(cfg: PSBConfig) {
   try {
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(normalizeConfig(cfg)));
   } catch {
     // ignore storage write error
   }
@@ -248,9 +372,25 @@ function setLocalApplicants(list: SantriApplicant[]) {
 }
 
 /**
- * Safely performs fetch and only parses JSON if the response is valid JSON.
- * Prevents "Unexpected token 'T', 'The page c'... is not valid JSON" on static hosts like Vercel.
+ * Automatically snapshots the latest PSB configuration to Supabase Storage in the background.
  */
+async function autoBackupConfigToSupabase(config: PSBConfig) {
+  try {
+    const bucketName = config.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    const blob = new Blob([JSON.stringify(config, null, 2)], {
+      type: 'application/json'
+    });
+    await uploadBlobToSupabase(
+      blob,
+      'PSB_Trubus_Iman_Config_Snapshot.json',
+      'application/json',
+      bucketName
+    );
+  } catch {
+    // Silent background sync
+  }
+}
+
 async function safeApiFetch<T = any>(
   url: string,
   options?: RequestInit
@@ -295,15 +435,15 @@ export async function verifyAdminPassword(password: string): Promise<boolean> {
     }
   }
 
-  // Fallback validation when deployed as static bundle on Vercel
   return cleaned === DEFAULT_ADMIN_PIN;
 }
 
 export async function fetchPSBConfig(): Promise<PSBConfig> {
   const apiRes = await safeApiFetch<{ config?: PSBConfig }>('/api/config');
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
-    setLocalConfig(apiRes.data.config);
-    return apiRes.data.config;
+    const normalized = normalizeConfig(apiRes.data.config);
+    setLocalConfig(normalized);
+    return normalized;
   }
   return getLocalConfig();
 }
@@ -312,21 +452,34 @@ export async function updatePSBConfig(
   newConfig: PSBConfig,
   password = DEFAULT_ADMIN_PIN
 ): Promise<PSBConfig> {
-  setLocalConfig(newConfig);
+  const normalized = normalizeConfig({
+    ...newConfig,
+    driveConfig: {
+      ...newConfig.driveConfig,
+      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT,
+      lastSyncedAt: new Date().toISOString()
+    }
+  });
+  setLocalConfig(normalized);
+
+  // Automatically sync config snapshot to Supabase Storage
+  void autoBackupConfigToSupabase(normalized);
+
   const apiRes = await safeApiFetch<{ config?: PSBConfig }>('/api/admin/config', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'x-admin-password': password
     },
-    body: JSON.stringify({ config: newConfig })
+    body: JSON.stringify({ config: normalized })
   });
 
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
-    setLocalConfig(apiRes.data.config);
-    return apiRes.data.config;
+    const serverNormalized = normalizeConfig(apiRes.data.config);
+    setLocalConfig(serverNormalized);
+    return serverNormalized;
   }
-  return newConfig;
+  return normalized;
 }
 
 export async function fetchAllApplicants(
@@ -357,7 +510,6 @@ export async function lookupSantriApplicant(query: string): Promise<SantriApplic
       return apiRes.data.applicant;
     }
     if (apiRes.status === 404 && apiRes.data?.error) {
-      // Also check local storage in case applicant was registered in static mode
       const localFound = findApplicantInList(getLocalApplicants(), q);
       if (localFound) return localFound;
       throw new Error(apiRes.data.error);
@@ -401,48 +553,65 @@ export async function registerSantriApplicant(
     }
   );
 
+  let createdApplicant: SantriApplicant;
+
   if (apiRes.isJson && apiRes.ok && apiRes.data?.applicant) {
+    createdApplicant = apiRes.data.applicant;
+  } else {
     const current = getLocalApplicants();
-    setLocalApplicants([
-      apiRes.data.applicant,
-      ...current.filter((a) => a.id !== apiRes.data!.applicant!.id)
-    ]);
-    return apiRes.data.applicant;
+    const nextIndex = current.length + 1;
+    const padded = String(nextIndex).padStart(4, '0');
+    const registrationNumber = `PSB-TI-2027-${padded}`;
+    const now = new Date().toISOString();
+
+    createdApplicant = {
+      id: `santri-${Date.now()}`,
+      registrationNumber,
+      fullName: payload.fullName || '',
+      nik: payload.nik || '',
+      nisn: payload.nisn || '-',
+      gender: payload.gender || 'Putra',
+      level: payload.level || 'SMP / MTs',
+      birthPlace: payload.birthPlace || '',
+      birthDate: payload.birthDate || '',
+      parentName: payload.parentName || '',
+      whatsapp: payload.whatsapp || '',
+      email: payload.email || '',
+      address: payload.address || '',
+      previousSchool: payload.previousSchool || '',
+      bsiVaNumber: payload.bsiVaNumber || `90012027${padded}`,
+      currentStage: 1,
+      verificationStatus: 'Menunggu Verifikasi',
+      graduationStatus: 'Belum Ditentukan',
+      documents: Array.isArray(payload.documents) ? payload.documents : [],
+      driveDossierFileId: payload.driveDossierFileId || '',
+      driveDossierLink: payload.driveDossierLink || '',
+      createdAt: now,
+      updatedAt: now
+    };
   }
 
-  // Fallback creation for static deployment
+  // Automatically sync all applicant documents & dossier to Supabase
+  try {
+    const cfg = getLocalConfig();
+    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    const { updatedApplicant } = await syncApplicantAndDocumentsToSupabase(
+      createdApplicant,
+      bucketName,
+      false
+    );
+    createdApplicant = updatedApplicant;
+  } catch {
+    // ignore background sync warning
+  }
+
   const current = getLocalApplicants();
-  const nextIndex = current.length + 1;
-  const registrationNumber = `PSB-TI-2027-${String(nextIndex).padStart(4, '0')}`;
-  const now = new Date().toISOString();
+  setLocalApplicants([
+    createdApplicant,
+    ...current.filter((a) => a.id !== createdApplicant.id)
+  ]);
 
-  const newApplicant: SantriApplicant = {
-    id: `santri-${Date.now()}`,
-    registrationNumber,
-    fullName: payload.fullName || '',
-    nik: payload.nik || '',
-    nisn: payload.nisn || '-',
-    gender: payload.gender || 'Putra',
-    level: payload.level || 'SMP / MTs',
-    birthPlace: payload.birthPlace || '',
-    birthDate: payload.birthDate || '',
-    parentName: payload.parentName || '',
-    whatsapp: payload.whatsapp || '',
-    email: payload.email || '',
-    address: payload.address || '',
-    previousSchool: payload.previousSchool || '',
-    currentStage: 1,
-    verificationStatus: 'Menunggu Verifikasi',
-    graduationStatus: 'Belum Ditentukan',
-    documents: Array.isArray(payload.documents) ? payload.documents : [],
-    driveDossierFileId: payload.driveDossierFileId || '',
-    driveDossierLink: payload.driveDossierLink || '',
-    createdAt: now,
-    updatedAt: now
-  };
-
-  setLocalApplicants([newApplicant, ...current]);
-  return newApplicant;
+  return createdApplicant;
 }
 
 export async function updateSantriApplicant(
@@ -469,26 +638,40 @@ export async function updateSantriApplicant(
   const current = getLocalApplicants();
   const idx = current.findIndex((a) => a.id === id || a.registrationNumber === id);
 
-  if (apiRes.isJson && apiRes.ok && apiRes.data?.applicant) {
-    if (idx !== -1) {
-      current[idx] = apiRes.data.applicant;
-      setLocalApplicants([...current]);
-    }
-    return apiRes.data.applicant;
-  }
+  let updatedApplicant: SantriApplicant;
 
-  if (idx === -1) {
+  if (apiRes.isJson && apiRes.ok && apiRes.data?.applicant) {
+    updatedApplicant = apiRes.data.applicant;
+  } else if (idx !== -1) {
+    updatedApplicant = {
+      ...current[idx],
+      ...updates,
+      updatedAt: new Date().toISOString()
+    };
+  } else {
     throw new Error('Data pendaftar tidak ditemukan.');
   }
 
-  const updated: SantriApplicant = {
-    ...current[idx],
-    ...updates,
-    updatedAt: new Date().toISOString()
-  };
-  current[idx] = updated;
-  setLocalApplicants([...current]);
-  return updated;
+  // Automatically sync updated applicant dossier & documents to Supabase
+  try {
+    const cfg = getLocalConfig();
+    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    const { updatedApplicant: synced } = await syncApplicantAndDocumentsToSupabase(
+      updatedApplicant,
+      bucketName,
+      true
+    );
+    updatedApplicant = synced;
+  } catch {
+    // ignore background sync warning
+  }
+
+  if (idx !== -1) {
+    current[idx] = updatedApplicant;
+    setLocalApplicants([...current]);
+  }
+
+  return updatedApplicant;
 }
 
 export async function removeSantriApplicant(

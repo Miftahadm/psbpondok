@@ -11,20 +11,29 @@ import {
   AlertCircle,
   UserCheck,
   Edit3,
-  Camera
+  Camera,
+  FileDown,
+  Image as ImageIcon
 } from 'lucide-react';
-import { SantriApplicant, UploadedDocumentMeta } from '../types';
+import { FormConfig, RequiredDocumentConfig, SantriApplicant, UploadedDocumentMeta } from '../types';
 import {
-  getAccessToken,
-  ensurePSBDriveFolder,
-  uploadFileToDrive,
-  uploadApplicantDossierToDrive
-} from '../services/googleDriveService';
+  isSupabaseConnected,
+  ensureSupabaseBucket,
+  uploadFileToSupabase,
+  uploadApplicantDossierToSupabase,
+  SUPABASE_ADMIN_ACCOUNT
+} from '../services/supabaseStorageService';
 import {
   lookupSantriApplicant,
   registerSantriApplicant,
   updateSantriApplicant
 } from '../services/psbApiService';
+import {
+  downloadBothRegistrationJpegs,
+  downloadRegistrationFormJpeg,
+  downloadEntranceTestCardJpeg,
+  downloadGraduationLetterPdf
+} from '../services/documentGeneratorService';
 import {
   DocumentCameraStudioModal,
   PasFotoBgColor
@@ -36,18 +45,16 @@ interface RegistrationModalProps {
   mode: ModalMode;
   onClose: () => void;
   driveFolderName: string;
+  formConfig?: FormConfig;
   onApplicantSaved: (applicant: SantriApplicant) => void;
 }
 
-const REQUIRED_DOCS: {
-  docType: UploadedDocumentMeta['docType'];
-  label: string;
-  hint: string;
-}[] = [
+const DEFAULT_REQUIRED_DOCS: RequiredDocumentConfig[] = [
   {
     docType: 'foto',
     label: 'Pas Foto Santri (Kemeja Putih / Kerudung Putih)',
-    hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)'
+    hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)',
+    isPasFoto: true
   },
   {
     docType: 'akta',
@@ -83,8 +90,18 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   mode,
   onClose,
   driveFolderName,
+  formConfig,
   onApplicantSaved
 }) => {
+  const activeRequiredDocs =
+    formConfig?.requiredDocuments && formConfig.requiredDocuments.length > 0
+      ? formConfig.requiredDocuments
+      : DEFAULT_REQUIRED_DOCS;
+  const activeLevels =
+    formConfig?.availableLevels && formConfig.availableLevels.length > 0
+      ? formConfig.availableLevels
+      : ['SD / MI', 'SMP / MTs', 'SMA / MA'];
+
   const [searchQuery, setSearchQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -95,7 +112,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [nik, setNik] = useState('');
   const [nisn, setNisn] = useState('');
   const [gender, setGender] = useState<'Putra' | 'Putri'>('Putra');
-  const [level, setLevel] = useState<'SD / MI' | 'SMP / MTs' | 'SMA / MA'>('SMP / MTs');
+  const [level, setLevel] = useState<string>('SMP / MTs');
   const [birthPlace, setBirthPlace] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [parentName, setParentName] = useState('');
@@ -118,6 +135,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [registeredResult, setRegisteredResult] = useState<SantriApplicant | null>(null);
+  const [generatedJpegs, setGeneratedJpegs] = useState<{
+    formJpegUrl: string;
+    testCardJpegUrl: string;
+  } | null>(null);
   const [confirmOverwriteModal, setConfirmOverwriteModal] = useState(false);
 
   if (!mode) return null;
@@ -244,24 +265,22 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       const file =
         docType === 'foto' ? rawFile : await resizeDocumentImageAuto(rawFile, 1280);
 
-      // Persist Base64 Data URL so Admin can sync this document to Google Drive anytime
+      // Persist Base64 Data URL and upload directly to Supabase Storage (kaizura01@gmail.com)
       const localDataUrl = await fileToDataUrl(file);
 
       let driveFileId: string | undefined;
       let driveWebViewLink: string | undefined;
 
-      const token = await getAccessToken();
-      if (token) {
+      if (isSupabaseConnected()) {
         try {
-          const folder = await ensurePSBDriveFolder(driveFolderName);
+          const bucket = await ensureSupabaseBucket(driveFolderName);
           const bgTag = bgColorUsed ? `_BG_${bgColorUsed.toUpperCase()}` : '';
           const safeName = `${docType.toUpperCase()}${bgTag}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
-          const uploaded = await uploadFileToDrive(file, folder.id, safeName);
+          const uploaded = await uploadFileToSupabase(file, bucket.name, safeName);
           driveFileId = uploaded.id;
-          driveWebViewLink =
-            uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
-        } catch (driveErr) {
-          console.warn('Direct Drive upload deferred to Admin Panel sync:', driveErr);
+          driveWebViewLink = uploaded.webViewLink;
+        } catch (sbErr) {
+          console.warn('Direct Supabase upload deferred to Admin Panel sync:', sbErr);
         }
       }
 
@@ -343,24 +362,32 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         ? await updateSantriApplicant(foundApplicant.id, payload)
         : await registerSantriApplicant(payload);
 
-      // Also sync JSON dossier to Google Drive if Admin Drive is currently connected
-      const token = await getAccessToken();
-      if (token) {
+      // Sync JSON dossier to Supabase Storage (kaizura01@gmail.com)
+      if (isSupabaseConnected()) {
         try {
-          const folder = await ensurePSBDriveFolder(driveFolderName);
-          const dossierFile = await uploadApplicantDossierToDrive(savedApplicant, folder.id);
+          const bucket = await ensureSupabaseBucket(driveFolderName);
+          const dossierFile = await uploadApplicantDossierToSupabase(savedApplicant, bucket.name);
           savedApplicant = await updateSantriApplicant(savedApplicant.id, {
             driveDossierFileId: dossierFile.id,
-            driveDossierLink:
-              dossierFile.webViewLink || `https://drive.google.com/file/d/${dossierFile.id}/view`
+            driveDossierLink: dossierFile.webViewLink
           });
-        } catch (driveErr) {
-          console.warn('Dossier Drive sync skipped:', driveErr);
+        } catch (sbErr) {
+          console.warn('Dossier Supabase sync skipped:', sbErr);
         }
       }
 
       setRegisteredResult(savedApplicant);
       onApplicantSaved(savedApplicant);
+
+      // Automatically generate and download:
+      // 1) File JPEG Pertama: Formulir Resmi Pendaftaran + Foto Santri + Tautan Berkas
+      // 2) File JPEG Kedua: Kartu Tes Masuk + Foto Santri
+      try {
+        const jpegs = await downloadBothRegistrationJpegs(savedApplicant);
+        setGeneratedJpegs(jpegs);
+      } catch (dlErr) {
+        console.warn('Auto JPEG download warning:', dlErr);
+      }
     } catch (err: any) {
       setSubmitError(err.message || 'Terjadi kesalahan saat mengirim formulir.');
     } finally {
@@ -385,12 +412,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         <div className="bg-islamic-pattern px-6 py-4 text-white border-b-2 border-[#C59B27] flex items-center justify-between shrink-0">
           <div>
             <h2 className="text-lg sm:text-xl font-bold">
-              {mode === 'pendaftaran' && 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028'}
+              {mode === 'pendaftaran' &&
+                (formConfig?.formTitle || 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028')}
               {mode === 'edit' && 'Edit Formulir & Pembaruan Berkas Santri'}
               {mode === 'cek' && 'Cek Status Pendaftaran & Kelulusan PSB'}
             </h2>
             <p className="text-xs text-[#E5C158] mt-0.5">
-              Pondok Pesantren Trubus Iman · Terintegrasi Repositori Google Drive
+              {formConfig?.formSubtitle ||
+                `Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur'an`}
             </p>
           </div>
           <button
@@ -482,11 +511,13 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-3 text-xs">
                     <span className="font-semibold text-stone-700">
-                      Status Verifikasi: <strong className="text-[#0B4F32]">{foundApplicant.verificationStatus}</strong>
+                      Status Verifikasi:{' '}
+                      <strong className="text-[#0B4F32]">{foundApplicant.verificationStatus}</strong>
                     </span>
                     <span>·</span>
                     <span className="font-semibold text-stone-700">
-                      Hasil Seleksi: <strong className="text-[#9A7409]">{foundApplicant.graduationStatus}</strong>
+                      Hasil Seleksi:{' '}
+                      <strong className="text-[#9A7409]">{foundApplicant.graduationStatus}</strong>
                     </span>
                   </div>
                 </div>
@@ -513,14 +544,51 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     <div className="font-medium text-stone-800">{foundApplicant.parentName}</div>
                   </div>
                   <div>
-                    <div className="text-xs text-stone-500">Asal Sekolah</div>
-                    <div className="font-medium text-stone-800">{foundApplicant.previousSchool || '-'}</div>
+                    <div className="text-xs text-stone-500">Nomor Rekening BSI-VA</div>
+                    <div className="font-mono-tabular font-bold text-[#0B4F32]">
+                      {foundApplicant.bsiVaNumber || '900120270001'}
+                    </div>
                   </div>
                   <div>
                     <div className="text-xs text-stone-500">Nilai Ujian Seleksi</div>
                     <div className="font-mono-tabular font-bold text-[#0B4F32]">
-                      {foundApplicant.examScore !== undefined ? `${foundApplicant.examScore} / 100` : 'Belum Ujian'}
+                      {foundApplicant.examScore !== undefined
+                        ? `${foundApplicant.examScore} / 100`
+                        : 'Belum Ujian'}
                     </div>
+                  </div>
+                </div>
+
+                {/* Quick Download Official Documents Bar */}
+                <div className="pt-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0B4F32]">
+                    Unduh Dokumen Resmi Pendaftaran & Kelulusan:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadRegistrationFormJpeg(foundApplicant)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
+                      <span>JPEG Formulir Resmi</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadEntranceTestCardJpeg(foundApplicant)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
+                      <span>JPEG Kartu Tes Masuk</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadGraduationLetterPdf(foundApplicant)}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      <span>PDF Surat Kelulusan</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -581,7 +649,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       rel="noopener noreferrer"
                       className="text-xs font-semibold text-[#0B4F32] hover:underline flex items-center gap-1"
                     >
-                      <span>Buka Arsip Google Drive</span>
+                      <span>Buka Arsip Supabase</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
@@ -609,7 +677,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                             rel="noopener noreferrer"
                             className="text-[#0B4F32] font-semibold hover:underline flex items-center gap-1 shrink-0 ml-2"
                           >
-                            <span>Drive</span>
+                            <span>Supabase</span>
                             <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
@@ -621,45 +689,170 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             </div>
           )}
 
-          {/* REGISTRATION SUCCESS SCREEN */}
+          {/* REGISTRATION SUCCESS SCREEN WITH AUTOMATIC JPEG DOWNLOADS & INTERACTIVE CLICKABLE DOCUMENT LINKS */}
           {registeredResult && (
-            <div className="p-6 rounded-xl bg-emerald-50/70 border border-emerald-300 text-center space-y-4">
-              <div className="w-12 h-12 rounded-full bg-[#0B4F32] text-[#E5C158] flex items-center justify-center mx-auto">
-                <UserCheck className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-xl font-bold text-[#0B4F32]">
-                  Alhamdulillah, Data Pendaftaran Berhasil Tersimpan!
-                </h3>
-                <p className="text-sm text-stone-600">
-                  Simpan Nomor Pendaftaran di bawah ini untuk melakukan <strong>Cek PSB</strong> atau <strong>Edit Formulir</strong>.
-                </p>
-              </div>
-              <div className="inline-block px-6 py-3 rounded-xl bg-white border-2 border-[#C59B27] shadow-xs">
-                <div className="text-xs text-stone-500">Nomor Pendaftaran Santri</div>
-                <div className="text-2xl font-extrabold font-mono-tabular text-[#0B4F32]">
-                  {registeredResult.registrationNumber}
+            <div className="p-6 rounded-xl bg-emerald-50/70 border border-emerald-300 space-y-5">
+              <div className="text-center space-y-3">
+                <div className="w-12 h-12 rounded-full bg-[#0B4F32] text-[#E5C158] flex items-center justify-center mx-auto">
+                  <UserCheck className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-xl font-bold text-[#0B4F32]">
+                    Alhamdulillah, Data Pendaftaran Berhasil Tersimpan & 2 File JPEG Resmi Telah Diunduh!
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-600">
+                    Sistem secara otomatis telah mengunduh <strong>(1) File JPEG Formulir Resmi Pendaftaran</strong> beserta foto & tautan berkas, serta <strong>(2) File JPEG Kartu Tes Masuk PSB</strong>.
+                  </p>
+                </div>
+
+                <div className="inline-flex flex-wrap items-center justify-center gap-4 px-6 py-3 rounded-xl bg-white border-2 border-[#C59B27] shadow-xs">
+                  <div>
+                    <div className="text-xs text-stone-500">Nomor Pendaftaran Santri</div>
+                    <div className="text-xl sm:text-2xl font-extrabold font-mono-tabular text-[#0B4F32]">
+                      {registeredResult.registrationNumber}
+                    </div>
+                  </div>
+                  <div className="h-8 w-px bg-stone-200 hidden sm:block" />
+                  <div>
+                    <div className="text-xs text-stone-500">Nomor Rekening BSI-VA</div>
+                    <div className="text-lg sm:text-xl font-extrabold font-mono-tabular text-[#9A7409]">
+                      {registeredResult.bsiVaNumber || '900120270001'}
+                    </div>
+                  </div>
                 </div>
               </div>
-              {registeredResult.driveDossierLink && (
-                <div>
-                  <a
-                    href={registeredResult.driveDossierLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B4F32] underline"
-                  >
-                    <CloudUpload className="w-4 h-4" />
-                    <span>Lihat Berkas Formulir di Google Drive</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+
+              {/* Action Buttons to Re-Download File 1 JPEG & File 2 JPEG */}
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => downloadRegistrationFormJpeg(registeredResult)}
+                  className="px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-[#E5C158]" />
+                  <span>Unduh JPEG 1: Formulir Resmi Pendaftaran (+ Foto & Link Berkas)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadEntranceTestCardJpeg(registeredResult)}
+                  className="px-4 py-2.5 rounded-xl bg-[#C59B27] hover:bg-[#b0891e] text-[#06301E] text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  <span>Unduh JPEG 2: Kartu Tes Masuk PSB (+ Foto Santri)</span>
+                </button>
+              </div>
+
+              {/* Interactive Preview of Both Downloaded JPEGs with Clickable Document Links */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                {/* Preview 1: Formulir Resmi Pendaftaran + Clickable Links Overlay */}
+                <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#0B4F32]">
+                      1. Preview JPEG Formulir Resmi Pendaftaran
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => downloadRegistrationFormJpeg(registeredResult)}
+                      className="text-[11px] font-bold text-[#0B4F32] underline cursor-pointer"
+                    >
+                      Unduh JPEG
+                    </button>
+                  </div>
+                  {generatedJpegs?.formJpegUrl && (
+                    <img
+                      src={generatedJpegs.formJpegUrl}
+                      alt="Formulir Resmi Pendaftaran PSB"
+                      className="w-full rounded-lg border border-stone-200 shadow-2xs"
+                    />
+                  )}
+                  {/* Direct Clickable Document Links from the Form JPEG */}
+                  <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 space-y-1.5 text-left">
+                    <div className="text-[11px] font-bold text-[#0B4F32]">
+                      Tautan Berkas Persyaratan pada Formulir (Klik untuk Membuka Berkas):
+                    </div>
+                    {registeredResult.documents && registeredResult.documents.length > 0 ? (
+                      <ul className="space-y-1">
+                        {registeredResult.documents.map((doc, idx) => {
+                          const href = doc.driveWebViewLink || doc.localDataUrl || '#';
+                          return (
+                            <li key={idx} className="text-xs flex items-center justify-between gap-2">
+                              <span className="font-semibold text-stone-700 truncate">
+                                {idx + 1}. {doc.label}
+                              </span>
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-700 font-bold underline hover:text-blue-900 flex items-center gap-1 shrink-0"
+                              >
+                                <span>Buka Tautan Berkas</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="text-[11px] text-stone-500">
+                        Tautan arsip formulir telah tercatat pada sistem Supabase.
+                      </p>
+                    )}
+                    {registeredResult.driveDossierLink && (
+                      <div className="pt-1 border-t border-emerald-200/80">
+                        <a
+                          href={registeredResult.driveDossierLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#0B4F32] underline"
+                        >
+                          <CloudUpload className="w-3.5 h-3.5" />
+                          <span>Buka Arsip Dossier Formulir di Supabase</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-              <div className="pt-2">
+
+                {/* Preview 2: Kartu Tes Masuk PSB */}
+                <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#0B4F32]">
+                      2. Preview JPEG Kartu Tes Masuk PSB
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => downloadEntranceTestCardJpeg(registeredResult)}
+                      className="text-[11px] font-bold text-[#0B4F32] underline cursor-pointer"
+                    >
+                      Unduh JPEG
+                    </button>
+                  </div>
+                  {generatedJpegs?.testCardJpegUrl && (
+                    <img
+                      src={generatedJpegs.testCardJpegUrl}
+                      alt="Kartu Tes Masuk PSB"
+                      className="w-full rounded-lg border border-stone-200 shadow-2xs"
+                    />
+                  )}
+                  <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 text-left text-xs text-stone-700 space-y-1">
+                    <div className="font-bold text-[#06301E]">
+                      Petunjuk Pelaksanaan Tes Seleksi Masuk:
+                    </div>
+                    <p>
+                      Harap mencetak atau menyimpan file JPEG <strong>Kartu Tes Masuk</strong> ini di
+                      perangkat Anda untuk ditunjukkan kepada Panitia Ujian PSB Pondok Pesantren
+                      Trubus Iman.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 text-center">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-6 py-2.5 rounded-lg bg-[#0B4F32] text-white text-sm font-semibold hover:bg-[#083b25] transition-colors"
+                  className="px-6 py-2.5 rounded-lg bg-[#0B4F32] text-white text-sm font-semibold hover:bg-[#083b25] transition-colors cursor-pointer"
                 >
                   Selesai & Kembali ke Halaman Utama
                 </button>
@@ -726,7 +919,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                         >
                           <option value="Putra">Santri Putra</option>
-                          <option value="Putri">Santriah Putri</option>
+                          <option value="Putri">Santriwati Putri</option>
                         </select>
                       </div>
                       <div>
@@ -735,14 +928,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         </label>
                         <select
                           value={level}
-                          onChange={(e) =>
-                            setLevel(e.target.value as 'SD / MI' | 'SMP / MTs' | 'SMA / MA')
-                          }
+                          onChange={(e) => setLevel(e.target.value)}
                           className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                         >
-                          <option value="SD / MI">SD / MI</option>
-                          <option value="SMP / MTs">SMP / MTs</option>
-                          <option value="SMA / MA">SMA / MA</option>
+                          {activeLevels.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              {lvl}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -859,10 +1052,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {REQUIRED_DOCS.map((item) => {
+                    {activeRequiredDocs.map((item) => {
                       const existingDoc = documents.find((d) => d.docType === item.docType);
                       const isUploading = uploadingDocType === item.docType;
-                      const isPasFoto = item.docType === 'foto';
+                      const isPasFoto = Boolean(item.isPasFoto || item.docType === 'foto');
 
                       return (
                         <div
@@ -968,7 +1161,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                                   rel="noopener noreferrer"
                                   className="underline font-semibold ml-2 shrink-0 flex items-center gap-0.5"
                                 >
-                                  <span>Lihat di Drive</span>
+                                  <span>Lihat di Supabase</span>
                                   <ExternalLink className="w-3 h-3" />
                                 </a>
                               )}
@@ -1021,12 +1214,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <div className="bg-white rounded-xl max-w-md w-full p-5 shadow-2xl border border-stone-200 space-y-4">
               <div className="flex items-center gap-3 text-[#0B4F32]">
                 <Edit3 className="w-6 h-6 text-[#C59B27] shrink-0" />
-                <h4 className="font-bold text-base">Konfirmasi Pembaruan Data & Google Drive</h4>
+                <h4 className="font-bold text-base">Konfirmasi Pembaruan Data & Supabase Storage</h4>
               </div>
               <p className="text-xs text-stone-600 leading-relaxed">
                 Apakah Anda yakin ingin memperbarui formulir pendaftaran atas nama{' '}
                 <strong>{fullName}</strong> ({foundApplicant?.registrationNumber}) dan menimpa arsip
-                formulir pada repositori Google Drive?
+                formulir pada repositori Supabase ({SUPABASE_ADMIN_ACCOUNT})?
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <button

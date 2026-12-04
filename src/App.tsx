@@ -3,7 +3,6 @@ import {
   SquarePen,
   Pencil,
   Search,
-  LogOut,
   Calendar,
   Inbox,
   BadgeCheck,
@@ -21,7 +20,7 @@ import {
 import { PSBConfig, TimelineStage } from './types';
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
-import { initAuth, googleLogout } from './services/googleDriveService';
+import { initSupabaseConnection } from './services/supabaseStorageService';
 import { fetchPSBConfig, DEFAULT_PSB_CONFIG } from './services/psbApiService';
 
 export default function App() {
@@ -36,7 +35,7 @@ export default function App() {
   const [nowTime, setNowTime] = useState<Date>(() => new Date());
 
   useEffect(() => {
-    initAuth();
+    initSupabaseConnection();
     fetchPSBConfig().then((cfg) => {
       setConfig(cfg);
     });
@@ -111,12 +110,6 @@ export default function App() {
       default:
         return <Inbox {...iconProps} />;
     }
-  };
-
-  const handleLogoutClick = async () => {
-    await googleLogout();
-    setLastRegisteredNumber(null);
-    showToast('Sesi formulir & koneksi Google Drive pada perangkat ini telah diakhiri.');
   };
 
   return (
@@ -270,19 +263,6 @@ export default function App() {
                 <span>Cek PSB</span>
               </button>
             </div>
-
-            {/* Button 4: Gold Logout Button */}
-            <div className="pt-1.5">
-              <button
-                type="button"
-                onClick={handleLogoutClick}
-                title="Keluar / Reset Sesi"
-                className="p-2.5 rounded-xl bg-[#C59B27] hover:bg-[#b0891e] text-white transition-colors shadow-xs cursor-pointer"
-                aria-label="Logout"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
           </div>
         </div>
       </header>
@@ -415,7 +395,7 @@ export default function App() {
                     {isOpening && (
                       <div className="pt-2 border-t border-stone-100 flex items-center justify-between">
                         <span className="text-xs text-stone-500">
-                          Repositori berkas otomatis tersimpan ke Google Drive
+                          Seluruh data & berkas otomatis tersimpan di Supabase
                         </span>
                         <button
                           type="button"
@@ -487,6 +467,60 @@ export default function App() {
             ))}
           </div>
         </section>
+
+        {/* SECTION: INFO TAUTAN (Managed from Admin Panel: Link/Tautan, Deskripsi & Thumbnail) */}
+        {config.infoLinks && config.infoLinks.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-block w-3.5 h-3.5 rotate-45 bg-[#C59B27] rounded-[2px]" />
+              <h3 className="text-lg sm:text-xl font-extrabold text-[#0B4F32]">
+                Info Tautan & Informasi Resmi
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {config.infoLinks.map((linkItem) => (
+                <a
+                  key={linkItem.id}
+                  href={linkItem.url || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group rounded-2xl bg-white p-4 border border-stone-200/90 shadow-2xs hover:border-[#0B4F32] hover:shadow-md transition-all flex items-start gap-4"
+                >
+                  {/* Small Thumbnail Image */}
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#F6F5F0] border border-[#C59B27]/40 overflow-hidden shrink-0 flex items-center justify-center p-1.5">
+                    {linkItem.thumbnailUrl ? (
+                      <img
+                        src={linkItem.thumbnailUrl}
+                        alt={linkItem.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                      />
+                    ) : (
+                      <Globe className="w-7 h-7 text-[#0B4F32]" />
+                    )}
+                  </div>
+
+                  {/* Link Title, Description & URL Indicator */}
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-sm sm:text-base font-extrabold text-[#0B4F32] group-hover:text-[#06301E] leading-snug line-clamp-2">
+                        {linkItem.title}
+                      </h4>
+                      <ExternalLink className="w-4 h-4 text-[#C59B27] shrink-0 mt-0.5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                    <p className="text-xs text-stone-600 leading-relaxed line-clamp-3">
+                      {linkItem.description}
+                    </p>
+                    <div className="pt-0.5 text-[11px] font-semibold text-[#0B6E4F] truncate">
+                      {linkItem.url}
+                    </div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* 4. FOOTER WITH ISLAMIC GEOMETRIC PATTERN & INTERACTIVE GOOGLE MAPS */}
@@ -586,54 +620,65 @@ export default function App() {
       {/* 5. FLOATING SOCIAL BUTTONS (RIGHT SIDE) */}
       <div className="fixed right-3.5 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-2.5">
         {/* WhatsApp */}
-        <a
-          href={`https://wa.me/62${config.contact.whatsapp.replace(/^0/, '')}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Hubungi WhatsApp Admin PSB"
-          className="w-10 h-10 rounded-full bg-[#25D366] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
-        >
-          <MessageCircle className="w-5 h-5" />
-        </a>
+        {(config.socialLinks?.showWhatsapp ?? true) && (
+          <a
+            href={
+              config.socialLinks?.whatsappUrl ||
+              `https://wa.me/62${config.contact.whatsapp.replace(/^0/, '')}`
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Hubungi WhatsApp Admin PSB"
+            className="w-10 h-10 rounded-full bg-[#25D366] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+          >
+            <MessageCircle className="w-5 h-5" />
+          </a>
+        )}
 
         {/* Instagram */}
-        <a
-          href="https://instagram.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Instagram Resmi Pondok Pesantren Trubus Iman"
-          className="w-10 h-10 rounded-full bg-[#E1306C] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
-        >
-          <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-            <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
-          </svg>
-        </a>
+        {(config.socialLinks?.showInstagram ?? true) && (
+          <a
+            href={config.socialLinks?.instagramUrl || 'https://instagram.com'}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Instagram Resmi ${config.institutionName}`}
+            className="w-10 h-10 rounded-full bg-[#E1306C] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+          >
+            <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+              <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
+            </svg>
+          </a>
+        )}
 
         {/* YouTube */}
-        <a
-          href="https://youtube.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="YouTube Resmi Pondok Pesantren Trubus Iman"
-          className="w-10 h-10 rounded-full bg-[#FF0000] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
-        >
-          <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-          </svg>
-        </a>
+        {(config.socialLinks?.showYoutube ?? true) && (
+          <a
+            href={config.socialLinks?.youtubeUrl || 'https://youtube.com'}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`YouTube Resmi ${config.institutionName}`}
+            className="w-10 h-10 rounded-full bg-[#FF0000] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+          >
+            <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+              <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+            </svg>
+          </a>
+        )}
 
         {/* Facebook */}
-        <a
-          href="https://facebook.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Facebook Resmi Pondok Pesantren Trubus Iman"
-          className="w-10 h-10 rounded-full bg-[#1877F2] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
-        >
-          <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-            <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-          </svg>
-        </a>
+        {(config.socialLinks?.showFacebook ?? true) && (
+          <a
+            href={config.socialLinks?.facebookUrl || 'https://facebook.com'}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Facebook Resmi ${config.institutionName}`}
+            className="w-10 h-10 rounded-full bg-[#1877F2] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+          >
+            <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+              <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+            </svg>
+          </a>
+        )}
       </div>
 
       {/* MODALS */}
@@ -641,9 +686,10 @@ export default function App() {
         mode={modalMode}
         onClose={() => setModalMode(null)}
         driveFolderName={config.driveConfig.folderName}
+        formConfig={config.formConfig}
         onApplicantSaved={(app) => {
           setLastRegisteredNumber(app.registrationNumber);
-          showToast(`Data pendaftaran ${app.registrationNumber} berhasil disimpan.`);
+          showToast(`Data pendaftaran ${app.registrationNumber} berhasil disimpan otomatis ke Supabase.`);
         }}
       />
 

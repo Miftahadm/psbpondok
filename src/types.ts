@@ -19,6 +19,39 @@ export interface AnnouncementCardData {
   variant: 'opening' | 'closing';
 }
 
+export interface RequiredDocumentConfig {
+  docType: string;
+  label: string;
+  hint: string;
+  isPasFoto?: boolean;
+}
+
+export interface FormConfig {
+  formTitle: string;
+  formSubtitle: string;
+  availableLevels: string[];
+  requiredDocuments: RequiredDocumentConfig[];
+}
+
+export interface SocialLinksConfig {
+  whatsappUrl: string;
+  instagramUrl: string;
+  youtubeUrl: string;
+  facebookUrl: string;
+  showWhatsapp?: boolean;
+  showInstagram?: boolean;
+  showYoutube?: boolean;
+  showFacebook?: boolean;
+}
+
+export interface InfoLinkItem {
+  id: string;
+  title: string;
+  url: string;
+  description: string;
+  thumbnailUrl: string;
+}
+
 export interface PSBConfig {
   institutionName: string;
   institutionSubtitle: string;
@@ -31,6 +64,7 @@ export interface PSBConfig {
   isRegistrationOpen: boolean;
   announcements: AnnouncementCardData[];
   timeline: TimelineStage[];
+  infoLinks?: InfoLinkItem[];
   contact: {
     address: string;
     email: string;
@@ -40,6 +74,8 @@ export interface PSBConfig {
     mapsEmbedUrl: string;
     mapsExternalUrl: string;
   };
+  socialLinks?: SocialLinksConfig;
+  formConfig?: FormConfig;
   driveConfig: {
     folderId: string;
     folderName: string;
@@ -49,7 +85,7 @@ export interface PSBConfig {
 }
 
 export interface UploadedDocumentMeta {
-  docType: 'foto' | 'akta' | 'kk' | 'ktp_ortu' | 'rapor' | 'lainnya';
+  docType: string;
   label: string;
   fileName: string;
   fileSize: number;
@@ -67,7 +103,7 @@ export interface SantriApplicant {
   nik: string;
   nisn: string;
   gender: 'Putra' | 'Putri';
-  level: 'SD / MI' | 'SMP / MTs' | 'SMA / MA';
+  level: string;
   birthPlace: string;
   birthDate: string;
   parentName: string;
@@ -75,6 +111,7 @@ export interface SantriApplicant {
   email: string;
   address: string;
   previousSchool: string;
+  bsiVaNumber?: string;
   currentStage: 1 | 2 | 3 | 4 | 5;
   verificationStatus: 'Menunggu Verifikasi' | 'Terverifikasi' | 'Perlu Perbaikan';
   examScore?: number;

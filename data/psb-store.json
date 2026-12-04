@@ -1,7 +1,7 @@
 {
   "config": {
     "institutionName": "Pondok Pesantren Trubus Iman",
-    "institutionSubtitle": "Li Tahfizhil Qur'an & Pendidikan Islam Modern",
+    "institutionSubtitle": "Berfikir Modern, Berakhlak Al-Qur'an",
     "academicYear": "2027–2028",
     "logoUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png",
     "heroHeading": "Pendaftaran Santri - Santriwati Baru 2027–2028",
@@ -94,13 +94,57 @@
       "mapsEmbedUrl": "https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed",
       "mapsExternalUrl": "https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur"
     },
+    "socialLinks": {
+      "whatsappUrl": "https://wa.me/6285645375707",
+      "instagramUrl": "https://instagram.com/trubusiman",
+      "youtubeUrl": "https://youtube.com/@trubusiman",
+      "facebookUrl": "https://facebook.com/trubusiman",
+      "showWhatsapp": true,
+      "showInstagram": true,
+      "showYoutube": true,
+      "showFacebook": true
+    },
+    "formConfig": {
+      "formTitle": "Formulir Pendaftaran Santri - Santriwati Baru 2027–2028",
+      "formSubtitle": "Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur'an",
+      "availableLevels": ["SD / MI", "SMP / MTs", "SMA / MA"],
+      "requiredDocuments": [
+        {
+          "docType": "foto",
+          "label": "Pas Foto Santri (Kemeja Putih / Kerudung Putih)",
+          "hint": "SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)",
+          "isPasFoto": true
+        },
+        {
+          "docType": "akta",
+          "label": "Akta Kelahiran",
+          "hint": "Format PDF atau JPG/PNG jelas terbaca"
+        },
+        {
+          "docType": "kk",
+          "label": "Kartu Keluarga (KK)",
+          "hint": "Format PDF atau JPG/PNG terbaru"
+        },
+        {
+          "docType": "ktp_ortu",
+          "label": "KTP Orang Tua / Wali",
+          "hint": "Format PDF atau JPG/PNG"
+        },
+        {
+          "docType": "rapor",
+          "label": "Rapor Terakhir",
+          "hint": "Halaman nilai semester terakhir (PDF/JPG)"
+        }
+      ]
+    },
     "driveConfig": {
-      "folderId": "",
-      "folderName": "PSB_Trubus_Iman_2027_2028",
-      "connectedAdminEmail": "",
+      "folderId": "psb-trubus-iman-2027-2028",
+      "folderName": "psb-trubus-iman-2027-2028",
+      "connectedAdminEmail": "kaizura01@gmail.com",
       "lastSyncedAt": ""
     }
   },
+  "supabaseFiles": [],
   "applicants": [
     {
       "id": "santri-001",
