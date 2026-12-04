@@ -15,12 +15,10 @@ import {
 import { SantriApplicant, UploadedDocumentMeta } from '../types';
 import {
   getAccessToken,
-  googleSignIn,
   ensurePSBDriveFolder,
   uploadFileToDrive,
   uploadApplicantDossierToDrive
 } from '../services/googleDriveService';
-import { GoogleSignInButton } from './GoogleSignInButton';
 
 export type ModalMode = 'pendaftaran' | 'edit' | 'cek' | null;
 
@@ -97,17 +95,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [address, setAddress] = useState('');
   const [documents, setDocuments] = useState<UploadedDocumentMeta[]>([]);
 
-  // Google Drive & Submission State
-  const [isDriveConnected, setIsDriveConnected] = useState(false);
+  // Submission State
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [registeredResult, setRegisteredResult] = useState<SantriApplicant | null>(null);
   const [confirmOverwriteModal, setConfirmOverwriteModal] = useState(false);
-
-  React.useEffect(() => {
-    getAccessToken().then((t) => setIsDriveConnected(Boolean(t)));
-  }, [mode]);
 
   if (!mode) return null;
 
@@ -151,16 +144,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     }
   };
 
-  const handleConnectGoogleDrive = async () => {
-    try {
-      const res = await googleSignIn();
-      if (res?.accessToken) {
-        setIsDriveConnected(true);
-      }
-    } catch (err: any) {
-      setSubmitError(err.message || 'Gagal menghubungkan akun Google Drive.');
-    }
-  };
 
   const handleFileChange = async (
     docType: UploadedDocumentMeta['docType'],
@@ -757,28 +740,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                 </div>
 
-                {/* Upload Berkas Persyaratan ke Google Drive */}
+                {/* Upload Berkas Persyaratan */}
                 <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-200 pb-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#0B4F32]">
-                        C. Unggah Berkas Persyaratan (Repositori Google Drive)
-                      </h3>
-                      <p className="text-xs text-stone-500">
-                        Berkas yang diunggah akan langsung tersimpan ke folder Google Drive PSB Pondok Pesantren Trubus Iman.
-                      </p>
-                    </div>
-                    {!isDriveConnected ? (
-                      <GoogleSignInButton
-                        onClick={handleConnectGoogleDrive}
-                        label="Hubungkan Google Drive"
-                      />
-                    ) : (
-                      <span className="text-xs font-semibold text-[#0B4F32] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#0B4F32]" />
-                        <span>Google Drive Terhubung</span>
-                      </span>
-                    )}
+                  <div className="border-b border-stone-200 pb-2">
+                    <h3 className="text-sm font-bold text-[#0B4F32]">
+                      C. Unggah Berkas Persyaratan
+                    </h3>
+                    <p className="text-xs text-stone-500">
+                      Unggah berkas persyaratan pendaftaran. Berkas akan diverifikasi oleh panitia dan diarsipkan ke repositori Google Drive PSB Pondok Pesantren Trubus Iman.
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
