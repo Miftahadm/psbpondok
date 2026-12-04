@@ -15,16 +15,23 @@ import {
   Upload,
   LogOut,
   AlertTriangle,
-  RefreshCw
+  RefreshCw,
+  FileText,
+  CloudUpload,
+  FolderOpen,
+  KeyRound
 } from 'lucide-react';
-import { PSBConfig, SantriApplicant } from '../types';
+import { PSBConfig, SantriApplicant, UploadedDocumentMeta } from '../types';
 import {
   googleSignIn,
   googleLogout,
   getAccessToken,
+  getConnectedAdminEmail,
+  connectWithManualAccessToken,
   ensurePSBDriveFolder,
   listPSBDriveFiles,
-  uploadApplicantDossierToDrive,
+  uploadFileToDrive,
+  syncApplicantAndDocumentsToDrive,
   deleteDriveFile,
   DriveFileItem
 } from '../services/googleDriveService';
@@ -76,7 +83,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   );
   const [driveFiles, setDriveFiles] = useState<DriveFileItem[]>([]);
   const [loadingDrive, setLoadingDrive] = useState(false);
+  const [syncingApplicantId, setSyncingApplicantId] = useState<string | null>(null);
   const [driveStatusMsg, setDriveStatusMsg] = useState<string | null>(null);
+  const [driveErrorMsg, setDriveErrorMsg] = useState<string | null>(null);
+  const [showManualTokenInput, setShowManualTokenInput] = useState(false);
+  const [manualTokenValue, setManualTokenValue] = useState('');
 
   // Destructive / Mutating Operation Confirmation Modal State
   const [fileToDelete, setFileToDelete] = useState<DriveFileItem | null>(null);
@@ -84,6 +95,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   useEffect(() => {
     setDraftConfig(config);
+    if (config.driveConfig.connectedAdminEmail && !driveUserEmail) {
+      setDriveUserEmail(config.driveConfig.connectedAdminEmail);
+    }
   }, [config]);
 
   useEffect(() => {
@@ -91,16 +105,22 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [initialTab, isOpen]);
 
   useEffect(() => {
-    getAccessToken().then((t) => setDriveToken(t));
+    getAccessToken().then((t) => {
+      setDriveToken(t);
+      const email = getConnectedAdminEmail();
+      if (email) setDriveUserEmail(email);
+    });
   }, [isOpen]);
 
-  const fetchApplicants = async (pwd: string) => {
+  const fetchApplicants = async (pwd: string): Promise<SantriApplicant[]> => {
     setLoadingApplicants(true);
     try {
       const list = await fetchAllApplicants(pwd);
       setApplicants(list);
+      return list;
     } catch (err) {
       console.error('Failed loading applicants:', err);
+      return applicants;
     } finally {
       setLoadingApplicants(false);
     }
@@ -120,7 +140,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       }
 
       setIsAuthenticated(true);
-      fetchApplicants(passwordInput.trim());
+      await fetchApplicants(passwordInput.trim());
     } catch (err: any) {
       setAuthError(err.message || 'Gagal memverifikasi password.');
     } finally {
@@ -156,40 +176,115 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  /**
+   * Synchronizes all applicants and their requirement documents to the specified Google Drive folder.
+   */
+  const syncApplicantsListToFolder = async (
+    currentApplicants: SantriApplicant[],
+    folderId: string,
+    folderName: string,
+    forceReupload = false
+  ) => {
+    let totalUploadedFiles = 0;
+    const updatedList: SantriApplicant[] = [];
+
+    for (const app of currentApplicants) {
+      const { updatedApplicant, uploadedFilesCount } = await syncApplicantAndDocumentsToDrive(
+        app,
+        folderId,
+        forceReupload
+      );
+      totalUploadedFiles += uploadedFilesCount;
+      const savedApp = await updateSantriApplicant(
+        app.id,
+        {
+          documents: updatedApplicant.documents,
+          driveDossierFileId: updatedApplicant.driveDossierFileId,
+          driveDossierLink: updatedApplicant.driveDossierLink
+        },
+        passwordInput || '2011'
+      );
+      updatedList.push(savedApp);
+    }
+
+    setApplicants(updatedList);
+    const files = await listPSBDriveFiles(folderId);
+    setDriveFiles(files);
+
+    return {
+      totalApplicants: updatedList.length,
+      totalUploadedFiles,
+      folderName
+    };
+  };
+
+  const finalizeDriveConnection = async (email: string, accessToken: string) => {
+    setDriveToken(accessToken);
+    setDriveUserEmail(email);
+
+    // 1. Automatically find or create the PSB folder in Admin's Google Drive
+    const folder = await ensurePSBDriveFolder(draftConfig.driveConfig.folderName);
+
+    // 2. Load latest applicants and automatically store their requirement documents to Google Drive
+    const currentList =
+      applicants.length > 0 ? applicants : await fetchApplicants(passwordInput || '2011');
+
+    const syncSummary = await syncApplicantsListToFolder(
+      currentList,
+      folder.id,
+      folder.name,
+      false
+    );
+
+    const nowIso = new Date().toISOString();
+    const updatedCfg: PSBConfig = {
+      ...draftConfig,
+      driveConfig: {
+        ...draftConfig.driveConfig,
+        folderId: folder.id,
+        folderName: folder.name,
+        connectedAdminEmail: email,
+        lastSyncedAt: nowIso
+      }
+    };
+    setDraftConfig(updatedCfg);
+    await updatePSBConfig(updatedCfg, passwordInput || '2011');
+    onConfigUpdated(updatedCfg);
+
+    setDriveStatusMsg(
+      `Alhamdulillah! Akun Google Drive Admin (${email}) berhasil terhubung ke folder "${folder.name}". Sebanyak ${syncSummary.totalUploadedFiles} berkas persyaratan & formulir dari ${syncSummary.totalApplicants} santri telah tersimpan di Google Drive.`
+    );
+  };
+
   const handleGoogleDriveLogin = async () => {
     setLoadingDrive(true);
     setDriveStatusMsg(null);
+    setDriveErrorMsg(null);
     try {
       const result = await googleSignIn();
       if (result) {
-        setDriveToken(result.accessToken);
         const email = result.user.email || 'Admin Google Drive';
-        setDriveUserEmail(email);
-
-        // Automatically initialize PSB folder in Google Drive
-        const folder = await ensurePSBDriveFolder(draftConfig.driveConfig.folderName);
-        const updatedCfg: PSBConfig = {
-          ...draftConfig,
-          driveConfig: {
-            ...draftConfig.driveConfig,
-            folderId: folder.id,
-            folderName: folder.name,
-            connectedAdminEmail: email,
-            lastSyncedAt: new Date().toISOString()
-          }
-        };
-        setDraftConfig(updatedCfg);
-        await updatePSBConfig(updatedCfg, passwordInput || '2011');
-        onConfigUpdated(updatedCfg);
-
-        const files = await listPSBDriveFiles(folder.id);
-        setDriveFiles(files);
-        setDriveStatusMsg(
-          `Terhubung ke Google Drive (${email}). Folder repositori "${folder.name}" siap digunakan.`
-        );
+        await finalizeDriveConnection(email, result.accessToken);
       }
     } catch (err: any) {
-      setDriveStatusMsg(err.message || 'Gagal menghubungkan akun Google Drive.');
+      setDriveErrorMsg(err.message || 'Gagal menghubungkan akun Google Drive.');
+    } finally {
+      setLoadingDrive(false);
+    }
+  };
+
+  const handleConnectManualToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoadingDrive(true);
+    setDriveStatusMsg(null);
+    setDriveErrorMsg(null);
+    try {
+      const res = await connectWithManualAccessToken(manualTokenValue);
+      await finalizeDriveConnection(res.email, res.accessToken);
+      setManualTokenValue('');
+      setShowManualTokenInput(false);
+    } catch (err: any) {
+      setDriveErrorMsg(err.message || 'Access Token tidak valid.');
     } finally {
       setLoadingDrive(false);
     }
@@ -198,38 +293,178 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const handleRefreshDriveFiles = async () => {
     setLoadingDrive(true);
     setDriveStatusMsg(null);
+    setDriveErrorMsg(null);
     try {
       const folder = await ensurePSBDriveFolder(draftConfig.driveConfig.folderName);
+      if (folder.id !== draftConfig.driveConfig.folderId) {
+        const updatedCfg: PSBConfig = {
+          ...draftConfig,
+          driveConfig: {
+            ...draftConfig.driveConfig,
+            folderId: folder.id,
+            folderName: folder.name
+          }
+        };
+        setDraftConfig(updatedCfg);
+        await updatePSBConfig(updatedCfg, passwordInput || '2011');
+        onConfigUpdated(updatedCfg);
+      }
       const files = await listPSBDriveFiles(folder.id);
       setDriveFiles(files);
-      setDriveStatusMsg(`Memuat ${files.length} berkas dari folder "${folder.name}".`);
+      setDriveStatusMsg(`Memuat ${files.length} berkas dari folder Google Drive "${folder.name}".`);
     } catch (err: any) {
       if (err.message === 'NEEDS_AUTH') {
         setDriveToken(null);
+      } else {
+        setDriveErrorMsg(err.message || 'Gagal memuat daftar berkas Google Drive.');
       }
-      setDriveStatusMsg(err.message || 'Gagal memuat daftar berkas Google Drive.');
     } finally {
       setLoadingDrive(false);
     }
   };
 
-  const handleSyncAllApplicantsToDrive = async () => {
+  const handleSyncAllApplicantsToDrive = async (forceReupload = false) => {
     setLoadingDrive(true);
     setDriveStatusMsg(null);
+    setDriveErrorMsg(null);
     try {
       const folder = await ensurePSBDriveFolder(draftConfig.driveConfig.folderName);
-      let count = 0;
-      for (const app of applicants) {
-        await uploadApplicantDossierToDrive(app, folder.id);
-        count++;
+      const currentList =
+        applicants.length > 0 ? applicants : await fetchApplicants(passwordInput || '2011');
+
+      const summary = await syncApplicantsListToFolder(
+        currentList,
+        folder.id,
+        folder.name,
+        forceReupload
+      );
+
+      const updatedCfg: PSBConfig = {
+        ...draftConfig,
+        driveConfig: {
+          ...draftConfig.driveConfig,
+          folderId: folder.id,
+          folderName: folder.name,
+          lastSyncedAt: new Date().toISOString()
+        }
+      };
+      setDraftConfig(updatedCfg);
+      await updatePSBConfig(updatedCfg, passwordInput || '2011');
+      onConfigUpdated(updatedCfg);
+
+      setDriveStatusMsg(
+        `Alhamdulillah! Berhasil menyimpan ${summary.totalUploadedFiles} berkas persyaratan (Pas Foto, KK, Akta, KTP, Rapor) & arsip formulir dari ${summary.totalApplicants} santri ke folder Google Drive "${folder.name}".`
+      );
+    } catch (err: any) {
+      if (err.message === 'NEEDS_AUTH') {
+        setDriveToken(null);
+        setDriveErrorMsg('Sesi Google Drive belum aktif. Silakan klik tombol Sign in with Google terlebih dahulu.');
+      } else {
+        setDriveErrorMsg(err.message || 'Gagal menyinkronkan berkas ke Google Drive.');
       }
+    } finally {
+      setLoadingDrive(false);
+    }
+  };
+
+  const handleSyncSingleApplicantToDrive = async (applicant: SantriApplicant) => {
+    setSyncingApplicantId(applicant.id);
+    setDriveStatusMsg(null);
+    setDriveErrorMsg(null);
+    try {
+      const folder = await ensurePSBDriveFolder(draftConfig.driveConfig.folderName);
+      const { updatedApplicant, uploadedFilesCount } = await syncApplicantAndDocumentsToDrive(
+        applicant,
+        folder.id,
+        true
+      );
+      const saved = await updateSantriApplicant(
+        applicant.id,
+        {
+          documents: updatedApplicant.documents,
+          driveDossierFileId: updatedApplicant.driveDossierFileId,
+          driveDossierLink: updatedApplicant.driveDossierLink
+        },
+        passwordInput || '2011'
+      );
+      setApplicants((prev) => prev.map((a) => (a.id === applicant.id ? saved : a)));
+
       const files = await listPSBDriveFiles(folder.id);
       setDriveFiles(files);
       setDriveStatusMsg(
-        `Berhasil menyinkronkan ${count} arsip formulir pendaftar santri ke folder Google Drive "${folder.name}".`
+        `Berhasil menyimpan ${uploadedFilesCount} berkas milik ${applicant.fullName} (${applicant.registrationNumber}) ke folder Google Drive "${folder.name}".`
       );
     } catch (err: any) {
-      setDriveStatusMsg(err.message || 'Gagal menyinkronkan data ke Google Drive.');
+      if (err.message === 'NEEDS_AUTH') {
+        setDriveToken(null);
+        setDriveErrorMsg('Silakan hubungkan akun Google Drive Admin terlebih dahulu.');
+      } else {
+        setDriveErrorMsg(err.message || 'Gagal mengunggah berkas santri ke Google Drive.');
+      }
+    } finally {
+      setSyncingApplicantId(null);
+    }
+  };
+
+  /**
+   * Allows the Admin to directly upload a file from their device into the Google Drive repository folder,
+   * optionally attaching it to a specific santri's documents list.
+   */
+  const handleManualDriveUpload = async (
+    fileList: FileList | null,
+    targetApplicant?: SantriApplicant,
+    docType: UploadedDocumentMeta['docType'] = 'lainnya'
+  ) => {
+    if (!fileList || fileList.length === 0) return;
+    const file = fileList[0];
+
+    setLoadingDrive(true);
+    setDriveStatusMsg(null);
+    setDriveErrorMsg(null);
+    try {
+      const folder = await ensurePSBDriveFolder(draftConfig.driveConfig.folderName);
+      const customFileName = targetApplicant
+        ? `${targetApplicant.registrationNumber}_${targetApplicant.fullName.replace(/[^a-zA-Z0-9_-]/g, '_')}_${docType.toUpperCase()}_${file.name}`
+        : file.name;
+
+      const uploaded = await uploadFileToDrive(file, folder.id, customFileName);
+      const viewLink =
+        uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+
+      if (targetApplicant) {
+        const newDoc: UploadedDocumentMeta = {
+          docType,
+          label: `Berkas ${docType.toUpperCase()} (${file.name})`,
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          driveFileId: uploaded.id,
+          driveWebViewLink: viewLink,
+          uploadedAt: new Date().toISOString()
+        };
+        const updatedDocs = [...(targetApplicant.documents || []), newDoc];
+        const saved = await updateSantriApplicant(
+          targetApplicant.id,
+          { documents: updatedDocs },
+          passwordInput || '2011'
+        );
+        setApplicants((prev) =>
+          prev.map((a) => (a.id === targetApplicant.id ? saved : a))
+        );
+      }
+
+      const files = await listPSBDriveFiles(folder.id);
+      setDriveFiles(files);
+      setDriveStatusMsg(
+        `Berkas "${customFileName}" berhasil disimpan ke folder Google Drive "${folder.name}".`
+      );
+    } catch (err: any) {
+      if (err.message === 'NEEDS_AUTH') {
+        setDriveToken(null);
+        setDriveErrorMsg('Silakan hubungkan akun Google Drive Admin terlebih dahulu.');
+      } else {
+        setDriveErrorMsg(err.message || 'Gagal mengunggah berkas ke Google Drive.');
+      }
     } finally {
       setLoadingDrive(false);
     }
@@ -243,7 +478,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       setDriveFiles((prev) => prev.filter((f) => f.id !== fileToDelete.id));
       setDriveStatusMsg(`Berkas "${fileToDelete.name}" berhasil dihapus dari Google Drive.`);
     } catch (err: any) {
-      setDriveStatusMsg(err.message || 'Gagal menghapus berkas dari Google Drive.');
+      setDriveErrorMsg(err.message || 'Gagal menghapus berkas dari Google Drive.');
     } finally {
       setFileToDelete(null);
       setLoadingDrive(false);
@@ -372,7 +607,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 Panel Administrasi PSB · {draftConfig.institutionName}
               </h2>
               <p className="text-xs text-[#E5C158]">
-                Akses Terautentikasi · Integrasi Google Drive
+                Akses Terautentikasi · Integrasi Google Drive Panitia PSB
               </p>
             </div>
           </div>
@@ -422,6 +657,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveTab('drive');
+                  fetchApplicants(passwordInput || '2011');
                   if (driveToken) handleRefreshDriveFiles();
                 }}
                 className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
@@ -431,7 +667,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 }`}
               >
                 <HardDrive className="w-3.5 h-3.5" />
-                <span>2. Repositori Google Drive (OAuth)</span>
+                <span>2. Koneksi Akun Google Drive Panitia PSB</span>
               </button>
               <button
                 type="button"
@@ -520,7 +756,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         onChange={(e) =>
                           setDraftConfig({ ...draftConfig, logoUrl: e.target.value })
                         }
-                        placeholder="Kosongkan untuk memakai Lambang Resmi Trubus Iman SVG"
+                        placeholder="https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
                         className="flex-1 px-3 py-2 text-sm rounded-lg bg-white border border-stone-300"
                       />
                       <label className="cursor-pointer px-3.5 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0">
@@ -665,88 +901,143 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </form>
           )}
 
-          {/* TAB 2: GOOGLE DRIVE REPOSITORY INTEGRATION */}
+          {/* TAB 2: KONEKSI AKUN GOOGLE DRIVE PANITIA PSB */}
           {activeTab === 'drive' && isAuthenticated && (
             <div className="space-y-6">
-              <div className="p-5 rounded-xl bg-[#F6F5F0] border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <h3 className="text-base font-bold text-[#0B4F32]">
-                    Koneksi Akun Google Drive Panitia PSB
-                  </h3>
-                  <p className="text-xs text-stone-600 max-w-2xl">
-                    Hubungkan akun Google Drive Admin untuk menyimpan berkas persyaratan santri
-                    (Pas Foto, KK, Akta Kelahiran, KTP Wali, Rapor) dan arsip JSON pendaftaran
-                    secara otomatis dengan izin pengguna.
-                  </p>
-                  {driveUserEmail && (
-                    <p className="text-xs font-semibold text-[#0B4F32] pt-1">
-                      Akun Terdaftar: {driveUserEmail} · Folder:{' '}
-                      <span className="font-mono-tabular">{draftConfig.driveConfig.folderName}</span>
+              {/* Primary Connection Card */}
+              <div className="p-5 rounded-xl bg-[#F6F5F0] border-2 border-[#0B4F32]/25 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h3 className="text-base font-extrabold text-[#0B4F32]">
+                        Koneksi Akun Google Drive Panitia PSB
+                      </h3>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                          driveToken
+                            ? 'bg-emerald-100 text-[#0B4F32] border border-emerald-300'
+                            : 'bg-amber-100 text-amber-800 border border-amber-300'
+                        }`}
+                      >
+                        {driveToken ? '● Terhubung & Aktif' : '○ Belum Terhubung'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600 max-w-2xl leading-relaxed">
+                      Hubungkan akun Google Drive Admin untuk menyimpan berkas persyaratan santri
+                      (Pas Foto, Kartu Keluarga, Akta Kelahiran, KTP Orang Tua/Wali, Rapor Terakhir)
+                      dan arsip formulir pendaftaran secara otomatis dengan izin pengguna.
                     </p>
-                  )}
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {!driveToken ? (
-                    <GoogleSignInButton
-                      onClick={handleGoogleDriveLogin}
-                      disabled={loadingDrive}
-                      label="Sign in with Google"
-                    />
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleSyncAllApplicantsToDrive}
-                        disabled={loadingDrive}
-                        className="px-4 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25] flex items-center gap-1.5"
-                      >
-                        {loadingDrive ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <FolderSync className="w-4 h-4 text-[#E5C158]" />
+                    {(driveUserEmail || draftConfig.driveConfig.folderId) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs">
+                        {driveUserEmail && (
+                          <span className="font-semibold text-[#0B4F32]">
+                            Akun Admin: <strong>{driveUserEmail}</strong>
+                          </span>
                         )}
-                        <span>Sinkronkan Semua Data Santri ke Drive</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRefreshDriveFiles}
-                        disabled={loadingDrive}
-                        className="px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100 flex items-center gap-1"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Muat Ulang</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await googleLogout();
-                          setDriveToken(null);
-                          setDriveFiles([]);
-                        }}
-                        className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100"
-                      >
-                        Putuskan Akun
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
+                        <span className="text-stone-600">
+                          Folder Repositori:{' '}
+                          <strong className="font-mono-tabular text-[#0B4F32]">
+                            {draftConfig.driveConfig.folderName}
+                          </strong>
+                        </span>
+                        {draftConfig.driveConfig.folderId && (
+                          <a
+                            href={`https://drive.google.com/drive/folders/${draftConfig.driveConfig.folderId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-bold text-[#0B4F32] underline hover:text-[#06301E]"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            <span>Buka Folder di Google Drive</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
-              {driveStatusMsg && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-medium text-[#0B4F32]">
-                  {driveStatusMsg}
-                </div>
-              )}
+                  {/* Connection & Sync Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {!driveToken ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <GoogleSignInButton
+                          onClick={handleGoogleDriveLogin}
+                          disabled={loadingDrive}
+                          label={loadingDrive ? 'Menghubungkan...' : 'Sign in with Google'}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowManualTokenInput((prev) => !prev)}
+                          className="px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold text-stone-700 hover:border-[#0B4F32] flex items-center gap-1.5"
+                          title="Gunakan Access Token jika popup login diblokir browser"
+                        >
+                          <KeyRound className="w-3.5 h-3.5 text-[#0B4F32]" />
+                          <span>Opsi Token</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSyncAllApplicantsToDrive(false)}
+                          disabled={loadingDrive}
+                          className="px-4 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25] flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        >
+                          {loadingDrive ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <FolderSync className="w-4 h-4 text-[#E5C158]" />
+                          )}
+                          <span>Simpan Semua Berkas Santri ke Drive</span>
+                        </button>
 
-              {/* Drive Files List */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-[#0B4F32]">
-                    Daftar Berkas di Folder Google Drive ({driveFiles.length})
-                  </h4>
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs text-stone-600">Nama Folder Repositori:</label>
+                        <label className="cursor-pointer px-3.5 py-2 rounded-lg bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-semibold flex items-center gap-1.5">
+                          <CloudUpload className="w-3.5 h-3.5" />
+                          <span>Unggah Berkas ke Drive</span>
+                          <input
+                            type="file"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleManualDriveUpload(e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={handleRefreshDriveFiles}
+                          disabled={loadingDrive}
+                          className="px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100 flex items-center gap-1"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Muat Ulang</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await googleLogout();
+                            setDriveToken(null);
+                            setDriveFiles([]);
+                            setDriveStatusMsg('Koneksi akun Google Drive Admin telah diputuskan.');
+                          }}
+                          className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100"
+                        >
+                          Putuskan Akun
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Folder Name Configuration Bar */}
+                <div className="pt-3 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-xs font-bold text-[#0B4F32]">
+                      Nama Folder Penyimpanan di Google Drive Admin:
+                    </label>
                     <input
                       type="text"
                       value={draftConfig.driveConfig.folderName}
@@ -759,28 +1050,264 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           }
                         })
                       }
-                      className="px-2.5 py-1 text-xs font-mono-tabular rounded border border-stone-300"
+                      placeholder="PSB_Trubus_Iman_2027_2028"
+                      className="px-3 py-1.5 text-xs font-mono-tabular rounded-lg bg-white border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                     />
+                    {driveToken && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshDriveFiles}
+                        disabled={loadingDrive}
+                        className="px-3 py-1.5 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25]"
+                      >
+                        Terapkan Folder
+                      </button>
+                    )}
                   </div>
+                  {draftConfig.driveConfig.lastSyncedAt && (
+                    <span className="text-[11px] text-stone-500">
+                      Sinkronisasi Terakhir:{' '}
+                      {new Date(draftConfig.driveConfig.lastSyncedAt).toLocaleString('id-ID')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Optional Manual OAuth Access Token Input (if popup is blocked in embedded iframe) */}
+                {showManualTokenInput && !driveToken && (
+                  <form
+                    onSubmit={handleConnectManualToken}
+                    className="p-3.5 rounded-xl bg-white border border-stone-200 space-y-2"
+                  >
+                    <div className="text-xs font-bold text-[#0B4F32]">
+                      Hubungkan dengan Access Token OAuth Google Drive (Alternatif jika Popup Diblokir)
+                    </div>
+                    <p className="text-[11px] text-stone-500">
+                      Jika browser Anda memblokir jendela popup login Google, Anda dapat memasukkan
+                      OAuth 2.0 Access Token (dengan scope <code>drive.file</code>) secara langsung:
+                    </p>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={manualTokenValue}
+                        onChange={(e) => setManualTokenValue(e.target.value)}
+                        placeholder="ya29.a0..."
+                        className="flex-1 px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-stone-300"
+                      />
+                      <button
+                        type="submit"
+                        disabled={loadingDrive}
+                        className="px-4 py-1.5 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25]"
+                      >
+                        Hubungkan Token
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              {/* Status & Error Alerts */}
+              {driveStatusMsg && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-semibold text-[#0B4F32] flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{driveStatusMsg}</span>
+                </div>
+              )}
+
+              {driveErrorMsg && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{driveErrorMsg}</span>
+                </div>
+              )}
+
+              {/* Section 1: Per-Santri Document Storage & Sync Table */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-[#0B4F32]">
+                      A. Penyimpanan Berkas Persyaratan Santri ke Google Drive ({applicants.length} Santri)
+                    </h4>
+                    <p className="text-xs text-stone-500">
+                      Setiap berkas persyaratan yang diunggah calon santri (Pas Foto, KK, Akta, KTP Wali, Rapor) dapat langsung disimpan dan dibuka di Google Drive Admin.
+                    </p>
+                  </div>
+                  {driveToken && (
+                    <button
+                      type="button"
+                      onClick={() => handleSyncAllApplicantsToDrive(true)}
+                      disabled={loadingDrive}
+                      className="px-3.5 py-1.5 rounded-lg bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <FolderSync className="w-3.5 h-3.5" />
+                      <span>Unggah Ulang Semua Berkas ke Drive</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-stone-200">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-stone-100 text-stone-700 border-b border-stone-200">
+                        <th className="py-2.5 px-3.5 font-bold">No. PSB & Nama Santri</th>
+                        <th className="py-2.5 px-3.5 font-bold">
+                          Berkas Persyaratan Santri (Status Google Drive)
+                        </th>
+                        <th className="py-2.5 px-3.5 font-bold">Arsip Formulir</th>
+                        <th className="py-2.5 px-3.5 font-bold text-right">Simpan ke Google Drive</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-200">
+                      {applicants.map((app) => {
+                        const isSyncingThis = syncingApplicantId === app.id;
+                        const syncedDocsCount = (app.documents || []).filter(
+                          (d) => Boolean(d.driveFileId || d.driveWebViewLink)
+                        ).length;
+
+                        return (
+                          <tr key={app.id} className="hover:bg-stone-50">
+                            <td className="py-3 px-3.5 align-top">
+                              <div className="font-mono-tabular font-bold text-[#0B4F32]">
+                                {app.registrationNumber}
+                              </div>
+                              <div className="font-bold text-stone-900">{app.fullName}</div>
+                              <div className="text-[11px] text-stone-500">
+                                {app.level} ({app.gender})
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3.5 align-top">
+                              <div className="space-y-1.5">
+                                <div className="text-[11px] font-semibold text-stone-600">
+                                  Tersimpan di Drive: {syncedDocsCount} / {(app.documents || []).length} berkas
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(app.documents || []).map((doc, idx) => (
+                                    <div
+                                      key={idx}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] ${
+                                        doc.driveWebViewLink
+                                          ? 'bg-emerald-50 border-emerald-300 text-[#0B4F32]'
+                                          : 'bg-stone-50 border-stone-200 text-stone-700'
+                                      }`}
+                                    >
+                                      <FileText className="w-3 h-3 shrink-0" />
+                                      <span className="font-semibold">{doc.label}</span>
+                                      {doc.driveWebViewLink ? (
+                                        <a
+                                          href={doc.driveWebViewLink}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="underline font-bold inline-flex items-center gap-0.5 ml-1"
+                                        >
+                                          <span>Drive</span>
+                                          <ExternalLink className="w-2.5 h-2.5" />
+                                        </a>
+                                      ) : (
+                                        <span className="text-amber-700 font-medium">
+                                          (Belum disinkron)
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3.5 align-top">
+                              {app.driveDossierLink ? (
+                                <a
+                                  href={app.driveDossierLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[#0B4F32] font-bold hover:underline"
+                                >
+                                  <span>Formulir JSON</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ) : (
+                                <span className="text-stone-400">Belum tersimpan</span>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-3.5 align-top text-right">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                {driveToken ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSyncSingleApplicantToDrive(app)}
+                                      disabled={isSyncingThis || loadingDrive}
+                                      className="px-3 py-1.5 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25] inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      {isSyncingThis ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <CloudUpload className="w-3.5 h-3.5 text-[#E5C158]" />
+                                      )}
+                                      <span>Simpan Berkas ke Drive</span>
+                                    </button>
+                                    <label
+                                      className="cursor-pointer px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 hover:border-[#0B4F32] text-[#0B4F32] text-xs font-semibold inline-flex items-center gap-1"
+                                      title="Unggah berkas persyaratan tambahan untuk santri ini langsung ke Google Drive"
+                                    >
+                                      <Upload className="w-3 h-3" />
+                                      <span>+ Berkas</span>
+                                      <input
+                                        type="file"
+                                        className="hidden"
+                                        onChange={(e) => {
+                                          handleManualDriveUpload(e.target.files, app, 'lainnya');
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={handleGoogleDriveLogin}
+                                    disabled={loadingDrive}
+                                    className="px-3 py-1.5 rounded-lg bg-[#C59B27] text-[#06301E] text-xs font-bold hover:bg-[#b0891e]"
+                                  >
+                                    Hubungkan Drive Dulu
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Section 2: Raw Drive Files List inside Repository Folder */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-[#0B4F32]">
+                    B. Daftar Berkas di Dalam Folder Google Drive Admin ({driveFiles.length} File)
+                  </h4>
                 </div>
 
                 {!driveToken ? (
                   <div className="p-8 rounded-xl border border-dashed border-stone-300 text-center text-xs text-stone-500">
-                    Silakan klik tombol <strong>Sign in with Google</strong> di atas untuk melihat
-                    dan mengelola berkas pendaftaran santri di Google Drive Anda.
+                    Silakan klik tombol <strong>Sign in with Google</strong> di atas untuk
+                    menghubungkan akun Google Drive Admin dan menyimpan seluruh berkas persyaratan
+                    santri.
                   </div>
                 ) : driveFiles.length === 0 ? (
                   <div className="p-8 rounded-xl border border-dashed border-stone-300 text-center text-xs text-stone-500">
                     Folder Google Drive masih kosong. Klik tombol{' '}
-                    <strong>Sinkronkan Semua Data Santri ke Drive</strong> untuk mengunggah arsip
-                    pendaftar.
+                    <strong>Simpan Semua Berkas Santri ke Drive</strong> untuk mengunggah seluruh
+                    berkas persyaratan dan arsip pendaftar.
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-xl border border-stone-200">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-stone-100 text-stone-700 border-b border-stone-200">
-                          <th className="py-2.5 px-4 font-bold">Nama Berkas</th>
+                          <th className="py-2.5 px-4 font-bold">Nama Berkas di Google Drive</th>
                           <th className="py-2.5 px-4 font-bold">Tipe MIME</th>
                           <th className="py-2.5 px-4 font-bold">Waktu Unggah</th>
                           <th className="py-2.5 px-4 font-bold text-right">Aksi</th>
@@ -809,7 +1336,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                     rel="noopener noreferrer"
                                     className="text-[#0B4F32] font-semibold hover:underline inline-flex items-center gap-1"
                                   >
-                                    <span>Buka</span>
+                                    <span>Buka di Drive</span>
                                     <ExternalLink className="w-3.5 h-3.5" />
                                   </a>
                                 )}
@@ -953,7 +1480,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </div>
             </div>
           )}
-
         </div>
 
         {/* Mandatory Confirmation Modal before deleting a Google Drive file */}

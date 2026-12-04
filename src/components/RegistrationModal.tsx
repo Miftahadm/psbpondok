@@ -216,6 +216,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     });
   };
 
+  const fileToDataUrl = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          reject(new Error('Gagal membaca berkas.'));
+        }
+      };
+      reader.onerror = () => reject(new Error('Gagal membaca berkas.'));
+      reader.readAsDataURL(file);
+    });
+  };
+
   const processAndAttachFile = async (
     docType: UploadedDocumentMeta['docType'],
     label: string,
@@ -229,17 +244,25 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       const file =
         docType === 'foto' ? rawFile : await resizeDocumentImageAuto(rawFile, 1280);
 
+      // Persist Base64 Data URL so Admin can sync this document to Google Drive anytime
+      const localDataUrl = await fileToDataUrl(file);
+
       let driveFileId: string | undefined;
       let driveWebViewLink: string | undefined;
 
       const token = await getAccessToken();
       if (token) {
-        const folder = await ensurePSBDriveFolder(driveFolderName);
-        const bgTag = bgColorUsed ? `_BG_${bgColorUsed.toUpperCase()}` : '';
-        const safeName = `${docType.toUpperCase()}${bgTag}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
-        const uploaded = await uploadFileToDrive(file, folder.id, safeName);
-        driveFileId = uploaded.id;
-        driveWebViewLink = uploaded.webViewLink;
+        try {
+          const folder = await ensurePSBDriveFolder(driveFolderName);
+          const bgTag = bgColorUsed ? `_BG_${bgColorUsed.toUpperCase()}` : '';
+          const safeName = `${docType.toUpperCase()}${bgTag}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
+          const uploaded = await uploadFileToDrive(file, folder.id, safeName);
+          driveFileId = uploaded.id;
+          driveWebViewLink =
+            uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+        } catch (driveErr) {
+          console.warn('Direct Drive upload deferred to Admin Panel sync:', driveErr);
+        }
       }
 
       const finalLabel =
@@ -255,6 +278,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         mimeType: file.type || 'application/octet-stream',
         driveFileId,
         driveWebViewLink,
+        localDataUrl,
         uploadedAt: new Date().toISOString()
       };
 
@@ -319,7 +343,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         ? await updateSantriApplicant(foundApplicant.id, payload)
         : await registerSantriApplicant(payload);
 
-      // Also sync JSON dossier to Google Drive if connected
+      // Also sync JSON dossier to Google Drive if Admin Drive is currently connected
       const token = await getAccessToken();
       if (token) {
         try {
@@ -327,7 +351,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           const dossierFile = await uploadApplicantDossierToDrive(savedApplicant, folder.id);
           savedApplicant = await updateSantriApplicant(savedApplicant.id, {
             driveDossierFileId: dossierFile.id,
-            driveDossierLink: dossierFile.webViewLink
+            driveDossierLink:
+              dossierFile.webViewLink || `https://drive.google.com/file/d/${dossierFile.id}/view`
           });
         } catch (driveErr) {
           console.warn('Dossier Drive sync skipped:', driveErr);

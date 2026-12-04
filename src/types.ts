@@ -49,7 +49,7 @@ export interface PSBConfig {
 }
 
 export interface UploadedDocumentMeta {
-  docType: 'foto' | 'akta' | 'kk' | 'ktp_ortu' | 'rapor';
+  docType: 'foto' | 'akta' | 'kk' | 'ktp_ortu' | 'rapor' | 'lainnya';
   label: string;
   fileName: string;
   fileSize: number;
