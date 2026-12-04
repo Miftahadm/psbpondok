@@ -10,7 +10,8 @@ import {
   CloudUpload,
   AlertCircle,
   UserCheck,
-  Edit3
+  Edit3,
+  Camera
 } from 'lucide-react';
 import { SantriApplicant, UploadedDocumentMeta } from '../types';
 import {
@@ -19,6 +20,15 @@ import {
   uploadFileToDrive,
   uploadApplicantDossierToDrive
 } from '../services/googleDriveService';
+import {
+  lookupSantriApplicant,
+  registerSantriApplicant,
+  updateSantriApplicant
+} from '../services/psbApiService';
+import {
+  DocumentCameraStudioModal,
+  PasFotoBgColor
+} from './DocumentCameraStudioModal';
 
 export type ModalMode = 'pendaftaran' | 'edit' | 'cek' | null;
 
@@ -95,7 +105,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [address, setAddress] = useState('');
   const [documents, setDocuments] = useState<UploadedDocumentMeta[]>([]);
 
-  // Submission State
+  // Submission & Camera Studio State
+  const [pasFotoBgColor, setPasFotoBgColor] = useState<PasFotoBgColor>('biru');
+  const [studioModalState, setStudioModalState] = useState<{
+    isOpen: boolean;
+    docType: UploadedDocumentMeta['docType'];
+    docLabel: string;
+    mode: 'camera' | 'file';
+    initialFile?: File | null;
+  } | null>(null);
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -128,14 +146,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setFoundApplicant(null);
 
     try {
-      const res = await fetch(`/api/applicants/lookup?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Data pendaftar tidak ditemukan.');
-      }
-      setFoundApplicant(data.applicant);
+      const applicant = await lookupSantriApplicant(q);
+      setFoundApplicant(applicant);
       if (mode === 'edit') {
-        populateFormFromApplicant(data.applicant);
+        populateFormFromApplicant(applicant);
       }
     } catch (err: any) {
       setLookupError(err.message);
@@ -145,32 +159,97 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   };
 
 
-  const handleFileChange = async (
+  const resizeDocumentImageAuto = (file: File, maxDim = 1280): Promise<File> => {
+    return new Promise((resolve) => {
+      if (!file.type.startsWith('image/')) {
+        resolve(file);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') {
+          resolve(file);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          let targetW = img.width;
+          let targetH = img.height;
+          if (targetW > maxDim || targetH > maxDim) {
+            if (targetW > targetH) {
+              targetH = Math.round((targetH * maxDim) / targetW);
+              targetW = maxDim;
+            } else {
+              targetW = Math.round((targetW * maxDim) / targetH);
+              targetH = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(file);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                resolve(file);
+                return;
+              }
+              const resized = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), {
+                type: 'image/jpeg'
+              });
+              resolve(resized);
+            },
+            'image/jpeg',
+            0.86
+          );
+        };
+        img.onerror = () => resolve(file);
+        img.src = reader.result;
+      };
+      reader.onerror = () => resolve(file);
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const processAndAttachFile = async (
     docType: UploadedDocumentMeta['docType'],
     label: string,
-    fileList: FileList | null
+    rawFile: File,
+    bgColorUsed?: PasFotoBgColor
   ) => {
-    if (!fileList || fileList.length === 0) return;
-    const file = fileList[0];
     setUploadingDocType(docType);
     setSubmitError(null);
 
     try {
+      const file =
+        docType === 'foto' ? rawFile : await resizeDocumentImageAuto(rawFile, 1280);
+
       let driveFileId: string | undefined;
       let driveWebViewLink: string | undefined;
 
       const token = await getAccessToken();
       if (token) {
         const folder = await ensurePSBDriveFolder(driveFolderName);
-        const safeName = `${docType.toUpperCase()}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
+        const bgTag = bgColorUsed ? `_BG_${bgColorUsed.toUpperCase()}` : '';
+        const safeName = `${docType.toUpperCase()}${bgTag}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
         const uploaded = await uploadFileToDrive(file, folder.id, safeName);
         driveFileId = uploaded.id;
         driveWebViewLink = uploaded.webViewLink;
       }
 
+      const finalLabel =
+        docType === 'foto' && bgColorUsed
+          ? `${label} (Background ${bgColorUsed === 'merah' ? 'Merah' : 'Biru'})`
+          : label;
+
       const newDocMeta: UploadedDocumentMeta = {
         docType,
-        label,
+        label: finalLabel,
         fileName: file.name,
         fileSize: file.size,
         mimeType: file.type || 'application/octet-stream',
@@ -188,6 +267,29 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     } finally {
       setUploadingDocType(null);
     }
+  };
+
+  const handleFileChange = async (
+    docType: UploadedDocumentMeta['docType'],
+    label: string,
+    fileList: FileList | null
+  ) => {
+    if (!fileList || fileList.length === 0) return;
+    const selectedFile = fileList[0];
+
+    // If Pas Foto is uploaded as an image, open the Red/Blue Background Studio before uploading
+    if (docType === 'foto' && selectedFile.type.startsWith('image/')) {
+      setStudioModalState({
+        isOpen: true,
+        docType,
+        docLabel: label,
+        mode: 'file',
+        initialFile: selectedFile
+      });
+      return;
+    }
+
+    await processAndAttachFile(docType, label, selectedFile);
   };
 
   const executeSaveApplicant = async () => {
@@ -213,21 +315,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       };
 
       const isEdit = mode === 'edit' && foundApplicant;
-      const endpoint = isEdit ? `/api/applicants/${foundApplicant.id}` : '/api/applicants';
-      const method = isEdit ? 'PUT' : 'POST';
-
-      const res = await fetch(endpoint, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal menyimpan data pendaftaran.');
-      }
-
-      let savedApplicant: SantriApplicant = data.applicant;
+      let savedApplicant: SantriApplicant = isEdit
+        ? await updateSantriApplicant(foundApplicant.id, payload)
+        : await registerSantriApplicant(payload);
 
       // Also sync JSON dossier to Google Drive if connected
       const token = await getAccessToken();
@@ -235,18 +325,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         try {
           const folder = await ensurePSBDriveFolder(driveFolderName);
           const dossierFile = await uploadApplicantDossierToDrive(savedApplicant, folder.id);
-          const updateDriveRes = await fetch(`/api/applicants/${savedApplicant.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              driveDossierFileId: dossierFile.id,
-              driveDossierLink: dossierFile.webViewLink
-            })
+          savedApplicant = await updateSantriApplicant(savedApplicant.id, {
+            driveDossierFileId: dossierFile.id,
+            driveDossierLink: dossierFile.webViewLink
           });
-          if (updateDriveRes.ok) {
-            const updatedData = await updateDriveRes.json();
-            savedApplicant = updatedData.applicant;
-          }
         } catch (driveErr) {
           console.warn('Dossier Drive sync skipped:', driveErr);
         }
@@ -278,7 +360,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         <div className="bg-islamic-pattern px-6 py-4 text-white border-b-2 border-[#C59B27] flex items-center justify-between shrink-0">
           <div>
             <h2 className="text-lg sm:text-xl font-bold">
-              {mode === 'pendaftaran' && 'Formulir Pendaftaran Santri/ah Baru 2027–2028'}
+              {mode === 'pendaftaran' && 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028'}
               {mode === 'edit' && 'Edit Formulir & Pembaruan Berkas Santri'}
               {mode === 'cek' && 'Cek Status Pendaftaran & Kelulusan PSB'}
             </h2>
@@ -567,7 +649,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 {/* Biodata Santri */}
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-[#0B4F32] border-b border-stone-200 pb-2">
-                    A. Identitas Calon Santri/ah
+                    A. Identitas Calon Santri - Santriwati
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -740,14 +822,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   </div>
                 </div>
 
-                {/* Upload Berkas Persyaratan */}
+                {/* Upload Berkas Persyaratan (Pilih File atau Kamera Perangkat + Ukuran Otomatis) */}
                 <div className="space-y-4">
                   <div className="border-b border-stone-200 pb-2">
                     <h3 className="text-sm font-bold text-[#0B4F32]">
-                      C. Unggah Berkas Persyaratan
+                      C. Unggah Berkas Persyaratan (File atau Kamera Perangkat)
                     </h3>
                     <p className="text-xs text-stone-500">
-                      Unggah berkas persyaratan pendaftaran. Berkas akan diverifikasi oleh panitia dan diarsipkan ke repositori Google Drive PSB Pondok Pesantren Trubus Iman.
+                      Unggah berkas melalui file perangkat atau ambil foto langsung via kamera (ukuran disesuaikan otomatis). Khusus Pas Foto, pilih warna background Merah atau Biru sebelum mengunggah.
                     </p>
                   </div>
 
@@ -755,43 +837,104 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     {REQUIRED_DOCS.map((item) => {
                       const existingDoc = documents.find((d) => d.docType === item.docType);
                       const isUploading = uploadingDocType === item.docType;
+                      const isPasFoto = item.docType === 'foto';
 
                       return (
                         <div
                           key={item.docType}
                           className={`p-3.5 rounded-xl border transition-colors ${
+                            isPasFoto ? 'sm:col-span-2' : ''
+                          } ${
                             existingDoc
                               ? 'bg-emerald-50/40 border-emerald-300'
                               : 'bg-stone-50 border-stone-200'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                               <div className="text-xs font-bold text-stone-800">{item.label}</div>
                               <div className="text-[11px] text-stone-500 mt-0.5">{item.hint}</div>
                             </div>
-                            <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:border-[#0B4F32] text-xs font-semibold text-[#0B4F32] flex items-center gap-1.5 shrink-0 shadow-2xs">
-                              {isUploading ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Upload className="w-3.5 h-3.5" />
-                              )}
-                              <span>{existingDoc ? 'Ganti' : 'Pilih File'}</span>
-                              <input
-                                type="file"
-                                accept=".jpg,.jpeg,.png,.pdf"
-                                className="hidden"
-                                onChange={(e) =>
-                                  handleFileChange(item.docType, item.label, e.target.files)
+
+                            {/* Dual Upload Options: Pilih File & Kamera Perangkat */}
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setStudioModalState({
+                                    isOpen: true,
+                                    docType: item.docType,
+                                    docLabel: item.label,
+                                    mode: 'camera',
+                                    initialFile: null
+                                  })
                                 }
-                              />
-                            </label>
+                                className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5 text-[#E5C158]" />
+                                <span>Kamera</span>
+                              </button>
+
+                              <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:border-[#0B4F32] text-xs font-semibold text-[#0B4F32] flex items-center gap-1.5 shadow-2xs">
+                                {isUploading ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="w-3.5 h-3.5" />
+                                )}
+                                <span>{existingDoc ? 'Ganti File' : 'Pilih File'}</span>
+                                <input
+                                  type="file"
+                                  accept={isPasFoto ? '.jpg,.jpeg,.png' : '.jpg,.jpeg,.png,.pdf'}
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    handleFileChange(item.docType, item.label, e.target.files);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
                           </div>
+
+                          {/* Dedicated Background Color Selector (Merah & Biru) for Pas Foto Santri */}
+                          {isPasFoto && (
+                            <div className="mt-3 pt-3 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <span className="text-xs font-bold text-[#0B4F32]">
+                                Pilih Warna Background Pas Foto Sebelum Upload:
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setPasFotoBgColor('merah')}
+                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                                    pasFotoBgColor === 'merah'
+                                      ? 'bg-[#C8102E] text-white border-[#C8102E] shadow-2xs'
+                                      : 'bg-white text-stone-700 border-stone-300 hover:border-[#C8102E]'
+                                  }`}
+                                >
+                                  <span className="w-3 h-3 rounded-full bg-[#C8102E] border border-white" />
+                                  <span>Background Merah (SD)</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPasFotoBgColor('biru')}
+                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                                    pasFotoBgColor === 'biru'
+                                      ? 'bg-[#0057B7] text-white border-[#0057B7] shadow-2xs'
+                                      : 'bg-white text-stone-700 border-stone-300 hover:border-[#0057B7]'
+                                  }`}
+                                >
+                                  <span className="w-3 h-3 rounded-full bg-[#0057B7] border border-white" />
+                                  <span>Background Biru (SMP/SMA)</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           {existingDoc && (
                             <div className="mt-2 pt-2 border-t border-emerald-200/70 flex items-center justify-between text-xs text-[#0B4F32]">
                               <span className="truncate font-medium">
-                                ✓ {existingDoc.fileName}
+                                ✓ {existingDoc.label} · {existingDoc.fileName} (
+                                {Math.round(existingDoc.fileSize / 1024)} KB)
                               </span>
                               {existingDoc.driveWebViewLink && (
                                 <a
@@ -878,6 +1021,32 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               </div>
             </div>
           </div>
+        )}
+        {/* Camera & Pas Foto Red/Blue Background Studio Modal */}
+        {studioModalState && (
+          <DocumentCameraStudioModal
+            isOpen={studioModalState.isOpen}
+            docType={studioModalState.docType}
+            docLabel={studioModalState.docLabel}
+            initialMode={studioModalState.mode}
+            initialFile={studioModalState.initialFile}
+            defaultBgColor={pasFotoBgColor}
+            onClose={() => setStudioModalState(null)}
+            onConfirmFile={async (processedFile, bgColorUsed) => {
+              if (bgColorUsed) {
+                setPasFotoBgColor(bgColorUsed);
+              }
+              const targetDocType = studioModalState.docType;
+              const targetLabel = studioModalState.docLabel;
+              setStudioModalState(null);
+              await processAndAttachFile(
+                targetDocType,
+                targetLabel,
+                processedFile,
+                bgColorUsed
+              );
+            }}
+          />
         )}
       </div>
     </div>

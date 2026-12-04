@@ -1,0 +1,194 @@
+{
+  "config": {
+    "institutionName": "Pondok Pesantren Trubus Iman",
+    "institutionSubtitle": "Li Tahfizhil Qur'an & Pendidikan Islam Modern",
+    "academicYear": "2027–2028",
+    "logoUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png",
+    "heroHeading": "Pendaftaran Santri - Santriwati Baru 2027–2028",
+    "heroSubheading": "Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.",
+    "registrationOpenDate": "2026-11-16T00:00:00+08:00",
+    "registrationCloseDate": "2026-12-16T23:59:59+08:00",
+    "isRegistrationOpen": true,
+    "announcements": [
+      {
+        "id": "open-announcement",
+        "badgeText": "PEMBUKAAN PENDAFTARAN",
+        "dateText": "16 November 2026",
+        "title": "Pendaftaran Santri - Santriwati Baru Telah Dibuka",
+        "arabicGreeting": "بسم الله الرحمن الرحيم",
+        "content": "Pendaftaran Santri - Santriwati Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol \"Pendaftaran PSB\" lalu isi formulir dengan data yang benar. Persiapkan :",
+        "checklist": [
+          "Foto kemeja putih & kerudung putih (putri)",
+          "Pendaftar SD : Background Merah",
+          "Pendaftar SMP / SMA : Background Biru",
+          "Akta Kelahiran",
+          "Kartu Keluarga",
+          "KTP Orang Tua",
+          "Rapor Terakhir"
+        ],
+        "variant": "opening"
+      },
+      {
+        "id": "close-announcement",
+        "badgeText": "PENUTUPAN PENDAFTARAN",
+        "dateText": "16 Desember 2026",
+        "title": "PENUTUPAN",
+        "content": "Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir dan berkas persyaratan telah diunggah dan terverifikasi sebelum batas waktu berakhir.",
+        "checklist": [],
+        "variant": "closing"
+      }
+    ],
+    "timeline": [
+      {
+        "id": 1,
+        "numberLabel": "1. Data Masuk",
+        "title": "1. Data Masuk",
+        "dateRange": "Pendaftaran 16 November - 16 Desember 2026.",
+        "description": "Isi formulir & lakukan pembayaran",
+        "iconName": "inbox",
+        "isActive": true
+      },
+      {
+        "id": 2,
+        "numberLabel": "2. Verifikasi",
+        "title": "2. Verifikasi",
+        "dateRange": "Panitia memeriksa data & berkas",
+        "description": "(16 Nov - 16 Des 2026)",
+        "iconName": "badge-check",
+        "isActive": true
+      },
+      {
+        "id": 3,
+        "numberLabel": "3. Ujian",
+        "title": "3. Ujian",
+        "dateRange": "Ujian Offline",
+        "description": "24 - 26 Desember 2026",
+        "iconName": "hourglass",
+        "isActive": false
+      },
+      {
+        "id": 4,
+        "numberLabel": "4. Penilaian",
+        "title": "4. Penilaian",
+        "dateRange": "Hasil ujian dinilai panitia",
+        "description": "27 - 30 Desember 2026",
+        "iconName": "clipboard-list",
+        "isActive": false
+      },
+      {
+        "id": 5,
+        "numberLabel": "5. Pengumuman",
+        "title": "5. Pengumuman",
+        "dateRange": "Kamis, 31 Desember 2026",
+        "description": "Pengumuman kelulusan via Portal & WhatsApp",
+        "iconName": "megaphone",
+        "isActive": false
+      }
+    ],
+    "contact": {
+      "address": "Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251",
+      "email": "psb@trubusiman.ponpes.id",
+      "phone": "085645375707",
+      "whatsapp": "085645375707",
+      "website": "trubusiman.ponpes.id",
+      "mapsEmbedUrl": "https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed",
+      "mapsExternalUrl": "https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur"
+    },
+    "driveConfig": {
+      "folderId": "",
+      "folderName": "PSB_Trubus_Iman_2027_2028",
+      "connectedAdminEmail": "",
+      "lastSyncedAt": ""
+    }
+  },
+  "applicants": [
+    {
+      "id": "santri-001",
+      "registrationNumber": "PSB-TI-2027-0001",
+      "fullName": "Muhammad Azzam Al-Fatih",
+      "nik": "6401041205140001",
+      "nisn": "0148291023",
+      "gender": "Putra",
+      "level": "SMP / MTs",
+      "birthPlace": "Tanah Grogot",
+      "birthDate": "2014-05-12",
+      "parentName": "H. Ahmad Fauzi",
+      "whatsapp": "081254889900",
+      "email": "ahmad.fauzi@email.com",
+      "address": "Jl. Jenderal Sudirman No. 45, Tanah Grogot, Kab. Paser",
+      "previousSchool": "SDIT Al-Khawarizmi Paser",
+      "currentStage": 2,
+      "verificationStatus": "Terverifikasi",
+      "examScore": 89,
+      "graduationStatus": "Belum Ditentukan",
+      "documents": [
+        {
+          "docType": "foto",
+          "label": "Pas Foto Latar Biru",
+          "fileName": "Foto_Azzam_Biru.jpg",
+          "fileSize": 245000,
+          "mimeType": "image/jpeg",
+          "uploadedAt": "2026-11-28T09:15:00.000Z"
+        },
+        {
+          "docType": "kk",
+          "label": "Kartu Keluarga",
+          "fileName": "KK_Ahmad_Fauzi.pdf",
+          "fileSize": 512000,
+          "mimeType": "application/pdf",
+          "uploadedAt": "2026-11-28T09:16:00.000Z"
+        },
+        {
+          "docType": "akta",
+          "label": "Akta Kelahiran",
+          "fileName": "Akta_Azzam.pdf",
+          "fileSize": 380000,
+          "mimeType": "application/pdf",
+          "uploadedAt": "2026-11-28T09:16:30.000Z"
+        }
+      ],
+      "createdAt": "2026-11-28T09:15:00.000Z",
+      "updatedAt": "2026-12-01T14:20:00.000Z"
+    },
+    {
+      "id": "santri-002",
+      "registrationNumber": "PSB-TI-2027-0002",
+      "fullName": "Aisyah Humaira Zahra",
+      "nik": "6401042208150002",
+      "nisn": "0159283711",
+      "gender": "Putri",
+      "level": "SMP / MTs",
+      "birthPlace": "Balikpapan",
+      "birthDate": "2014-08-22",
+      "parentName": "Dr. Hendra Wijaya",
+      "whatsapp": "081347221199",
+      "email": "hendra.wijaya@email.com",
+      "address": "Perum Balikpapan Baru Blok C2 No. 12, Balikpapan",
+      "previousSchool": "SD Muhammadiyah 1 Balikpapan",
+      "currentStage": 3,
+      "verificationStatus": "Terverifikasi",
+      "examScore": 94,
+      "graduationStatus": "Lulus Seleksi",
+      "documents": [
+        {
+          "docType": "foto",
+          "label": "Pas Foto Kerudung Putih Latar Biru",
+          "fileName": "Foto_Aisyah_Biru.jpg",
+          "fileSize": 210000,
+          "mimeType": "image/jpeg",
+          "uploadedAt": "2026-11-29T10:00:00.000Z"
+        },
+        {
+          "docType": "rapor",
+          "label": "Rapor Terakhir",
+          "fileName": "Rapor_Aisyah_Sem1_2.pdf",
+          "fileSize": 840000,
+          "mimeType": "application/pdf",
+          "uploadedAt": "2026-11-29T10:02:00.000Z"
+        }
+      ],
+      "createdAt": "2026-11-29T10:00:00.000Z",
+      "updatedAt": "2026-12-02T11:10:00.000Z"
+    }
+  ]
+}

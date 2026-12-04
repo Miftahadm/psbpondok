@@ -12,7 +12,6 @@ import {
   Users,
   Settings,
   HardDrive,
-  FileCode2,
   Upload,
   LogOut,
   AlertTriangle,
@@ -29,6 +28,13 @@ import {
   deleteDriveFile,
   DriveFileItem
 } from '../services/googleDriveService';
+import {
+  verifyAdminPassword,
+  updatePSBConfig,
+  fetchAllApplicants,
+  updateSantriApplicant,
+  removeSantriApplicant
+} from '../services/psbApiService';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface AdminModalProps {
@@ -36,8 +42,7 @@ interface AdminModalProps {
   onClose: () => void;
   config: PSBConfig;
   onConfigUpdated: (newConfig: PSBConfig) => void;
-  initialTab?: 'konten' | 'drive' | 'santri' | 'blueprint';
-  skipAuthForBlueprint?: boolean;
+  initialTab?: 'konten' | 'drive' | 'santri';
 }
 
 export const AdminModal: React.FC<AdminModalProps> = ({
@@ -45,14 +50,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   onClose,
   config,
   onConfigUpdated,
-  initialTab = 'konten',
-  skipAuthForBlueprint = false
+  initialTab = 'konten'
 }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [activeTab, setActiveTab] = useState<'konten' | 'drive' | 'santri' | 'blueprint'>(
+  const [activeTab, setActiveTab] = useState<'konten' | 'drive' | 'santri'>(
     initialTab
   );
 
@@ -83,12 +87,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [config]);
 
   useEffect(() => {
-    if (skipAuthForBlueprint) {
-      setActiveTab('blueprint');
-    } else {
-      setActiveTab(initialTab);
-    }
-  }, [initialTab, skipAuthForBlueprint, isOpen]);
+    setActiveTab(initialTab);
+  }, [initialTab, isOpen]);
 
   useEffect(() => {
     getAccessToken().then((t) => setDriveToken(t));
@@ -97,13 +97,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const fetchApplicants = async (pwd: string) => {
     setLoadingApplicants(true);
     try {
-      const res = await fetch('/api/admin/applicants', {
-        headers: { 'x-admin-password': pwd }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setApplicants(data.applicants || []);
-      }
+      const list = await fetchAllApplicants(pwd);
+      setApplicants(list);
     } catch (err) {
       console.error('Failed loading applicants:', err);
     } finally {
@@ -119,18 +114,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setAuthError(null);
 
     try {
-      const res = await fetch('/api/admin/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordInput })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.authenticated) {
-        throw new Error(data.error || 'Password Admin salah.');
+      const isValid = await verifyAdminPassword(passwordInput);
+      if (!isValid) {
+        throw new Error('Kode otorisasi salah. Akses ditolak.');
       }
 
       setIsAuthenticated(true);
-      fetchApplicants(passwordInput);
+      fetchApplicants(passwordInput.trim());
     } catch (err: any) {
       setAuthError(err.message || 'Gagal memverifikasi password.');
     } finally {
@@ -156,19 +146,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setSaveMessage(null);
 
     try {
-      const res = await fetch('/api/admin/config', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-password': passwordInput || '2011'
-        },
-        body: JSON.stringify({ config: draftConfig })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal menyimpan konfigurasi.');
-      }
-      onConfigUpdated(data.config);
+      const saved = await updatePSBConfig(draftConfig, passwordInput || '2011');
+      onConfigUpdated(saved);
       setSaveMessage('Alhamdulillah, perubahan konfigurasi & jadwal PSB berhasil disimpan!');
     } catch (err: any) {
       setSaveMessage(`Error: ${err.message}`);
@@ -200,14 +179,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           }
         };
         setDraftConfig(updatedCfg);
-        await fetch('/api/admin/config', {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-admin-password': passwordInput || '2011'
-          },
-          body: JSON.stringify({ config: updatedCfg })
-        });
+        await updatePSBConfig(updatedCfg, passwordInput || '2011');
         onConfigUpdated(updatedCfg);
 
         const files = await listPSBDriveFiles(folder.id);
@@ -283,20 +255,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     updates: Partial<SantriApplicant>
   ) => {
     try {
-      const res = await fetch(`/api/applicants/${applicantId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-password': passwordInput || '2011'
-        },
-        body: JSON.stringify(updates)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setApplicants((prev) =>
-          prev.map((a) => (a.id === applicantId ? data.applicant : a))
-        );
-      }
+      const updated = await updateSantriApplicant(
+        applicantId,
+        updates,
+        passwordInput || '2011'
+      );
+      setApplicants((prev) =>
+        prev.map((a) => (a.id === applicantId ? updated : a))
+      );
     } catch (err) {
       console.error('Error updating applicant:', err);
     }
@@ -305,13 +271,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const confirmAndDeleteApplicant = async () => {
     if (!applicantToDelete) return;
     try {
-      const res = await fetch(`/api/admin/applicants/${applicantToDelete.id}`, {
-        method: 'DELETE',
-        headers: { 'x-admin-password': passwordInput || '2011' }
-      });
-      if (res.ok) {
-        setApplicants((prev) => prev.filter((a) => a.id !== applicantToDelete.id));
-      }
+      await removeSantriApplicant(applicantToDelete.id, passwordInput || '2011');
+      setApplicants((prev) => prev.filter((a) => a.id !== applicantToDelete.id));
     } catch (err) {
       console.error('Error deleting applicant:', err);
     } finally {
@@ -319,8 +280,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
-  // Show Secret Password Prompt if not authenticated (unless viewing public Technical Blueprint)
-  if (!isAuthenticated && !skipAuthForBlueprint) {
+  // Show Secret Password Prompt if not authenticated
+  if (!isAuthenticated) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-stone-200 overflow-hidden">
@@ -359,7 +320,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 required
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Masukkan password admin (2011)"
+                placeholder="Masukkan password admin"
                 className="w-full px-4 py-2.5 text-center text-lg font-mono-tabular tracking-widest rounded-xl border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
               />
             </div>
@@ -370,37 +331,26 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setPasswordInput('2011');
-                }}
-                className="text-xs text-[#0B4F32] underline font-semibold"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100"
               >
-                Isi Otomatis (2011)
+                Batal
               </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isVerifying}
-                  className="px-5 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25] flex items-center gap-1.5"
-                >
-                  {isVerifying ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="w-4 h-4 text-[#E5C158]" />
-                  )}
-                  <span>Buka Panel Admin</span>
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={isVerifying}
+                className="px-5 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-semibold hover:bg-[#083b25] flex items-center gap-1.5"
+              >
+                {isVerifying ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-[#E5C158]" />
+                )}
+                <span>Buka Panel Admin</span>
+              </button>
             </div>
           </form>
         </div>
@@ -422,7 +372,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 Panel Administrasi PSB · {draftConfig.institutionName}
               </h2>
               <p className="text-xs text-[#E5C158]">
-                Akses Terautentikasi (Logo-Click Password: 2011) · Google Drive & Gemini AI
+                Akses Terautentikasi · Integrasi Google Drive
               </p>
             </div>
           </div>
@@ -500,18 +450,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </button>
             </>
           )}
-          <button
-            type="button"
-            onClick={() => setActiveTab('blueprint')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'blueprint'
-                ? 'bg-[#0B4F32] text-white shadow-xs'
-                : 'bg-white text-stone-700 border border-stone-200 hover:border-[#0B4F32]'
-            }`}
-          >
-            <FileCode2 className="w-3.5 h-3.5" />
-            <span>4. Blueprint Teknis & Panduan Deploy Vercel</span>
-          </button>
         </div>
 
         {/* Tab Content */}
@@ -639,7 +577,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-stone-700 mb-1">
-                      Waktu Penutupan Countdown (ISO / WIB)
+                      Waktu Penutupan Countdown (ISO / WITA)
                     </label>
                     <input
                       type="text"
@@ -650,7 +588,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           registrationCloseDate: e.target.value
                         })
                       }
-                      placeholder="2026-12-16T23:59:59+07:00"
+                      placeholder="2026-12-16T23:59:59+08:00"
                       className="w-full px-3 py-2 text-sm font-mono-tabular rounded-lg bg-white border border-stone-300"
                     />
                   </div>
@@ -1016,138 +954,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </div>
           )}
 
-          {/* TAB 4: BLUEPRINT TEKNIS & DOKUMENTASI DEPLOYMENT VERCEL */}
-          {activeTab === 'blueprint' && (
-            <div className="space-y-6 text-sm text-stone-800 leading-relaxed">
-              <div className="p-5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                <h3 className="text-base font-bold text-[#0B4F32]">
-                  Blueprint Teknis Komprehensif: PSB Pondok Pesantren Trubus Iman 2027–2028
-                </h3>
-                <p className="text-xs text-stone-600">
-                  Dokumen arsitektur produksi ini mencakup Struktur Folder Proyek, Logika
-                  Autentikasi Admin Rahasia &apos;Logo-Click&apos; (Password 2011), Sinkronisasi
-                  Real-time Countdown &amp; Timeline 5 Tahap, Integrasi OAuth Google Drive &amp;
-                  Gemini AI, serta Panduan Deployment ke Vercel.
-                </p>
-              </div>
-
-              {/* 1. Struktur Folder Proyek */}
-              <div className="p-5 rounded-xl bg-white border border-stone-200 space-y-3">
-                <h4 className="font-bold text-[#0B4F32]">1. Struktur Folder Proyek (Full-Stack React + Express + Vite)</h4>
-                <pre className="p-4 rounded-xl bg-stone-900 text-emerald-300 font-mono-tabular text-xs overflow-x-auto leading-relaxed">
-{`psb-trubus-iman/
-├── .env.example                     # Template Environment Variables (GEMINI_API_KEY, ADMIN_PASSWORD, APP_URL)
-├── firebase-applet-config.json      # Konfigurasi OAuth 2.0 & Firebase Authentication
-├── index.html                       # Entry HTML + Font Plus Jakarta Sans, Amiri (Kaligrafi), JetBrains Mono
-├── metadata.json                    # Metadata Kapabilitas Server-Side Gemini API
-├── package.json                     # Konfigurasi Script Build & Dependencies
-├── server.ts                        # Backend Express API, Auth '2011', Database Sync & Endpoint Gemini AI
-├── data/
-│   └── psb-store.json               # Penyimpanan Persisten Jadwal, Timeline, Pengumuman & Data Pendaftar
-└── src/
-    ├── main.tsx                     # Bootstrap React 19
-    ├── index.css                    # Tailwind CSS v4 + SVG Pola Bintang Geometri Islami
-    ├── types.ts                     # Kontrak TypeScript (PSBConfig, TimelineStage, SantriApplicant)
-    ├── App.tsx                      # Halaman Utama (Header Dinamis, Countdown WIB, Pengumuman, Timeline 5 Tahap, Footer Maps)
-    ├── services/
-    │   └── googleDriveService.ts    # Integrasi Google Drive REST API v3 (Multipart Upload & Folder Sync)
-    └── components/
-        ├── GoogleSignInButton.tsx   # Tombol Resmi OAuth Google Workspace
-        ├── RegistrationModal.tsx    # Modal Pendaftaran PSB, Edit Formulir, dan Cek Status PSB
-        ├── AdminModal.tsx           # Panel Admin Tersembunyi (Password '2011') + Manajemen Google Drive
-        └── GeminiAssistantDrawer.tsx# Asisten Cerdas PSB Berbasis Server-Side Gemini API`}
-                </pre>
-              </div>
-
-              {/* 2. Penjelasan Logika Autentikasi Admin Logo-Click */}
-              <div className="p-5 rounded-xl bg-white border border-stone-200 space-y-2.5">
-                <h4 className="font-bold text-[#0B4F32]">
-                  2. Logika Sistem Autentikasi Admin Rahasia &apos;Logo-Click&apos; (Password: 2011)
-                </h4>
-                <p className="text-xs text-stone-700">
-                  Untuk menjaga estetika halaman publik tetap bersih bagi calon santri dan wali
-                  santri, tombol login admin tidak ditampilkan secara eksplisit di navigasi:
-                </p>
-                <ul className="list-disc pl-5 text-xs text-stone-700 space-y-1.5">
-                  <li>
-                    <strong>Trigger Event pada Logo:</strong> Elemen logo{' '}
-                    <code>Pondok Pesantren Trubus Iman</code> pada kiri atas header memiliki event
-                    handler <code>onClick={`{() => setIsAdminModalOpen(true)}`}</code>.
-                  </li>
-                  <li>
-                    <strong>Validasi Server-Side:</strong> Ketika pengguna memasukkan kode sandi{' '}
-                    <code>2011</code> pada modal otorisasi, klien mengirimkan request{' '}
-                    <code>POST /api/admin/verify</code> ke backend Express.
-                  </li>
-                  <li>
-                    <strong>Proteksi Endpoint Mutasi:</strong> Seluruh endpoint pembaruan logo,
-                    jadwal countdown, pengumuman, dan tahapan santri (<code>PUT /api/admin/config</code>{' '}
-                    dan <code>GET /api/admin/applicants</code>) memvalidasi header{' '}
-                    <code>x-admin-password: 2011</code> melalui fungsi middleware{' '}
-                    <code>verifyAdminHeader(req)</code>.
-                  </li>
-                </ul>
-              </div>
-
-              {/* 3. Dokumentasi Sinkronisasi Countdown & Timeline */}
-              <div className="p-5 rounded-xl bg-white border border-stone-200 space-y-2.5">
-                <h4 className="font-bold text-[#0B4F32]">
-                  3. Dokumentasi Sinkronisasi Countdown Timer &amp; Timeline 5 Tahap dengan Database
-                </h4>
-                <ul className="list-disc pl-5 text-xs text-stone-700 space-y-1.5">
-                  <li>
-                    <strong>Sinkronisasi Waktu Server &amp; Klien:</strong> Endpoint{' '}
-                    <code>GET /api/config</code> mengirimkan <code>registrationCloseDate</code>{' '}
-                    (contoh: <code>2026-12-16T23:59:59+07:00</code>) beserta{' '}
-                    <code>serverTime</code>. Komponen Countdown menghitung selisih waktu setiap
-                    1.000ms menggunakan <code>setInterval</code> dan memformat waktu real-time
-                    dalam zona <strong>WIB (UTC+7)</strong> beserta hitung mundur{' '}
-                    <em>&quot;Pendaftaran ditutup dalam X hari HH:MM:SS&quot;</em>.
-                  </li>
-                  <li>
-                    <strong>Sinkronisasi Timeline 5 Tahap:</strong> Array <code>timeline</code>{' '}
-                    (1. Data Masuk, 2. Verifikasi, 3. Ujian, 4. Penilaian, 5. Pengumuman) disimpan
-                    di database dan dapat diubah kapan saja oleh Admin. Selain itu, setiap pendaftar
-                    memiliki field <code>currentStage (1..5)</code> yang tersinkronisasi langsung
-                    pada fitur <strong>Cek PSB</strong>.
-                  </li>
-                </ul>
-              </div>
-
-              {/* 4. Panduan Deployment Vercel & Environment Variables */}
-              <div className="p-5 rounded-xl bg-white border border-stone-200 space-y-3">
-                <h4 className="font-bold text-[#0B4F32]">
-                  4. Panduan Deployment ke Vercel.app &amp; Keamanan Environment Variables
-                </h4>
-                <p className="text-xs text-stone-700">
-                  Aplikasi ini siap di-deploy ke <code>vercel.app</code> maupun Google Cloud Run.
-                  Ikuti langkah-langkah berikut untuk mengatur Environment Variables secara aman:
-                </p>
-                <ol className="list-decimal pl-5 text-xs text-stone-700 space-y-1.5">
-                  <li>
-                    Push repositori proyek ke GitHub/GitLab, lalu impor proyek di dashboard{' '}
-                    <strong>Vercel (New Project)</strong>.
-                  </li>
-                  <li>
-                    Buka menu <strong>Project Settings &gt; Environment Variables</strong> pada
-                    dashboard Vercel, lalu tambahkan variabel berikut:
-                    <pre className="mt-2 p-3 rounded-lg bg-stone-900 text-amber-300 font-mono-tabular text-[11px]">
-{`GEMINI_API_KEY = "AIzaSy..."         # Kunci API Gemini (Hanya diakses di server-side, aman dari browser)
-ADMIN_PASSWORD = "2011"              # Password pintu masuk admin klik-logo
-APP_URL        = "https://psb-trubus-iman.vercel.app"`}
-                    </pre>
-                  </li>
-                  <li>
-                    Tambahkan domain produksi Vercel Anda (misal:{' '}
-                    <code>psb-trubus-iman.vercel.app</code>) ke dalam daftar{' '}
-                    <strong>Authorized Domains</strong> pada konsol Firebase Authentication &amp;
-                    Google Cloud OAuth Consent Screen agar pop-up Google Drive OAuth berfungsi di
-                    domain publik.
-                  </li>
-                </ol>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Mandatory Confirmation Modal before deleting a Google Drive file */}

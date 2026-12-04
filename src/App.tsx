@@ -15,149 +15,31 @@ import {
   Phone,
   Globe,
   ExternalLink,
-  Bot,
-  FileCode2,
   CheckCircle2,
   MessageCircle
 } from 'lucide-react';
 import { PSBConfig, TimelineStage } from './types';
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
-import { GeminiAssistantDrawer } from './components/GeminiAssistantDrawer';
 import { initAuth, googleLogout } from './services/googleDriveService';
-
-const FALLBACK_CONFIG: PSBConfig = {
-  institutionName: 'Pondok Pesantren Trubus Iman',
-  institutionSubtitle: "Li Tahfizhil Qur'an & Pendidikan Islam Modern",
-  academicYear: '2027–2028',
-  logoUrl: '',
-  heroHeading: 'Pendaftaran Santri/ah Baru 2027–2028',
-  heroSubheading:
-    'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.',
-  registrationOpenDate: '2026-11-16T00:00:00+07:00',
-  registrationCloseDate: '2026-12-16T23:59:59+07:00',
-  isRegistrationOpen: true,
-  announcements: [
-    {
-      id: 'open-announcement',
-      badgeText: 'PEMBUKAAN PENDAFTARAN',
-      dateText: '16 November 2026',
-      title: 'Pendaftaran Santri/ah Baru Telah Dibuka',
-      arabicGreeting: 'بسم الله الرحمن الرحيم',
-      content:
-        'Pendaftaran Santri/ah Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol "Pendaftaran PSB" lalu isi formulir dengan data yang benar. Persiapkan :',
-      checklist: [
-        'Foto kemeja putih & kerudung putih (putri)',
-        'Pendaftar SD : Background Merah',
-        'Pendaftar SMP / SMA : Background Biru',
-        'Akta Kelahiran',
-        'Kartu Keluarga',
-        'KTP Orang Tua',
-        'Rapor Terakhir'
-      ],
-      variant: 'opening'
-    },
-    {
-      id: 'close-announcement',
-      badgeText: 'PENUTUPAN PENDAFTARAN',
-      dateText: '16 Desember 2026',
-      title: 'PENUTUPAN',
-      content: 'Tanggal penutupan pendaftaran 16 Desember 2026',
-      checklist: [],
-      variant: 'closing'
-    }
-  ],
-  timeline: [
-    {
-      id: 1,
-      numberLabel: '1. Data Masuk',
-      title: '1. Data Masuk',
-      dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
-      description: 'Isi formulir & lakukan pembayaran',
-      iconName: 'inbox',
-      isActive: true
-    },
-    {
-      id: 2,
-      numberLabel: '2. Verifikasi',
-      title: '2. Verifikasi',
-      dateRange: 'Panitia memeriksa data & berkas',
-      description: '(16 Nov - 16 Des 2026)',
-      iconName: 'badge-check',
-      isActive: true
-    },
-    {
-      id: 3,
-      numberLabel: '3. Ujian',
-      title: '3. Ujian',
-      dateRange: 'Ujian Offline',
-      description: '24 - 26 Desember 2026',
-      iconName: 'hourglass',
-      isActive: false
-    },
-    {
-      id: 4,
-      numberLabel: '4. Penilaian',
-      title: '4. Penilaian',
-      dateRange: 'Hasil ujian dinilai panitia',
-      description: '',
-      iconName: 'clipboard-list',
-      isActive: false
-    },
-    {
-      id: 5,
-      numberLabel: '5. Pengumuman',
-      title: '5. Pengumuman',
-      dateRange: 'Kamis, 31 Desember 2026',
-      description: '',
-      iconName: 'megaphone',
-      isActive: false
-    }
-  ],
-  contact: {
-    address:
-      'Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
-    email: 'psb@trubusiman.ponpes.id',
-    phone: '085645375707',
-    whatsapp: '085645375707',
-    website: 'trubusiman.ponpes.id',
-    mapsEmbedUrl:
-      'https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed',
-    mapsExternalUrl:
-      'https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur'
-  },
-  driveConfig: {
-    folderId: '',
-    folderName: 'PSB_Trubus_Iman_2027_2028',
-    connectedAdminEmail: '',
-    lastSyncedAt: ''
-  }
-};
+import { fetchPSBConfig, DEFAULT_PSB_CONFIG } from './services/psbApiService';
 
 export default function App() {
-  const [config, setConfig] = useState<PSBConfig>(FALLBACK_CONFIG);
+  const [config, setConfig] = useState<PSBConfig>(DEFAULT_PSB_CONFIG);
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
-  const [isBlueprintOpen, setIsBlueprintOpen] = useState(false);
-  const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastRegisteredNumber, setLastRegisteredNumber] = useState<string | null>(null);
+  const [logoImgError, setLogoImgError] = useState(false);
 
-  // Real-Time WIB Clock & Countdown State
+  // Real-Time WITA Clock & Countdown State
   const [nowTime, setNowTime] = useState<Date>(() => new Date());
 
   useEffect(() => {
     initAuth();
-    fetch('/api/config')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data?.config) {
-          setConfig(data.config);
-        }
-      })
-      .catch((err) => {
-        console.warn('Using fallback config:', err);
-      });
+    fetchPSBConfig().then((cfg) => {
+      setConfig(cfg);
+    });
   }, []);
 
   useEffect(() => {
@@ -174,9 +56,9 @@ export default function App() {
     }, 4000);
   };
 
-  // Format current WIB Time (HH:mm:ss)
-  const wibTimeString = new Intl.DateTimeFormat('id-ID', {
-    timeZone: 'Asia/Jakarta',
+  // Format current WITA Time (HH:mm:ss)
+  const witaTimeString = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -185,9 +67,9 @@ export default function App() {
     .format(nowTime)
     .replace(/\./g, ':');
 
-  // Format current WIB Date (e.g., Jumat, 04 Desember 2026)
-  const wibDateString = new Intl.DateTimeFormat('id-ID', {
-    timeZone: 'Asia/Jakarta',
+  // Format current WITA Date (e.g., Jumat, 04 Desember 2026)
+  const witaDateString = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -255,17 +137,22 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setIsBlueprintOpen(false);
                 setIsAdminModalOpen(true);
               }}
               title="Klik Logo untuk Otorisasi Admin PSB Trubus Iman"
               className="group relative flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white border border-stone-200/80 shadow-2xs hover:border-[#C59B27] transition-all focus:outline-none shrink-0"
             >
-              {config.logoUrl ? (
+              {!logoImgError &&
+              (config.logoUrl ||
+                'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png') ? (
                 <img
-                  src={config.logoUrl}
+                  src={
+                    config.logoUrl ||
+                    'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+                  }
                   alt={config.institutionName}
                   referrerPolicy="no-referrer"
+                  onError={() => setLogoImgError(true)}
                   className="w-10 h-10 sm:w-12 sm:h-12 object-contain"
                 />
               ) : (
@@ -400,7 +287,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* 2. HERO BANNER WITH ISLAMIC GEOMETRIC PATTERN & REAL-TIME WIB COUNTDOWN */}
+      {/* 2. HERO BANNER WITH ISLAMIC GEOMETRIC PATTERN & REAL-TIME WITA COUNTDOWN */}
       <section className="bg-islamic-pattern text-white border-b-4 border-[#C59B27]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-11">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -420,44 +307,24 @@ export default function App() {
                 {config.heroSubheading}
               </p>
 
-              {/* Quick Access Utility Strip */}
-              <div className="pt-2 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsAiAssistantOpen(true)}
-                  className="px-3.5 py-2 rounded-lg bg-[#C59B27] hover:bg-[#b58c1e] text-[#06301E] text-xs font-bold transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <Bot className="w-4 h-4" />
-                  <span>Tanya Asisten AI PSB (Gemini)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsBlueprintOpen(true);
-                    setIsAdminModalOpen(true);
-                  }}
-                  className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <FileCode2 className="w-4 h-4 text-[#E5C158]" />
-                  <span>Blueprint Teknis & Panduan Vercel</span>
-                </button>
-                {lastRegisteredNumber && (
+              {lastRegisteredNumber && (
+                <div className="pt-2">
                   <span className="text-xs font-mono-tabular text-[#E5C158]">
                     No. PSB Terakhir: <strong>{lastRegisteredNumber}</strong>
                   </span>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Right Real-Time Clock & Countdown Glass Card */}
             <div className="lg:col-span-5">
               <div className="rounded-2xl bg-white/12 backdrop-blur-xs border border-white/25 px-6 py-6 text-center shadow-lg space-y-1.5">
                 <div className="text-2xl sm:text-3xl font-extrabold font-mono-tabular tracking-tight text-white">
-                  {wibTimeString}{' '}
-                  <span className="text-base sm:text-lg font-bold text-emerald-100">WIB</span>
+                  {witaTimeString}{' '}
+                  <span className="text-base sm:text-lg font-bold text-emerald-100">WITA</span>
                 </div>
                 <div className="text-sm sm:text-base font-bold text-white">
-                  {wibDateString}
+                  {witaDateString}
                 </div>
                 <div className="pt-1 text-xs sm:text-sm font-bold text-[#E5C158] font-mono-tabular">
                   {getCountdownString()}
@@ -711,34 +578,12 @@ export default function App() {
               © {new Date().getFullYear()} {config.institutionName} · Tahun Ajaran{' '}
               {config.academicYear}
             </span>
-            <div className="flex items-center gap-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBlueprintOpen(true);
-                  setIsAdminModalOpen(true);
-                }}
-                className="hover:text-[#E5C158] underline cursor-pointer"
-              >
-                Dokumentasi Arsitektur & Blueprint
-              </button>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBlueprintOpen(false);
-                  setIsAdminModalOpen(true);
-                }}
-                className="hover:text-[#E5C158] cursor-pointer"
-              >
-                Klik Logo untuk Panel Admin (2011)
-              </button>
-            </div>
+            <span>Sistem Informasi Pendaftaran Santri Baru (PSB)</span>
           </div>
         </div>
       </footer>
 
-      {/* 5. FLOATING SOCIAL BUTTONS (RIGHT SIDE) + FLOATING AI ASSISTANT */}
+      {/* 5. FLOATING SOCIAL BUTTONS (RIGHT SIDE) */}
       <div className="fixed right-3.5 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-2.5">
         {/* WhatsApp */}
         <a
@@ -789,19 +634,9 @@ export default function App() {
             <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
           </svg>
         </a>
-
-        {/* Gemini AI Smart Assistant Trigger */}
-        <button
-          type="button"
-          onClick={() => setIsAiAssistantOpen(true)}
-          title="Tanya Asisten Cerdas PSB (Gemini AI)"
-          className="w-10 h-10 rounded-full bg-[#0B4F32] border-2 border-[#C59B27] text-[#E5C158] shadow-lg hover:scale-105 transition-transform flex items-center justify-center cursor-pointer"
-        >
-          <Bot className="w-5 h-5" />
-        </button>
       </div>
 
-      {/* MODALS & DRAWERS */}
+      {/* MODALS */}
       <RegistrationModal
         mode={modalMode}
         onClose={() => setModalMode(null)}
@@ -816,21 +651,12 @@ export default function App() {
         isOpen={isAdminModalOpen}
         onClose={() => {
           setIsAdminModalOpen(false);
-          setIsBlueprintOpen(false);
         }}
         config={config}
         onConfigUpdated={(newCfg) => {
           setConfig(newCfg);
           showToast('Konfigurasi PSB Pondok Pesantren Trubus Iman berhasil diperbarui.');
         }}
-        initialTab={isBlueprintOpen ? 'blueprint' : 'konten'}
-        skipAuthForBlueprint={isBlueprintOpen}
-      />
-
-      <GeminiAssistantDrawer
-        isOpen={isAiAssistantOpen}
-        onClose={() => setIsAiAssistantOpen(false)}
-        institutionName={config.institutionName}
       />
     </div>
   );
