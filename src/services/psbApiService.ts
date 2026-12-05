@@ -89,7 +89,7 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
   logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
   heroHeading: 'Penerimaan Santri & Santriwati Baru 2027–2028',
   heroSubheading:
-    'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp. Seluruh data pendaftar tersimpan otomatis di Supabase (kaizura01@gmail.com).',
+    'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp.',
   registrationOpenDate: '2027-01-04T00:00:00+08:00',
   registrationCloseDate: '2027-02-28T23:59:59+08:00',
   isRegistrationOpen: true,
@@ -453,12 +453,20 @@ export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       cfg.heroHeading === 'Pendaftaran Santri - Santriwati Baru 2027–2028'
         ? DEFAULT_PSB_CONFIG.heroHeading
         : cfg.heroHeading,
-    heroSubheading:
-      !cfg.heroSubheading ||
-      cfg.heroSubheading ===
-        'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.'
-        ? DEFAULT_PSB_CONFIG.heroSubheading
-        : cfg.heroSubheading,
+    heroSubheading: (() => {
+      const rawSub = String(cfg.heroSubheading || '').trim();
+      if (
+        !rawSub ||
+        rawSub ===
+          'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.'
+      ) {
+        return DEFAULT_PSB_CONFIG.heroSubheading;
+      }
+      const cleaned = rawSub
+        .replace(/\s*Seluruh data pendaftar tersimpan otomatis di Supabase\s*\([^)]*\)\.?/gi, '')
+        .trim();
+      return cleaned || DEFAULT_PSB_CONFIG.heroSubheading;
+    })(),
     registrationOpenDate: isLegacyNovSchedule
       ? DEFAULT_PSB_CONFIG.registrationOpenDate
       : cfg.registrationOpenDate || DEFAULT_PSB_CONFIG.registrationOpenDate,

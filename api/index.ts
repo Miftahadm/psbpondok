@@ -123,7 +123,7 @@ const DEFAULT_CONFIG = {
   logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
   heroHeading: 'Penerimaan Santri & Santriwati Baru 2027–2028',
   heroSubheading:
-    'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp. Seluruh data pendaftar tersimpan otomatis di Supabase (kaizura01@gmail.com).',
+    'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp.',
   registrationOpenDate: '2027-01-04T00:00:00+08:00',
   registrationCloseDate: '2027-02-28T23:59:59+08:00',
   isRegistrationOpen: true,
@@ -601,7 +601,17 @@ router.get('/config', async (_req, res) => {
       : storeSnap?.config
       ? { ...DEFAULT_CONFIG, ...storeSnap.config }
       : DEFAULT_CONFIG;
-  const { infoLinks: _ignoredInfoLinks, ...config } = rawConfig as any;
+  const { infoLinks: _ignoredInfoLinks, ...rawWithoutInfoLinks } = rawConfig as any;
+  const cleanedHeroSub =
+    typeof rawWithoutInfoLinks.heroSubheading === 'string'
+      ? rawWithoutInfoLinks.heroSubheading
+          .replace(/\s*Seluruh data pendaftar tersimpan otomatis di Supabase\s*\([^)]*\)\.?/gi, '')
+          .trim() || DEFAULT_CONFIG.heroSubheading
+      : DEFAULT_CONFIG.heroSubheading;
+  const config = {
+    ...rawWithoutInfoLinks,
+    heroSubheading: cleanedHeroSub
+  };
   const applicants = Array.isArray(appsSnap?.applicants)
     ? appsSnap.applicants
     : Array.isArray(storeSnap?.applicants)

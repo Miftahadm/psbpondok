@@ -5,7 +5,7 @@
     "academicYear": "2027–2028",
     "logoUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png",
     "heroHeading": "Penerimaan Santri & Santriwati Baru 2027–2028",
-    "heroSubheading": "Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp. Seluruh data pendaftar tersimpan otomatis di Supabase (kaizura01@gmail.com).",
+    "heroSubheading": "Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp.",
     "registrationOpenDate": "2027-01-04T00:00:00+08:00",
     "registrationCloseDate": "2027-02-28T23:59:59+08:00",
     "isRegistrationOpen": true,
@@ -306,8 +306,8 @@
       "m9_remove_info_links_2027"
     ],
     "createdAt": "2026-12-05T03:29:12.514Z",
-    "lastSavedAt": "2026-12-05T09:14:54.386Z",
-    "lastBuildFingerprint": "b02670f7cc",
+    "lastSavedAt": "2026-12-05T09:54:47.621Z",
+    "lastBuildFingerprint": "58d2b35038",
     "deletedApplicantIds": {
       "santri-1796441963404": "2026-12-05T03:39:23.414Z"
     }
@@ -321,6 +321,21 @@
   },
   "waQueue": [],
   "versionHistory": [
+    {
+      "id": "build-1796464487621",
+      "versionTag": "v2027.9.7",
+      "title": "Pembaruan Kode / Build Aplikasi (58d2b35038)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari b02670f7cc ke 58d2b35038.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "58d2b35038",
+      "recordedAt": "2026-12-05T09:54:47.621Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
     {
       "id": "build-1796462094385",
       "versionTag": "v2027.9.6",

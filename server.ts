@@ -114,7 +114,7 @@ const DEFAULT_STORE = {
     logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
     heroHeading: 'Penerimaan Santri & Santriwati Baru 2027–2028',
     heroSubheading:
-      'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp. Seluruh data pendaftar tersimpan otomatis di Supabase (kaizura01@gmail.com).',
+      'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp.',
     registrationOpenDate: '2027-01-04T00:00:00+08:00',
     registrationCloseDate: '2027-02-28T23:59:59+08:00',
     isRegistrationOpen: true,
@@ -1122,6 +1122,18 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
       delete parsed.config.infoLinks;
     }
     applied.add('m9_remove_info_links_2027');
+    changed = true;
+  }
+
+  // Migration 10: Sembunyikan teks Supabase & email admin dari sub-judul hero dashboard
+  if (!applied.has('m10_hide_supabase_hero_subheading_2027')) {
+    if (typeof parsed.config?.heroSubheading === 'string') {
+      const cleaned = parsed.config.heroSubheading
+        .replace(/\s*Seluruh data pendaftar tersimpan otomatis di Supabase\s*\([^)]*\)\.?/gi, '')
+        .trim();
+      parsed.config.heroSubheading = cleaned || DEFAULT_STORE.config.heroSubheading;
+    }
+    applied.add('m10_hide_supabase_hero_subheading_2027');
     changed = true;
   }
 

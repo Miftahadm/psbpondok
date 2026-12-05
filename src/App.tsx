@@ -852,7 +852,7 @@ export default function App() {
                     Klik untuk memperbesar brosur resmi TA 2027–2028
                   </div>
                   <p className="text-[11px] text-stone-600 mt-0.5">
-                    Data pendaftaran calon santri baru otomatis tersimpan di Supabase (kaizura01@gmail.com).
+                    Lihat rincian syarat, mekanisme pendaftaran, dan administrasi pembayaran PSB secara penuh.
                   </p>
                 </div>
               </div>
