@@ -688,7 +688,7 @@ export async function downloadEntranceTestCardJpeg(
 
   ctx.fillStyle = '#111827';
   ctx.font = 'bold 14px sans-serif';
-  ctx.fillText('• Waktu Ujian   : 24 – 26 Desember 2026 (08.00 WITA – Selesai)', infoX + 18, schedY + 64);
+  ctx.fillText('• Jadwal Seleksi: 27 Maret 2027 (Sosialisasi Wali & Wawancara Santri)', infoX + 18, schedY + 64);
   ctx.fillText('• Lokasi Ujian  : Kampus Pondok Pesantren Trubus Iman, Kab. Paser', infoX + 18, schedY + 92);
   ctx.fillText('• Materi Ujian  : 1. Tes Baca & Tahfizh Al-Qur’an', infoX + 18, schedY + 120);
   ctx.fillText('                  2. Tes Akademik Dasar & Psikotes', infoX + 18, schedY + 144);

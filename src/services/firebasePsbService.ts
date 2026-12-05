@@ -371,12 +371,12 @@ function sanitizeConfigForFirestore(
     registrationOpenDate: clampStr(
       config.registrationOpenDate,
       60,
-      '2026-11-16T00:00:00+08:00'
+      '2027-01-04T00:00:00+08:00'
     ),
     registrationCloseDate: clampStr(
       config.registrationCloseDate,
       60,
-      '2026-12-16T23:59:59+08:00'
+      '2027-02-28T23:59:59+08:00'
     ),
     isRegistrationOpen: Boolean(config.isRegistrationOpen),
     gallery: trimmedGallery,
@@ -551,7 +551,7 @@ function applicantFromFirestoreDoc(data: Record<string, unknown>): SantriApplica
     nik: String(data.nik || ''),
     nisn: String(data.nisn || ''),
     gender: data.gender === 'Putri' ? 'Putri' : 'Putra',
-    level: String(data.level || 'SMP / MTs'),
+    level: String(data.level || 'MTs'),
     birthPlace: String(data.birthPlace || ''),
     birthDate: String(data.birthDate || ''),
     parentName: String(data.parentName || ''),
@@ -641,7 +641,7 @@ export async function lookupFirestorePublicStatus(
       nik: '****************',
       nisn: '-',
       gender: d.gender === 'Putri' ? 'Putri' : 'Putra',
-      level: String(d.level || 'SMP / MTs'),
+      level: String(d.level || 'MTs'),
       birthPlace: '-',
       birthDate: '',
       parentName: 'Terlindungi (Akses Panitia PSB)',
@@ -698,7 +698,7 @@ export async function saveFirestoreApplicant(
     nik: clampStr(applicant.nik, 40, '-'),
     nisn: clampStr(applicant.nisn, 40),
     gender: applicant.gender === 'Putri' ? 'Putri' : 'Putra',
-    level: clampStr(applicant.level, 80, 'SMP / MTs'),
+    level: clampStr(applicant.level, 80, 'MTs'),
     birthPlace: clampStr(applicant.birthPlace, 120),
     birthDate: clampStr(applicant.birthDate, 40),
     parentName: clampStr(applicant.parentName, 200),
@@ -765,7 +765,7 @@ export async function saveFirestoreApplicant(
         applicantId: safeId,
         ownerUid: user.uid,
         initials: buildInitials(applicant.fullName),
-        level: clampStr(applicant.level, 80, 'SMP / MTs'),
+        level: clampStr(applicant.level, 80, 'MTs'),
         gender: applicant.gender === 'Putri' ? 'Putri' : 'Putra',
         currentStage: createDocData.currentStage,
         verificationStatus: createDocData.verificationStatus,
@@ -796,7 +796,7 @@ export async function saveFirestoreApplicant(
       const statusUpdateData: Record<string, unknown> = isAdmin
         ? stripUndefinedDeep({
             initials: buildInitials(applicant.fullName),
-            level: clampStr(applicant.level, 80, 'SMP / MTs'),
+            level: clampStr(applicant.level, 80, 'MTs'),
             gender: applicant.gender === 'Putri' ? 'Putri' : 'Putra',
             currentStage: baseAppFields.currentStage,
             verificationStatus: applicant.verificationStatus || 'Menunggu Verifikasi',
@@ -807,7 +807,7 @@ export async function saveFirestoreApplicant(
           })
         : stripUndefinedDeep({
             initials: buildInitials(applicant.fullName),
-            level: clampStr(applicant.level, 80, 'SMP / MTs'),
+            level: clampStr(applicant.level, 80, 'MTs'),
             gender: applicant.gender === 'Putri' ? 'Putri' : 'Putra',
             currentStage: baseAppFields.currentStage,
             examQueueNumber: clampStr(applicant.examQueueNumber, 60),

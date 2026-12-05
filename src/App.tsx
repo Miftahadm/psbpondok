@@ -734,6 +734,225 @@ export default function App() {
           </div>
         </section>
 
+        {/* SECTION: SYARAT, MEKANISME & BIAYA PENDAFTARAN (BROSUR RESMI TA 2027-2028) */}
+        <section className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-block w-3.5 h-3.5 rotate-45 bg-[#C59B27] rounded-[2px]" />
+              <h3 className="text-lg sm:text-xl font-extrabold text-[#0B4F32]">
+                Syarat, Mekanisme & Biaya Pendaftaran TA 2027–2028
+              </h3>
+            </div>
+            <span className="text-xs font-bold text-[#06301E] bg-[#FDF8E7] border border-[#C59B27]/70 px-3 py-1 rounded-lg">
+              Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur&apos;an
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {/* Syarat & Mekanisme Pendaftaran */}
+            <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Syarat Pendaftaran */}
+              <div className="rounded-2xl bg-white border border-stone-200/90 shadow-2xs p-5 sm:p-6 space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#0B4F32] text-[#E5C158] text-xs font-extrabold tracking-wide">
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span>Syarat Pendaftaran</span>
+                </div>
+                <ul className="space-y-2 text-xs sm:text-sm text-stone-700 leading-relaxed pt-1">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0 mt-0.5" />
+                    <span>
+                      Biaya Pendaftaran <strong>Rp. 300.000</strong>
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0 mt-0.5" />
+                    <span>Fotokopi Akta Kelahiran anak (1 lembar)</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0 mt-0.5" />
+                    <span>Fotokopi KTP (orang tua/wali), KK dan KIA (1 lembar)</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0 mt-0.5" />
+                    <span>Pas Foto 3x4 (2 lembar)</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0 mt-0.5" />
+                    <span>Surat Keterangan Lulus dari Sekolah Sebelumnya</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0 mt-0.5" />
+                    <span>Surat Kesehatan (Rumah Sakit, Klinik atau dari Puskesmas)</span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Mekanisme Pendaftaran */}
+              <div className="rounded-2xl bg-white border border-stone-200/90 shadow-2xs p-5 sm:p-6 space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#0B4F32] text-[#E5C158] text-xs font-extrabold tracking-wide">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Mekanisme Pendaftaran</span>
+                </div>
+                <ol className="space-y-2.5 text-xs sm:text-sm text-stone-700 leading-relaxed pt-1">
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#FDF8E7] border border-[#C59B27] text-[#0B4F32] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      1
+                    </span>
+                    <span>
+                      Pengambilan dan penyerahan formulir pendaftaran dimulai pada tanggal{' '}
+                      <strong className="text-[#0B4F32]">04 Januari 2027 – 28 Februari 2027</strong>{' '}
+                      di kantor Al-Fatihah Pondok Pesantren Trubus Iman.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#FDF8E7] border border-[#C59B27] text-[#0B4F32] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      2
+                    </span>
+                    <span>
+                      Mengikuti sosialisasi calon wali santri dan santriwati bersama pimpinan pondok
+                      dan wawancara calon santri-santriwati pada tanggal{' '}
+                      <strong className="text-[#0B4F32]">27 Maret 2027</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#FDF8E7] border border-[#C59B27] text-[#0B4F32] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      3
+                    </span>
+                    <span>
+                      Pelunasan biaya pendaftaran dimulai pada tanggal{' '}
+                      <strong className="text-[#0B4F32]">27 Maret 2027 – 10 April 2027</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-[#FDF8E7] border border-[#C59B27] text-[#0B4F32] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                      4
+                    </span>
+                    <span>
+                      Awal masuk tahun ajaran baru untuk santri-santriwati baru tanggal{' '}
+                      <strong className="text-[#0B4F32]">11 Juli 2027</strong>.
+                    </span>
+                  </li>
+                </ol>
+              </div>
+            </div>
+
+            {/* Clickable Brosur Resmi Preview Card */}
+            <div className="lg:col-span-4">
+              <div
+                onClick={() =>
+                  setSelectedGalleryItem({
+                    id: 'brosur-resmi-2027-2028',
+                    imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
+                    description:
+                      'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
+                  })
+                }
+                className="group h-full rounded-2xl bg-white border-2 border-[#C59B27]/80 hover:border-[#0B4F32] shadow-xs hover:shadow-md transition-all overflow-hidden flex flex-col cursor-pointer"
+              >
+                <div className="relative h-56 sm:h-64 bg-stone-100 overflow-hidden">
+                  <img
+                    src="/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg"
+                    alt="Brosur Resmi PSB Pondok Pesantren Trubus Iman TA 2027-2028"
+                    className="w-full h-full object-cover object-top group-hover:scale-103 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#06301E]/90 via-[#06301E]/45 to-transparent p-3.5 text-white flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#E5C158]">
+                      Brosur Resmi PSB 2027–2028
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 border border-white/25 text-[11px] font-bold">
+                      <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
+                      <span>Lihat Brosur Penuh</span>
+                    </span>
+                  </div>
+                </div>
+                <div className="p-4 bg-[#FDF8E7]/60 border-t border-[#E5C158]/40 text-xs text-stone-700 leading-relaxed flex-1 flex flex-col justify-center">
+                  <div className="font-bold text-[#0B4F32]">
+                    Klik untuk memperbesar brosur resmi TA 2027–2028
+                  </div>
+                  <p className="text-[11px] text-stone-600 mt-0.5">
+                    Data pendaftaran calon santri baru otomatis tersimpan di Supabase (kaizura01@gmail.com).
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 9-Row Daftar Administrasi Pembayaran PSB Table (Biaya MTs vs Biaya MA) */}
+          <div className="rounded-2xl bg-[#06301E] text-white border-2 border-[#C59B27] shadow-md overflow-hidden">
+            <div className="bg-islamic-pattern px-5 sm:px-6 py-4 border-b border-[#C59B27]/50 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#E5C158]">
+                  Biaya Pendaftaran
+                </div>
+                <h4 className="text-base sm:text-lg font-extrabold text-white">
+                  Daftar Administrasi Pembayaran PSB Pondok Pesantren Trubus Iman TA 2027–2028
+                </h4>
+              </div>
+              <span className="px-3 py-1 rounded-lg bg-[#E5C158] text-[#06301E] text-xs font-extrabold">
+                Pelunasan: 27 Maret – 10 April 2027
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-white/15 bg-black/20 text-[#E5C158]">
+                    <th className="py-3 px-4 sm:px-6 font-extrabold">
+                      Rincian Daftar Administrasi Pembayaran PSB
+                    </th>
+                    <th className="py-3 px-4 sm:px-6 font-extrabold text-right whitespace-nowrap">
+                      Biaya MTs
+                    </th>
+                    <th className="py-3 px-4 sm:px-6 font-extrabold text-right whitespace-nowrap">
+                      Biaya MA
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10 text-emerald-50/95">
+                  {[
+                    ['1. Infaq Gedung', 'Rp. 2.500.000', 'Rp. 2.500.000'],
+                    ['2. Seragam pondok dan olahraga', 'Rp. 1.000.000', 'Rp. 1.000.000'],
+                    ['3. Biaya Kesehatan (1 Tahun)', 'Rp. 300.000', 'Rp. 300.000'],
+                    ['4. Biaya Kertas (1 Tahun)', 'Rp. 500.000', 'Rp. 500.000'],
+                    ['5. Biaya Makan & SPP Juli 2027 (Setiap Bulan)', 'Rp. 1.000.000', 'Rp. 1.000.000'],
+                    [
+                      '6. Biaya Perpustakaan Digital (1 tahun) | VA Santri-Santriwati | Kartu Pelajar | Sampul Rapor',
+                      'Rp. 500.000',
+                      'Rp. 500.000'
+                    ],
+                    ['7. Biaya Kegiatan (1 Tahun)', 'Rp. 500.000', 'Rp. 500.000'],
+                    ['8. Buku Paket MTs | MA', 'Rp. 1.910.000', 'Rp. 2.410.000'],
+                    ['9. Kasur, Tas Sandal, Rompi Sholat (Putra)', 'Rp. 790.000', 'Rp. 790.000']
+                  ].map(([label, biayaMts, biayaMa], idx) => (
+                    <tr key={idx} className="hover:bg-white/5 transition-colors">
+                      <td className="py-2.5 px-4 sm:px-6 font-medium">{label}</td>
+                      <td className="py-2.5 px-4 sm:px-6 text-right font-mono-tabular font-semibold whitespace-nowrap">
+                        {biayaMts}
+                      </td>
+                      <td className="py-2.5 px-4 sm:px-6 text-right font-mono-tabular font-semibold whitespace-nowrap">
+                        {biayaMa}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-[#0B4F32] border-t-2 border-[#C59B27] text-sm sm:text-base font-extrabold">
+                    <td className="py-3.5 px-4 sm:px-6 text-right text-white tracking-wide">
+                      TOTAL
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 text-right font-mono-tabular text-[#E5C158] whitespace-nowrap">
+                      Rp. 9.000.000
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-6 text-right font-mono-tabular text-[#E5C158] whitespace-nowrap">
+                      Rp. 9.500.000
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </section>
+
         {/* SECTION: INFO TAUTAN (Managed from Admin Panel: Link/Tautan, Deskripsi & Thumbnail) */}
         {config.infoLinks && config.infoLinks.length > 0 && (
           <section className="space-y-4">

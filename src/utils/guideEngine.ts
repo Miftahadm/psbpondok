@@ -86,7 +86,7 @@ export function buildDynamicGuideChapters(
   const levels =
     config.formConfig?.availableLevels && config.formConfig.availableLevels.length > 0
       ? config.formConfig.availableLevels
-      : ['SD / MI', 'SMP / MTs', 'SMA / MA'];
+      : ['MTs', 'MA', 'SD / MI'];
   const requiredDocs = config.formConfig?.requiredDocuments || [];
   const timeline = config.timeline || [];
 

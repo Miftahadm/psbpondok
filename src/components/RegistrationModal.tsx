@@ -28,7 +28,6 @@ import {
 } from '../types';
 import { RegistrationCountdownState } from '../utils/registrationSchedule';
 import {
-  isSupabaseConnected,
   ensureSupabaseBucket,
   uploadFileToSupabase,
   uploadApplicantDossierToSupabase,
@@ -73,34 +72,34 @@ interface RegistrationModalProps {
 const DEFAULT_REQUIRED_DOCS: RequiredDocumentConfig[] = [
   {
     docType: 'foto',
-    label: 'Pas Foto Santri (Kemeja Putih / Kerudung Putih)',
-    hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)',
+    label: 'Pas Foto 3x4 (2 Lembar · Kemeja/Kerudung Putih)',
+    hint: 'MTs / MA: Background Biru · SD: Background Merah (JPG/PNG)',
     isPasFoto: true
   },
   {
     docType: 'akta',
-    label: 'Akta Kelahiran',
+    label: 'Fotokopi Akta Kelahiran Anak (1 Lembar)',
     hint: 'Format PDF atau JPG/PNG jelas terbaca'
   },
   {
     docType: 'kk',
-    label: 'Kartu Keluarga (KK)',
+    label: 'Fotokopi Kartu Keluarga (KK) (1 Lembar)',
     hint: 'Format PDF atau JPG/PNG terbaru'
   },
   {
     docType: 'ktp_ortu',
-    label: 'KTP Orang Tua / Wali',
-    hint: 'Format PDF atau JPG/PNG'
+    label: 'Fotokopi KTP (Orang Tua/Wali) & KIA (1 Lembar)',
+    hint: 'Unggah KTP Orang Tua/Wali & KIA anak (PDF atau JPG/PNG)'
   },
   {
     docType: 'rapor',
-    label: 'Rapor Terakhir',
-    hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+    label: 'Surat Keterangan Lulus (SKL) / Rapor Sekolah Sebelumnya',
+    hint: 'SKL dari sekolah sebelumnya atau halaman rapor terakhir (PDF/JPG/PNG)'
   },
   {
     docType: 'surat_sehat',
-    label: 'Surat Keterangan Sehat',
-    hint: 'Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)'
+    label: 'Surat Kesehatan (Rumah Sakit, Klinik, atau Puskesmas)',
+    hint: 'Surat keterangan sehat dari Rumah Sakit, Klinik, atau Puskesmas (PDF/JPG/PNG)'
   }
 ];
 
@@ -154,7 +153,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const activeLevels =
     formConfig?.availableLevels && formConfig.availableLevels.length > 0
       ? formConfig.availableLevels
-      : ['SD / MI', 'SMP / MTs', 'SMA / MA'];
+      : ['MTs', 'MA', 'SD / MI'];
   const synchronizedStages = STAGE_NAMES.map((st, idx) => {
     const timelineItem = config?.timeline?.[idx];
     return {
@@ -174,7 +173,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [nik, setNik] = useState('');
   const [nisn, setNisn] = useState('');
   const [gender, setGender] = useState<'Putra' | 'Putri'>('Putra');
-  const [level, setLevel] = useState<string>('SMP / MTs');
+  const [level, setLevel] = useState<string>(activeLevels[0] || 'MTs');
   const [birthPlace, setBirthPlace] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [parentName, setParentName] = useState('');
@@ -206,6 +205,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
   useEffect(() => {
     if (!mode) return;
+    if (mode === 'pendaftaran' && !activeLevels.includes(level)) {
+      setLevel(activeLevels[0] || 'MTs');
+    }
     let active = true;
     fetchPSBConfigBundle()
       .then((bundle) => {
@@ -361,17 +363,16 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       let driveFileId: string | undefined;
       let driveWebViewLink: string | undefined;
 
-      if (isSupabaseConnected()) {
-        try {
-          const bucket = await ensureSupabaseBucket(driveFolderName);
-          const bgTag = bgColorUsed ? `_BG_${bgColorUsed.toUpperCase()}` : '';
-          const safeName = `${docType.toUpperCase()}${bgTag}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
-          const uploaded = await uploadFileToSupabase(file, bucket.name, safeName);
-          driveFileId = uploaded.id;
-          driveWebViewLink = uploaded.webViewLink;
-        } catch (sbErr) {
-          console.warn('Direct Supabase upload deferred to Admin Panel sync:', sbErr);
-        }
+      // Always upload directly to Supabase Storage (kaizura01@gmail.com)
+      try {
+        const bucket = await ensureSupabaseBucket(driveFolderName);
+        const bgTag = bgColorUsed ? `_BG_${bgColorUsed.toUpperCase()}` : '';
+        const safeName = `${docType.toUpperCase()}${bgTag}_${(fullName || 'Santri').replace(/\s+/g, '_')}_${file.name}`;
+        const uploaded = await uploadFileToSupabase(file, bucket.name, safeName);
+        driveFileId = uploaded.id;
+        driveWebViewLink = uploaded.webViewLink;
+      } catch (sbErr) {
+        console.warn('Direct Supabase upload deferred to Admin Panel sync:', sbErr);
       }
 
       const finalLabel =
@@ -511,18 +512,16 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         ? await updateSantriApplicant(foundApplicant.id, payload)
         : await registerSantriApplicant(payload);
 
-      // Sync JSON dossier to Supabase Storage (kaizura01@gmail.com)
-      if (isSupabaseConnected()) {
-        try {
-          const bucket = await ensureSupabaseBucket(driveFolderName);
-          const dossierFile = await uploadApplicantDossierToSupabase(savedApplicant, bucket.name);
-          savedApplicant = await updateSantriApplicant(savedApplicant.id, {
-            driveDossierFileId: dossierFile.id,
-            driveDossierLink: dossierFile.webViewLink
-          });
-        } catch (sbErr) {
-          console.warn('Dossier Supabase sync skipped:', sbErr);
-        }
+      // Always sync JSON dossier to Supabase Storage (kaizura01@gmail.com)
+      try {
+        const bucket = await ensureSupabaseBucket(driveFolderName);
+        const dossierFile = await uploadApplicantDossierToSupabase(savedApplicant, bucket.name);
+        savedApplicant = await updateSantriApplicant(savedApplicant.id, {
+          driveDossierFileId: dossierFile.id,
+          driveDossierLink: dossierFile.webViewLink
+        });
+      } catch (sbErr) {
+        console.warn('Dossier Supabase sync skipped:', sbErr);
       }
 
       setRegisteredResult(savedApplicant);
@@ -1476,6 +1475,20 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             !registeredResult &&
             (mode === 'pendaftaran' || (mode === 'edit' && foundApplicant)) && (
               <form onSubmit={handleSubmitForm} className="space-y-6">
+                {/* Read-only Supabase Target Indicator */}
+                <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B4F32]">
+                  <div className="flex items-center gap-2 font-bold">
+                    <CloudUpload className="w-4 h-4 text-[#0B4F32] shrink-0" />
+                    <span>
+                      Seluruh data input & berkas pendaftaran calon santri baru otomatis tersimpan di{' '}
+                      <strong className="underline">Supabase ({SUPABASE_ADMIN_ACCOUNT})</strong>
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono-tabular font-semibold bg-white px-2 py-0.5 rounded border border-emerald-200">
+                    Bucket: {driveFolderName || 'psb-trubus-iman-2027-2028'}
+                  </span>
+                </div>
+
                 {/* Biodata Santri */}
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-[#0B4F32] border-b border-stone-200 pb-2">
@@ -1754,7 +1767,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                                   }`}
                                 >
                                   <span className="w-3 h-3 rounded-full bg-[#0057B7] border border-white" />
-                                  <span>Background Biru (SMP/SMA)</span>
+                                  <span>Background Biru (MTs/MA)</span>
                                 </button>
                               </div>
                             </div>

@@ -102,13 +102,19 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
   institutionSubtitle: "Berfikir Modern, Berakhlak Al-Qur'an",
   academicYear: '2027–2028',
   logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
-  heroHeading: 'Pendaftaran Santri - Santriwati Baru 2027–2028',
+  heroHeading: 'Penerimaan Santri & Santriwati Baru 2027–2028',
   heroSubheading:
-    'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.',
-  registrationOpenDate: '2026-11-16T00:00:00+08:00',
-  registrationCloseDate: '2026-12-16T23:59:59+08:00',
+    'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp. Seluruh data pendaftar tersimpan otomatis di Supabase (kaizura01@gmail.com).',
+  registrationOpenDate: '2027-01-04T00:00:00+08:00',
+  registrationCloseDate: '2027-02-28T23:59:59+08:00',
   isRegistrationOpen: true,
   gallery: [
+    {
+      id: 'galeri-brosur',
+      imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
+      description:
+        'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
+    },
     {
       id: 'galeri-1',
       imageUrl: 'https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1000&q=80',
@@ -128,34 +134,36 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
   announcements: [
     {
       id: 'open-announcement',
-      badgeText: 'PEMBUKAAN PENDAFTARAN',
-      dateText: '16 November 2026',
-      title: 'Pendaftaran Santri - Santriwati Baru Telah Dibuka',
+      badgeText: 'SYARAT & PEMBUKAAN PENDAFTARAN',
+      dateText: '04 Januari 2027 – 28 Februari 2027',
+      title: 'Penerimaan Santri & Santriwati Baru TA 2027–2028',
       arabicGreeting: 'بسم الله الرحمن الرحيم',
       content:
-        'Pendaftaran Santri - Santriwati Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol "Pendaftaran PSB" lalu isi formulir dengan data yang benar. Persiapkan :',
+        'Pengambilan dan penyerahan formulir pendaftaran dimulai 04 Januari 2027 – 28 Februari 2027 secara online atau di Kantor Al-Fatihah Pondok Pesantren Trubus Iman. Persiapkan Syarat Pendaftaran:',
       checklist: [
-        'Foto kemeja putih & kerudung putih (putri)',
-        'Pendaftar SD : Background Merah',
-        'Pendaftar SMP / SMA : Background Biru',
-        'Akta Kelahiran',
-        'Kartu Keluarga',
-        'KTP Orang Tua',
-        'Rapor Terakhir',
-        'Surat Keterangan Sehat (dari Klinik/Puskesmas/RS, menerangkan tidak berkebutuhan fisik)',
-        'Ceklis Formulir Digital Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman',
-        'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359 a.n. Pondok Pesantren Trubus Iman)'
+        'Biaya Pendaftaran Rp. 300.000 (Transfer BSI 7177124359 a.n. Pondok Pesantren Trubus Iman)',
+        'Fotokopi Akta Kelahiran anak (1 lembar)',
+        'Fotokopi KTP (orang tua/wali), KK dan KIA (1 lembar)',
+        'Pas Foto 3x4 (2 lembar) — Kemeja putih / kerudung putih (SD: Latar Merah, MTs/MA: Latar Biru)',
+        'Surat Keterangan Lulus (SKL) dari Sekolah Sebelumnya',
+        'Surat Kesehatan (Rumah Sakit, Klinik atau dari Puskesmas)',
+        'Ceklis Formulir Digital Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman'
       ],
       variant: 'opening'
     },
     {
       id: 'close-announcement',
-      badgeText: 'PENUTUPAN PENDAFTARAN',
-      dateText: '16 Desember 2026',
-      title: 'PENUTUPAN',
+      badgeText: 'MEKANISME & BIAYA PSB 2027–2028',
+      dateText: '27 Maret – 11 Juli 2027',
+      title: 'Sosialisasi, Pelunasan Biaya & Awal Masuk',
       content:
-        'Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir, berkas persyaratan, dan bukti transfer adm. PSB 300 telah diunggah dan terverifikasi sebelum batas waktu berakhir.',
-      checklist: [],
+        'Jadwal resmi mekanisme pendaftaran santri & santriwati baru setelah penyerahan formulir (28 Februari 2027):',
+      checklist: [
+        'Sosialisasi calon wali santri/santriwati bersama pimpinan pondok & wawancara calon santri: 27 Maret 2027',
+        'Pelunasan biaya pendaftaran (Daftar Ulang): 27 Maret 2027 – 10 April 2027',
+        'Total Daftar Administrasi Pembayaran PSB: Biaya MTs Rp. 9.000.000 | Biaya MA Rp. 9.500.000',
+        'Awal masuk tahun ajaran baru santri-santriwati baru: 11 Juli 2027'
+      ],
       variant: 'closing'
     }
   ],
@@ -164,8 +172,8 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       id: 1,
       numberLabel: '1. Data Masuk',
       title: '1. Data Masuk',
-      dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
-      description: 'Isi formulir & unggah berkas persyaratan',
+      dateRange: '04 Januari – 28 Februari 2027',
+      description: 'Pengambilan & penyerahan formulir di Kantor Al-Fatihah / Online',
       iconName: 'inbox',
       isActive: true
     },
@@ -173,8 +181,8 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       id: 2,
       numberLabel: '2. Verifikasi',
       title: '2. Verifikasi',
-      dateRange: 'Panitia memeriksa data & berkas',
-      description: '(16 Nov - 16 Des 2026)',
+      dateRange: '04 Jan – 28 Feb 2027',
+      description: 'Pemeriksaan Akta, KTP/KK/KIA, Pas Foto 3x4, SKL & Surat Kesehatan',
       iconName: 'badge-check',
       isActive: true
     },
@@ -182,35 +190,35 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       id: 3,
       numberLabel: '3. Upload adm. PSB 300',
       title: '3. Upload adm. PSB 300',
-      dateRange: 'Transfer BSI 7177124359 (Rp 300.000)',
-      description: 'Upload bukti transfer & dapat Nomor Urut Tes',
+      dateRange: 'Biaya Pendaftaran Rp. 300.000',
+      description: 'Transfer BSI 7177124359 & upload bukti untuk Nomor Urut Tes',
       iconName: 'credit-card',
       isActive: true
     },
     {
       id: 4,
-      numberLabel: '4. Ujian',
-      title: '4. Ujian',
-      dateRange: 'Pelaksanaan ujian seleksi santri baru',
-      description: '24 - 26 Desember 2026',
+      numberLabel: '4. Sosialisasi & Wawancara',
+      title: '4. Sosialisasi & Wawancara',
+      dateRange: 'Sabtu, 27 Maret 2027',
+      description: 'Sosialisasi wali santri bersama Pimpinan Pondok & wawancara calon santri',
       iconName: 'hourglass',
       isActive: false
     },
     {
       id: 5,
-      numberLabel: '5. Penilaian',
-      title: '5. Penilaian',
-      dateRange: 'Hasil ujian dinilai panitia',
-      description: '27 - 30 Desember 2026',
+      numberLabel: '5. Pelunasan Biaya PSB',
+      title: '5. Pelunasan Biaya PSB',
+      dateRange: '27 Maret – 10 April 2027',
+      description: 'Pelunasan daftar ulang (MTs Rp. 9.000.000 | MA Rp. 9.500.000)',
       iconName: 'clipboard-list',
       isActive: false
     },
     {
       id: 6,
-      numberLabel: '6. Pengumuman',
-      title: '6. Pengumuman',
-      dateRange: 'Kamis, 31 Desember 2026',
-      description: 'Pengumuman kelulusan via Portal & WhatsApp',
+      numberLabel: '6. Awal Masuk Ajaran Baru',
+      title: '6. Awal Masuk Ajaran Baru',
+      dateRange: 'Ahad, 11 Juli 2027',
+      description: 'Awal masuk tahun ajaran baru santri-santriwati TA 2027–2028',
       iconName: 'megaphone',
       isActive: false
     }
@@ -278,40 +286,40 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       showTiktok: true
     },
     formConfig: {
-      formTitle: 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028',
+      formTitle: 'Formulir Pendaftaran Santri & Santriwati Baru 2027–2028',
       formSubtitle: 'Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur\'an',
-      availableLevels: ['SD / MI', 'SMP / MTs', 'SMA / MA'],
+      availableLevels: ['MTs', 'MA', 'SD / MI'],
       requiredDocuments: [
         {
           docType: 'foto',
-          label: 'Pas Foto Santri (Kemeja Putih / Kerudung Putih)',
-          hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)',
+          label: 'Pas Foto 3x4 (2 Lembar · Kemeja/Kerudung Putih)',
+          hint: 'MTs / MA: Background Biru · SD: Background Merah (JPG/PNG)',
           isPasFoto: true
         },
         {
           docType: 'akta',
-          label: 'Akta Kelahiran',
+          label: 'Fotokopi Akta Kelahiran Anak (1 Lembar)',
           hint: 'Format PDF atau JPG/PNG jelas terbaca'
         },
         {
           docType: 'kk',
-          label: 'Kartu Keluarga (KK)',
+          label: 'Fotokopi Kartu Keluarga (KK) (1 Lembar)',
           hint: 'Format PDF atau JPG/PNG terbaru'
         },
         {
           docType: 'ktp_ortu',
-          label: 'KTP Orang Tua / Wali',
-          hint: 'Format PDF atau JPG/PNG'
+          label: 'Fotokopi KTP (Orang Tua/Wali) & KIA (1 Lembar)',
+          hint: 'Unggah KTP Orang Tua/Wali & KIA anak (PDF atau JPG/PNG)'
         },
         {
           docType: 'rapor',
-          label: 'Rapor Terakhir',
-          hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+          label: 'Surat Keterangan Lulus (SKL) / Rapor Sekolah Sebelumnya',
+          hint: 'SKL dari sekolah sebelumnya atau halaman rapor terakhir (PDF/JPG/PNG)'
         },
         {
           docType: 'surat_sehat',
-          label: 'Surat Keterangan Sehat',
-          hint: 'Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)'
+          label: 'Surat Kesehatan (Rumah Sakit, Klinik, atau Puskesmas)',
+          hint: 'Surat keterangan sehat dari Rumah Sakit, Klinik, atau Puskesmas (PDF/JPG/PNG)'
         }
       ],
       agreementEnabled: true,
@@ -343,7 +351,7 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
     nik: '6401041205140001',
     nisn: '0148291023',
     gender: 'Putra',
-    level: 'SMP / MTs',
+    level: 'MTs',
     birthPlace: 'Tanah Grogot',
     birthDate: '2014-05-12',
     parentName: 'H. Ahmad Fauzi',
@@ -392,7 +400,7 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
     nik: '6401042208150002',
     nisn: '0159283711',
     gender: 'Putri',
-    level: 'SMP / MTs',
+    level: 'MTs',
     birthPlace: 'Balikpapan',
     birthDate: '2014-08-22',
     parentName: 'Dr. Hendra Wijaya',
@@ -440,6 +448,10 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
 ];
 
 function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
+  const isLegacyNovSchedule =
+    cfg.registrationOpenDate === '2026-11-16T00:00:00+08:00' &&
+    cfg.registrationCloseDate === '2026-12-16T23:59:59+08:00';
+
   const hasAdmStageInTimeline =
     Array.isArray(cfg.timeline) &&
     cfg.timeline.some(
@@ -448,13 +460,59 @@ function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
         st.title?.toLowerCase().includes('upload adm')
     );
 
+  const hasBrochureTimeline =
+    Array.isArray(cfg.timeline) &&
+    cfg.timeline.some((st) => (st.dateRange || '').includes('04 Jan') || (st.dateRange || '').includes('27 Maret 2027'));
+
+  const resolvedTimeline =
+    isLegacyNovSchedule && !hasBrochureTimeline
+      ? DEFAULT_PSB_CONFIG.timeline
+      : hasAdmStageInTimeline
+      ? cfg.timeline!
+      : DEFAULT_PSB_CONFIG.timeline;
+
+  const baseGallery = Array.isArray(cfg.gallery)
+    ? cfg.gallery
+    : DEFAULT_PSB_CONFIG.gallery!;
+  const hasBrochureGallery = baseGallery.some(
+    (g) => g.id === 'galeri-brosur' || String(g.imageUrl || '').includes('IMG-20261121-WA0033')
+  );
+  const resolvedGallery = hasBrochureGallery
+    ? baseGallery
+    : [DEFAULT_PSB_CONFIG.gallery![0], ...baseGallery];
+
+  const resolvedAnnouncements =
+    isLegacyNovSchedule ||
+    (Array.isArray(cfg.announcements) &&
+      cfg.announcements[0]?.dateText === '16 November 2026')
+      ? DEFAULT_PSB_CONFIG.announcements
+      : Array.isArray(cfg.announcements) && cfg.announcements.length > 0
+      ? cfg.announcements
+      : DEFAULT_PSB_CONFIG.announcements;
+
   const merged: PSBConfig = {
     ...DEFAULT_PSB_CONFIG,
     ...cfg,
-    gallery: Array.isArray(cfg.gallery)
-      ? cfg.gallery
-      : DEFAULT_PSB_CONFIG.gallery,
-    timeline: hasAdmStageInTimeline ? cfg.timeline! : DEFAULT_PSB_CONFIG.timeline,
+    heroHeading:
+      !cfg.heroHeading ||
+      cfg.heroHeading === 'Pendaftaran Santri - Santriwati Baru 2027–2028'
+        ? DEFAULT_PSB_CONFIG.heroHeading
+        : cfg.heroHeading,
+    heroSubheading:
+      !cfg.heroSubheading ||
+      cfg.heroSubheading ===
+        'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.'
+        ? DEFAULT_PSB_CONFIG.heroSubheading
+        : cfg.heroSubheading,
+    registrationOpenDate: isLegacyNovSchedule
+      ? DEFAULT_PSB_CONFIG.registrationOpenDate
+      : cfg.registrationOpenDate || DEFAULT_PSB_CONFIG.registrationOpenDate,
+    registrationCloseDate: isLegacyNovSchedule
+      ? DEFAULT_PSB_CONFIG.registrationCloseDate
+      : cfg.registrationCloseDate || DEFAULT_PSB_CONFIG.registrationCloseDate,
+    gallery: resolvedGallery,
+    announcements: resolvedAnnouncements,
+    timeline: resolvedTimeline,
     infoLinks: (Array.isArray(cfg.infoLinks)
       ? cfg.infoLinks
       : DEFAULT_PSB_CONFIG.infoLinks || []
@@ -564,13 +622,26 @@ function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       } catch {
         // ignore
       }
+      const isLegacyLevels =
+        Array.isArray(cfg.formConfig?.availableLevels) &&
+        cfg.formConfig.availableLevels.length === 3 &&
+        cfg.formConfig.availableLevels[0] === 'SD / MI' &&
+        cfg.formConfig.availableLevels[1] === 'SMP / MTs' &&
+        cfg.formConfig.availableLevels[2] === 'SMA / MA';
       return {
         ...DEFAULT_PSB_CONFIG.formConfig!,
         ...(cfg.formConfig || {}),
+        formTitle:
+          !cfg.formConfig?.formTitle ||
+          cfg.formConfig.formTitle === 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028'
+            ? DEFAULT_PSB_CONFIG.formConfig!.formTitle
+            : cfg.formConfig.formTitle,
         availableLevels:
-          cfg.formConfig?.availableLevels && cfg.formConfig.availableLevels.length > 0
-            ? cfg.formConfig.availableLevels
-            : DEFAULT_PSB_CONFIG.formConfig!.availableLevels,
+          isLegacyLevels ||
+          !cfg.formConfig?.availableLevels ||
+          cfg.formConfig.availableLevels.length === 0
+            ? DEFAULT_PSB_CONFIG.formConfig!.availableLevels
+            : cfg.formConfig.availableLevels,
         requiredDocuments: baseDocs,
         agreementEnabled:
           cfg.formConfig?.agreementEnabled !== undefined
@@ -590,8 +661,7 @@ function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
     driveConfig: {
       ...DEFAULT_PSB_CONFIG.driveConfig,
       ...(cfg.driveConfig || {}),
-      connectedAdminEmail:
-        cfg.driveConfig?.connectedAdminEmail?.trim() || SUPABASE_ADMIN_ACCOUNT
+      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT
     }
   };
 
@@ -1360,7 +1430,7 @@ export async function registerSantriApplicant(
       nik: enrichedPayload.nik || '',
       nisn: enrichedPayload.nisn || '-',
       gender: enrichedPayload.gender || 'Putra',
-      level: enrichedPayload.level || 'SMP / MTs',
+      level: enrichedPayload.level || latestCfg.formConfig?.availableLevels?.[0] || 'MTs',
       birthPlace: enrichedPayload.birthPlace || '',
       birthDate: enrichedPayload.birthDate || '',
       parentName: enrichedPayload.parentName || '',
@@ -1723,7 +1793,7 @@ function renderLocalWaTemplate(
       `• No. Pendaftaran : *${applicant.registrationNumber}*`,
       `• No. Urut Tes : *${applicant.examQueueNumber || 'Menunggu Verifikasi Adm. 300'}*`,
       `• Jenjang : ${applicant.level} (${applicant.gender})`,
-      `• Jadwal : 24 – 26 Desember 2026 (08.00 WITA)`,
+      `• Jadwal : Sabtu, 27 Maret 2027 (Sosialisasi Wali & Wawancara Santri)`,
       `Mohon membawa Kartu Tes Masuk & berkas asli saat hadir di pesantren.`
     ].join('\n');
   }

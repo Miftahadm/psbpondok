@@ -293,7 +293,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
   const activeLevels =
     config.formConfig?.availableLevels && config.formConfig.availableLevels.length > 0
       ? config.formConfig.availableLevels
-      : ['SD / MI', 'SMP / MTs', 'SMA / MA'];
+      : ['MTs', 'MA', 'SD / MI'];
   const galleryCount = (config.gallery || []).filter((g) => Boolean(g.imageUrl)).length;
   const requiredDocsCount = config.formConfig?.requiredDocuments?.length || 5;
   const timelineStages = config.timeline || [];

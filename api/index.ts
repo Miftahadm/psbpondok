@@ -121,13 +121,19 @@ const DEFAULT_CONFIG = {
   institutionSubtitle: "Berfikir Modern, Berakhlak Al-Qur'an",
   academicYear: '2027–2028',
   logoUrl: 'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
-  heroHeading: 'Pendaftaran Santri - Santriwati Baru 2027–2028',
+  heroHeading: 'Penerimaan Santri & Santriwati Baru 2027–2028',
   heroSubheading:
-    'Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.',
-  registrationOpenDate: '2026-11-16T00:00:00+08:00',
-  registrationCloseDate: '2026-12-16T23:59:59+08:00',
+    'Tahun Ajaran 2027 - 2028 · Isi formulir online, pantau mekanisme pendaftaran, dan terima info resmi langsung ke WhatsApp. Seluruh data pendaftar tersimpan otomatis di Supabase (kaizura01@gmail.com).',
+  registrationOpenDate: '2027-01-04T00:00:00+08:00',
+  registrationCloseDate: '2027-02-28T23:59:59+08:00',
   isRegistrationOpen: true,
   gallery: [
+    {
+      id: 'galeri-brosur',
+      imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
+      description:
+        'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
+    },
     {
       id: 'galeri-1',
       imageUrl:
@@ -152,33 +158,36 @@ const DEFAULT_CONFIG = {
   announcements: [
     {
       id: 'open-announcement',
-      badgeText: 'PEMBUKAAN PENDAFTARAN',
-      dateText: '16 November 2026',
-      title: 'Pendaftaran Santri - Santriwati Baru Telah Dibuka',
+      badgeText: 'SYARAT & PEMBUKAAN PENDAFTARAN',
+      dateText: '04 Januari 2027 – 28 Februari 2027',
+      title: 'Penerimaan Santri & Santriwati Baru TA 2027–2028',
       arabicGreeting: 'بسم الله الرحمن الرحيم',
       content:
-        'Pendaftaran Santri - Santriwati Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol "Pendaftaran PSB" lalu isi formulir dengan data yang benar. Persiapkan :',
+        'Pengambilan dan penyerahan formulir pendaftaran dimulai 04 Januari 2027 – 28 Februari 2027 secara online atau di Kantor Al-Fatihah Pondok Pesantren Trubus Iman. Persiapkan Syarat Pendaftaran:',
       checklist: [
-        'Foto kemeja putih & kerudung putih (putri)',
-        'Pendaftar SD : Background Merah',
-        'Pendaftar SMP / SMA : Background Biru',
-        'Akta Kelahiran',
-        'Kartu Keluarga',
-        'KTP Orang Tua',
-        'Rapor Terakhir',
-        'Surat Keterangan Sehat (dari Klinik/Puskesmas/RS, menerangkan tidak berkebutuhan fisik)',
+        'Biaya Pendaftaran Rp. 300.000 (Transfer BSI 7177124359 a.n. Pondok Pesantren Trubus Iman)',
+        'Fotokopi Akta Kelahiran anak (1 lembar)',
+        'Fotokopi KTP (orang tua/wali), KK dan KIA (1 lembar)',
+        'Pas Foto 3x4 (2 lembar) — Kemeja putih / kerudung putih (SD: Latar Merah, MTs/MA: Latar Biru)',
+        'Surat Keterangan Lulus (SKL) dari Sekolah Sebelumnya',
+        'Surat Kesehatan (Rumah Sakit, Klinik atau dari Puskesmas)',
         'Ceklis Formulir Digital Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman'
       ],
       variant: 'opening'
     },
     {
       id: 'close-announcement',
-      badgeText: 'PENUTUPAN PENDAFTARAN',
-      dateText: '16 Desember 2026',
-      title: 'PENUTUPAN',
+      badgeText: 'MEKANISME & BIAYA PSB 2027–2028',
+      dateText: '27 Maret – 11 Juli 2027',
+      title: 'Sosialisasi, Pelunasan Biaya & Awal Masuk',
       content:
-        'Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir dan berkas persyaratan telah diunggah dan terverifikasi sebelum batas waktu berakhir.',
-      checklist: [],
+        'Jadwal resmi mekanisme pendaftaran santri & santriwati baru setelah penyerahan formulir (28 Februari 2027):',
+      checklist: [
+        'Sosialisasi calon wali santri/santriwati bersama pimpinan pondok & wawancara calon santri: 27 Maret 2027',
+        'Pelunasan biaya pendaftaran (Daftar Ulang): 27 Maret 2027 – 10 April 2027',
+        'Total Daftar Administrasi Pembayaran PSB: Biaya MTs Rp. 9.000.000 | Biaya MA Rp. 9.500.000',
+        'Awal masuk tahun ajaran baru santri-santriwati baru: 11 Juli 2027'
+      ],
       variant: 'closing'
     }
   ],
@@ -187,8 +196,8 @@ const DEFAULT_CONFIG = {
       id: 1,
       numberLabel: '1. Data Masuk',
       title: '1. Data Masuk',
-      dateRange: 'Pendaftaran 16 November - 16 Desember 2026.',
-      description: 'Isi formulir & unggah berkas persyaratan',
+      dateRange: '04 Januari – 28 Februari 2027',
+      description: 'Pengambilan & penyerahan formulir di Kantor Al-Fatihah / Online',
       iconName: 'inbox',
       isActive: true
     },
@@ -196,8 +205,8 @@ const DEFAULT_CONFIG = {
       id: 2,
       numberLabel: '2. Verifikasi',
       title: '2. Verifikasi',
-      dateRange: 'Panitia memeriksa data & berkas',
-      description: '(16 Nov - 16 Des 2026)',
+      dateRange: '04 Jan – 28 Feb 2027',
+      description: 'Pemeriksaan Akta, KTP/KK/KIA, Pas Foto 3x4, SKL & Surat Kesehatan',
       iconName: 'badge-check',
       isActive: true
     },
@@ -205,35 +214,35 @@ const DEFAULT_CONFIG = {
       id: 3,
       numberLabel: '3. Upload adm. PSB 300',
       title: '3. Upload adm. PSB 300',
-      dateRange: 'Transfer BSI 7177124359 (Rp 300.000)',
-      description: 'Upload bukti transfer & dapat Nomor Urut Tes',
+      dateRange: 'Biaya Pendaftaran Rp. 300.000',
+      description: 'Transfer BSI 7177124359 & upload bukti untuk Nomor Urut Tes',
       iconName: 'credit-card',
       isActive: true
     },
     {
       id: 4,
-      numberLabel: '4. Ujian',
-      title: '4. Ujian',
-      dateRange: 'Pelaksanaan ujian seleksi santri baru',
-      description: '24 - 26 Desember 2026',
+      numberLabel: '4. Sosialisasi & Wawancara',
+      title: '4. Sosialisasi & Wawancara',
+      dateRange: 'Sabtu, 27 Maret 2027',
+      description: 'Sosialisasi wali santri bersama Pimpinan Pondok & wawancara calon santri',
       iconName: 'hourglass',
       isActive: false
     },
     {
       id: 5,
-      numberLabel: '5. Penilaian',
-      title: '5. Penilaian',
-      dateRange: 'Hasil ujian dinilai panitia',
-      description: '27 - 30 Desember 2026',
+      numberLabel: '5. Pelunasan Biaya PSB',
+      title: '5. Pelunasan Biaya PSB',
+      dateRange: '27 Maret – 10 April 2027',
+      description: 'Pelunasan daftar ulang (MTs Rp. 9.000.000 | MA Rp. 9.500.000)',
       iconName: 'clipboard-list',
       isActive: false
     },
     {
       id: 6,
-      numberLabel: '6. Pengumuman',
-      title: '6. Pengumuman',
-      dateRange: 'Kamis, 31 Desember 2026',
-      description: 'Pengumuman kelulusan via Portal & WhatsApp',
+      numberLabel: '6. Awal Masuk Ajaran Baru',
+      title: '6. Awal Masuk Ajaran Baru',
+      dateRange: 'Ahad, 11 Juli 2027',
+      description: 'Awal masuk tahun ajaran baru santri-santriwati TA 2027–2028',
       iconName: 'megaphone',
       isActive: false
     }
@@ -283,40 +292,40 @@ const DEFAULT_CONFIG = {
     showTiktok: true
   },
   formConfig: {
-    formTitle: 'Formulir Pendaftaran Santri - Santriwati Baru 2027–2028',
+    formTitle: 'Formulir Pendaftaran Santri & Santriwati Baru 2027–2028',
     formSubtitle: "Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur'an",
-    availableLevels: ['SD / MI', 'SMP / MTs', 'SMA / MA'],
+    availableLevels: ['MTs', 'MA', 'SD / MI'],
     requiredDocuments: [
       {
         docType: 'foto',
-        label: 'Pas Foto Santri (Kemeja Putih / Kerudung Putih)',
-        hint: 'SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)',
+        label: 'Pas Foto 3x4 (2 Lembar · Kemeja/Kerudung Putih)',
+        hint: 'MTs / MA: Background Biru · SD: Background Merah (JPG/PNG)',
         isPasFoto: true
       },
       {
         docType: 'akta',
-        label: 'Akta Kelahiran',
+        label: 'Fotokopi Akta Kelahiran Anak (1 Lembar)',
         hint: 'Format PDF atau JPG/PNG jelas terbaca'
       },
       {
         docType: 'kk',
-        label: 'Kartu Keluarga (KK)',
+        label: 'Fotokopi Kartu Keluarga (KK) (1 Lembar)',
         hint: 'Format PDF atau JPG/PNG terbaru'
       },
       {
         docType: 'ktp_ortu',
-        label: 'KTP Orang Tua / Wali',
-        hint: 'Format PDF atau JPG/PNG'
+        label: 'Fotokopi KTP (Orang Tua/Wali) & KIA (1 Lembar)',
+        hint: 'Unggah KTP Orang Tua/Wali & KIA anak (PDF atau JPG/PNG)'
       },
       {
         docType: 'rapor',
-        label: 'Rapor Terakhir',
-        hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+        label: 'Surat Keterangan Lulus (SKL) / Rapor Sekolah Sebelumnya',
+        hint: 'SKL dari sekolah sebelumnya atau halaman rapor terakhir (PDF/JPG/PNG)'
       },
       {
         docType: 'surat_sehat',
-        label: 'Surat Keterangan Sehat',
-        hint: 'Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)'
+        label: 'Surat Kesehatan (Rumah Sakit, Klinik, atau Puskesmas)',
+        hint: 'Surat keterangan sehat dari Rumah Sakit, Klinik, atau Puskesmas (PDF/JPG/PNG)'
       }
     ],
     agreementEnabled: true,
@@ -510,6 +519,37 @@ async function writeSupabaseJson(
 
   if (storageOk || tableOk) return { ok: true };
   return { ok: false, error: storageErr || tableErr || 'Gagal menulis ke Supabase.' };
+}
+
+async function writeApplicantDossierToSupabase(
+  applicant: any,
+  bucket = DEFAULT_SUPABASE_BUCKET
+): Promise<{ fileId: string; webViewLink: string }> {
+  const cleanBucket = String(bucket || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+  const safePersonName = String(applicant?.fullName || 'Santri').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeFileName = `Formulir_${applicant.registrationNumber}_${safePersonName}.json`;
+  const dossierPayload = {
+    ...applicant,
+    supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
+    supabaseBucket: cleanBucket,
+    syncedAt: new Date().toISOString()
+  };
+
+  let webViewLink = applicant.driveDossierLink || '';
+  if (serverSupabase) {
+    const res = await writeSupabaseJson(safeFileName, dossierPayload, cleanBucket);
+    if (res.ok) {
+      const { data } = serverSupabase.storage.from(cleanBucket).getPublicUrl(safeFileName);
+      if (data?.publicUrl) webViewLink = data.publicUrl;
+    }
+  }
+  return {
+    fileId: `${cleanBucket}/${safeFileName}`,
+    webViewLink
+  };
 }
 
 function computeNextRegistrationNumber(applicants: any[]): { regNum: string; padded: string } {
@@ -778,6 +818,11 @@ router.post('/applicants', async (req, res) => {
     (d: any) => d.docType === 'bukti_transfer_adm'
   );
 
+  const bucket = String(config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+
   const newApplicant = {
     id: `santri-${Date.now()}`,
     registrationNumber,
@@ -785,7 +830,7 @@ router.post('/applicants', async (req, res) => {
     nik: payload.nik,
     nisn: payload.nisn || '-',
     gender: payload.gender || 'Putra',
-    level: payload.level || 'SMP / MTs',
+    level: payload.level || 'MTs',
     birthPlace: payload.birthPlace || '',
     birthDate: payload.birthDate || '',
     parentName: payload.parentName || '',
@@ -817,16 +862,40 @@ router.post('/applicants', async (req, res) => {
     updatedAt: now
   };
 
+  const dossierSaved = await writeApplicantDossierToSupabase(newApplicant, bucket);
+  if (!newApplicant.driveDossierFileId) newApplicant.driveDossierFileId = dossierSaved.fileId;
+  if (!newApplicant.driveDossierLink) newApplicant.driveDossierLink = dossierSaved.webViewLink;
+
   list.unshift(newApplicant);
-  await writeSupabaseJson(CLOUD_APPLICANTS_SNAPSHOT, {
-    updatedAt: now,
+  const storeSnap = (await readSupabaseJson(CLOUD_STORE_SNAPSHOT, bucket)) || {};
+  const nextStoreSnap = {
+    ...storeSnap,
+    config,
     applicants: list,
-    deletedApplicantIds: deletedMap
-  });
+    _meta: {
+      ...(storeSnap._meta || {}),
+      schemaVersion: 4,
+      lastSavedAt: now,
+      deletedApplicantIds: deletedMap
+    }
+  };
+  await Promise.all([
+    writeSupabaseJson(
+      CLOUD_APPLICANTS_SNAPSHOT,
+      {
+        updatedAt: now,
+        applicants: list,
+        deletedApplicantIds: deletedMap
+      },
+      bucket
+    ),
+    writeSupabaseJson(CLOUD_STORE_SNAPSHOT, nextStoreSnap, bucket)
+  ]);
 
   res.status(201).json({
     applicant: newApplicant,
-    message: `Pendaftaran berhasil! Nomor Pendaftaran Anda adalah ${registrationNumber}`
+    supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
+    message: `Pendaftaran berhasil & tersimpan ke Supabase (${SUPABASE_ADMIN_EMAIL})! Nomor Pendaftaran Anda adalah ${registrationNumber}`
   });
 });
 
@@ -876,16 +945,44 @@ router.put('/applicants/:id', async (req, res) => {
     updatedAt: now
   };
 
+  const bucket = String(config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+  const dossierSaved = await writeApplicantDossierToSupabase(updatedApplicant, bucket);
+  if (!updatedApplicant.driveDossierFileId) updatedApplicant.driveDossierFileId = dossierSaved.fileId;
+  if (!updatedApplicant.driveDossierLink) updatedApplicant.driveDossierLink = dossierSaved.webViewLink;
+
   list[idx] = updatedApplicant;
-  await writeSupabaseJson(CLOUD_APPLICANTS_SNAPSHOT, {
-    updatedAt: now,
+  const storeSnap = (await readSupabaseJson(CLOUD_STORE_SNAPSHOT, bucket)) || {};
+  const nextStoreSnap = {
+    ...storeSnap,
+    config,
     applicants: list,
-    deletedApplicantIds: deletedMap
-  });
+    _meta: {
+      ...(storeSnap._meta || {}),
+      schemaVersion: 4,
+      lastSavedAt: now,
+      deletedApplicantIds: deletedMap
+    }
+  };
+  await Promise.all([
+    writeSupabaseJson(
+      CLOUD_APPLICANTS_SNAPSHOT,
+      {
+        updatedAt: now,
+        applicants: list,
+        deletedApplicantIds: deletedMap
+      },
+      bucket
+    ),
+    writeSupabaseJson(CLOUD_STORE_SNAPSHOT, nextStoreSnap, bucket)
+  ]);
 
   res.json({
     applicant: updatedApplicant,
-    message: 'Data calon santri berhasil diperbarui.'
+    supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
+    message: `Data calon santri berhasil diperbarui & tersimpan ke Supabase (${SUPABASE_ADMIN_EMAIL}).`
   });
 });
 
