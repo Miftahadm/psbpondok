@@ -44,6 +44,7 @@ import {
   downloadRegistrationFormJpeg,
   downloadEntranceTestCardJpeg,
   downloadGraduationLetterPdf,
+  downloadAgreementStatementPdf,
   PONDOK_ADM_BSI_NUMBER,
   PONDOK_ADM_BSI_HOLDER
 } from '../services/documentGeneratorService';
@@ -91,8 +92,25 @@ const DEFAULT_REQUIRED_DOCS: RequiredDocumentConfig[] = [
     docType: 'rapor',
     label: 'Rapor Terakhir',
     hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+  },
+  {
+    docType: 'surat_sehat',
+    label: 'Surat Keterangan Sehat',
+    hint: 'Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)'
   }
 ];
+
+const DEFAULT_AGREEMENT_TITLE =
+  'Formulir Digital Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman';
+const DEFAULT_AGREEMENT_CHECK_LABEL =
+  'Saya selaku Orang Tua / Wali dan Calon Santri menyetujui seluruh isi pernyataan di atas, bersedia belajar dan tinggal di Pondok Pesantren Trubus Iman, serta menyerahkan pendidikan santri sepenuhnya kepada pihak Pondok Pesantren.';
+const DEFAULT_AGREEMENT_STATEMENT_TEXT = [
+  'Dengan memohon ridho Allah Subhanahu wa Ta’ala, kami selaku Orang Tua / Wali dari calon santri tersebut di atas dengan penuh kesadaran dan keikhlasan menyatakan:',
+  '1. Menyetujui dan bersedia agar putra/putri kami belajar serta mengikuti seluruh program pendidikan dan pembinaan kepesantrenan di Pondok Pesantren Trubus Iman hingga selesai.',
+  '2. Menyerahkan sepenuhnya pendidikan akademik, keagamaan, tahfizhul Qur’an, pembinaan akhlak, serta penegakan disiplin putra/putri kami kepada Pimpinan dan Dewan Guru Pondok Pesantren Trubus Iman.',
+  '3. Sanggup mematuhi seluruh peraturan, tata tertib, norma kesantrian, dan ketentuan administrasi yang ditetapkan oleh Pondok Pesantren Trubus Iman.',
+  '4. Menerima segala kebijakan dan keputusan pembinaan Pimpinan Pondok Pesantren Trubus Iman demi kebaikan, keselamatan, dan keberkahan pendidikan putra/putri kami.'
+].join('\n');
 
 const STAGE_NAMES = [
   { id: 1, title: '1. Data Masuk', desc: 'Formulir & berkas diterima sistem' },
@@ -122,6 +140,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     formConfig?.requiredDocuments && formConfig.requiredDocuments.length > 0
       ? formConfig.requiredDocuments
       : DEFAULT_REQUIRED_DOCS;
+  const agreementEnabled = formConfig?.agreementEnabled ?? true;
+  const activeAgreementTitle = formConfig?.agreementTitle || DEFAULT_AGREEMENT_TITLE;
+  const activeAgreementCheckLabel =
+    formConfig?.agreementCheckLabel || DEFAULT_AGREEMENT_CHECK_LABEL;
+  const activeAgreementText =
+    formConfig?.agreementStatementText || DEFAULT_AGREEMENT_STATEMENT_TEXT;
   const activeLevels =
     formConfig?.availableLevels && formConfig.availableLevels.length > 0
       ? formConfig.availableLevels
@@ -154,6 +178,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [previousSchool, setPreviousSchool] = useState('');
   const [address, setAddress] = useState('');
   const [documents, setDocuments] = useState<UploadedDocumentMeta[]>([]);
+  const [agreementAccepted, setAgreementAccepted] = useState(false);
 
   // Submission & Camera Studio State
   const [pasFotoBgColor, setPasFotoBgColor] = useState<PasFotoBgColor>('biru');
@@ -190,6 +215,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setPreviousSchool(app.previousSchool);
     setAddress(app.address);
     setDocuments(app.documents || []);
+    setAgreementAccepted(Boolean(app.agreementAccepted));
   };
 
   const handleLookup = async (customQuery?: string) => {
@@ -429,10 +455,17 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       );
       return;
     }
+    if (agreementEnabled && !agreementAccepted) {
+      setSubmitError(
+        'Mohon centang kotak persetujuan Formulir Digital Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman sebelum mengirim formulir.'
+      );
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
 
     try {
+      const agreedTimestamp = agreementAccepted ? new Date().toISOString() : undefined;
       const payload = {
         fullName,
         nik,
@@ -446,7 +479,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         email,
         previousSchool,
         address,
-        documents
+        documents,
+        agreementAccepted: agreementEnabled ? agreementAccepted : false,
+        agreementAcceptedAt: agreedTimestamp,
+        agreementStatementSnapshot: agreementEnabled ? activeAgreementText : ''
       };
 
       const isEdit = mode === 'edit' && foundApplicant;
@@ -474,11 +510,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       // Automatically generate and download:
       // 1) File JPEG Pertama: Formulir Resmi Pendaftaran + Foto Santri + Tautan Berkas
       // 2) File JPEG Kedua: Kartu Tes Masuk + Foto Santri
+      // 3) File PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri
       try {
         const jpegs = await downloadBothRegistrationJpegs(savedApplicant, config);
         setGeneratedJpegs(jpegs);
       } catch (dlErr) {
         console.warn('Auto JPEG download warning:', dlErr);
+      }
+
+      if (agreementEnabled && agreementAccepted) {
+        try {
+          await new Promise((r) => setTimeout(r, 500));
+          await downloadAgreementStatementPdf(savedApplicant, config);
+        } catch (pdfErr) {
+          console.warn('Auto Agreement PDF download warning:', pdfErr);
+        }
       }
     } catch (err: any) {
       setSubmitError(err.message || 'Terjadi kesalahan saat mengirim formulir.');
@@ -811,6 +857,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           >
                             <FileDown className="w-3.5 h-3.5" />
                             <span>PDF Surat Kelulusan</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadAgreementStatementPdf(foundApplicant, config)}
+                            className="px-3 py-1.5 rounded-lg bg-[#C59B27] hover:bg-[#b0891e] text-[#06301E] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>PDF Pernyataan Belajar</span>
                           </button>
                         </div>
                       </div>
@@ -1152,10 +1206,20 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </div>
                 <div className="space-y-1">
                   <h3 className="text-xl font-bold text-[#0B4F32]">
-                    Alhamdulillah, Data Pendaftaran Berhasil Tersimpan & 2 File JPEG Resmi Telah Diunduh!
+                    Alhamdulillah, Data Pendaftaran Tersimpan &amp; Dokumen Resmi Otomatis Diunduh!
                   </h3>
                   <p className="text-xs sm:text-sm text-stone-600">
-                    Sistem secara otomatis telah mengunduh <strong>(1) File JPEG Formulir Resmi Pendaftaran</strong> beserta foto & tautan berkas, serta <strong>(2) File JPEG Kartu Tes Masuk PSB</strong>.
+                    Sistem secara otomatis telah mengunduh <strong>(1) File JPEG Formulir Resmi Pendaftaran</strong>,{' '}
+                    <strong>(2) File JPEG Kartu Tes Masuk PSB</strong>
+                    {registeredResult.agreementAccepted && (
+                      <>
+                        , serta{' '}
+                        <strong>
+                          (3) File PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri
+                        </strong>
+                      </>
+                    )}
+                    .
                   </p>
                 </div>
 
@@ -1239,7 +1303,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </div>
               )}
 
-              {/* Action Buttons to Re-Download File 1 JPEG & File 2 JPEG */}
+              {/* Action Buttons to Re-Download File 1 JPEG, File 2 JPEG & PDF Surat Pernyataan */}
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
@@ -1256,6 +1320,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 >
                   <ImageIcon className="w-4 h-4" />
                   <span>Unduh JPEG 2: Kartu Tes Masuk PSB (+ Foto Santri)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadAgreementStatementPdf(registeredResult, config)}
+                  className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>Unduh PDF 3: Surat Pernyataan Resmi Kesediaan Belajar</span>
                 </button>
               </div>
 
@@ -1689,6 +1761,56 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       );
                     })}
                   </div>
+
+                  {/* Formulir Digital Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman (Auto-Download PDF Saat Kirim) */}
+                  {agreementEnabled && (
+                    <div
+                      className={`p-4 sm:p-5 rounded-xl border-2 transition-colors space-y-3 ${
+                        agreementAccepted
+                          ? 'bg-emerald-50/70 border-emerald-400'
+                          : 'bg-[#FDF8E7]/85 border-[#C59B27]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-[#0B4F32] shrink-0" />
+                          <h4 className="text-xs sm:text-sm font-extrabold text-[#0B4F32]">
+                            {activeAgreementTitle}
+                          </h4>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#0B4F32] text-[#E5C158] text-[10px] font-bold">
+                          Otomatis Unduh PDF Resmi Setelah Kirim
+                        </span>
+                      </div>
+
+                      <div className="p-3.5 rounded-lg bg-white border border-stone-200 text-xs text-stone-700 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto shadow-2xs">
+                        {activeAgreementText}
+                      </div>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
+                        <input
+                          type="checkbox"
+                          required={agreementEnabled}
+                          checked={agreementAccepted}
+                          onChange={(e) => setAgreementAccepted(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#0B4F32] rounded shrink-0 cursor-pointer"
+                        />
+                        <span className="text-xs font-bold text-[#06301E] leading-relaxed">
+                          {activeAgreementCheckLabel}{' '}
+                          <span className="text-red-600 font-extrabold">*</span>
+                        </span>
+                      </label>
+
+                      <p className="text-[11px] text-stone-600 pl-6">
+                        Setelah tombol kirim diklik, file PDF{' '}
+                        <strong>
+                          Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri kepada
+                          Pihak Pondok Pesantren
+                        </strong>{' '}
+                        akan otomatis terunduh ke perangkat Anda.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Section D: Tombol "adm. PSB 300" (Bukti Transfer Rp 300.000 ke BSI 7177124359 a.n. Pondok Pesantren Trubus Iman) */}

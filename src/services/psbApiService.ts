@@ -112,6 +112,8 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
         'Kartu Keluarga',
         'KTP Orang Tua',
         'Rapor Terakhir',
+        'Surat Keterangan Sehat (dari Klinik/Puskesmas/RS, menerangkan tidak berkebutuhan fisik)',
+        'Ceklis Formulir Digital Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman',
         'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359 a.n. Pondok Pesantren Trubus Iman)'
       ],
       variant: 'opening'
@@ -270,8 +272,25 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
           docType: 'rapor',
           label: 'Rapor Terakhir',
           hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+        },
+        {
+          docType: 'surat_sehat',
+          label: 'Surat Keterangan Sehat',
+          hint: 'Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)'
         }
-      ]
+      ],
+      agreementEnabled: true,
+      agreementTitle:
+        'Formulir Digital Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman',
+      agreementCheckLabel:
+        'Saya selaku Orang Tua / Wali dan Calon Santri menyetujui seluruh isi pernyataan di atas, bersedia belajar dan tinggal di Pondok Pesantren Trubus Iman, serta menyerahkan pendidikan santri sepenuhnya kepada pihak Pondok Pesantren.',
+      agreementStatementText: [
+        'Dengan memohon ridho Allah Subhanahu wa Ta’ala, kami selaku Orang Tua / Wali dari calon santri tersebut di atas dengan penuh kesadaran dan keikhlasan menyatakan:',
+        '1. Menyetujui dan bersedia agar putra/putri kami belajar serta mengikuti seluruh program pendidikan dan pembinaan kepesantrenan di Pondok Pesantren Trubus Iman hingga selesai.',
+        '2. Menyerahkan sepenuhnya pendidikan akademik, keagamaan, tahfizhul Qur’an, pembinaan akhlak, serta penegakan disiplin putra/putri kami kepada Pimpinan dan Dewan Guru Pondok Pesantren Trubus Iman.',
+        '3. Sanggup mematuhi seluruh peraturan, tata tertib, norma kesantrian, dan ketentuan administrasi yang ditetapkan oleh Pondok Pesantren Trubus Iman.',
+        '4. Menerima segala kebijakan dan keputusan pembinaan Pimpinan Pondok Pesantren Trubus Iman demi kebaikan, keselamatan, dan keberkahan pendidikan putra/putri kami.'
+      ].join('\n')
     },
     driveConfig: {
       folderId: DEFAULT_SUPABASE_BUCKET,
@@ -439,18 +458,53 @@ function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       showTiktok:
         cfg.socialLinks?.showTiktok !== undefined ? cfg.socialLinks.showTiktok : true
     },
-    formConfig: {
-      ...DEFAULT_PSB_CONFIG.formConfig!,
-      ...(cfg.formConfig || {}),
-      availableLevels:
-        cfg.formConfig?.availableLevels && cfg.formConfig.availableLevels.length > 0
-          ? cfg.formConfig.availableLevels
-          : DEFAULT_PSB_CONFIG.formConfig!.availableLevels,
-      requiredDocuments:
+    formConfig: (() => {
+      const baseDocs =
         cfg.formConfig?.requiredDocuments && cfg.formConfig.requiredDocuments.length > 0
-          ? cfg.formConfig.requiredDocuments
-          : DEFAULT_PSB_CONFIG.formConfig!.requiredDocuments
-    },
+          ? [...cfg.formConfig.requiredDocuments]
+          : [...DEFAULT_PSB_CONFIG.formConfig!.requiredDocuments];
+      try {
+        const m6Done = localStorage.getItem('psb_m6_surat_sehat_migrated_v1');
+        if (!m6Done) {
+          const hasSuratSehat = baseDocs.some(
+            (d) =>
+              d?.docType === 'surat_sehat' ||
+              String(d?.label || '').toLowerCase().includes('surat keterangan sehat')
+          );
+          if (!hasSuratSehat) {
+            const defDoc = DEFAULT_PSB_CONFIG.formConfig!.requiredDocuments.find(
+              (d) => d.docType === 'surat_sehat'
+            );
+            if (defDoc) baseDocs.push(defDoc);
+          }
+          localStorage.setItem('psb_m6_surat_sehat_migrated_v1', '1');
+        }
+      } catch {
+        // ignore
+      }
+      return {
+        ...DEFAULT_PSB_CONFIG.formConfig!,
+        ...(cfg.formConfig || {}),
+        availableLevels:
+          cfg.formConfig?.availableLevels && cfg.formConfig.availableLevels.length > 0
+            ? cfg.formConfig.availableLevels
+            : DEFAULT_PSB_CONFIG.formConfig!.availableLevels,
+        requiredDocuments: baseDocs,
+        agreementEnabled:
+          cfg.formConfig?.agreementEnabled !== undefined
+            ? cfg.formConfig.agreementEnabled
+            : true,
+        agreementTitle:
+          cfg.formConfig?.agreementTitle ||
+          DEFAULT_PSB_CONFIG.formConfig!.agreementTitle,
+        agreementCheckLabel:
+          cfg.formConfig?.agreementCheckLabel ||
+          DEFAULT_PSB_CONFIG.formConfig!.agreementCheckLabel,
+        agreementStatementText:
+          cfg.formConfig?.agreementStatementText ||
+          DEFAULT_PSB_CONFIG.formConfig!.agreementStatementText
+      };
+    })(),
     driveConfig: {
       ...DEFAULT_PSB_CONFIG.driveConfig,
       ...(cfg.driveConfig || {}),
@@ -822,6 +876,11 @@ export async function registerSantriApplicant(
       verificationStatus: 'Menunggu Verifikasi',
       graduationStatus: 'Belum Ditentukan',
       documents: Array.isArray(enrichedPayload.documents) ? enrichedPayload.documents : [],
+      agreementAccepted: Boolean(enrichedPayload.agreementAccepted),
+      agreementAcceptedAt: enrichedPayload.agreementAccepted
+        ? enrichedPayload.agreementAcceptedAt || now
+        : undefined,
+      agreementStatementSnapshot: enrichedPayload.agreementStatementSnapshot || '',
       driveDossierFileId: enrichedPayload.driveDossierFileId || '',
       driveDossierLink: enrichedPayload.driveDossierLink || '',
       createdAt: now,
@@ -1588,6 +1647,22 @@ export interface WebVersionBundle {
 }
 
 const BASELINE_WEB_VERSIONS: WebVersionEntry[] = [
+  {
+    id: 'rel-2027-10',
+    versionTag: 'v2027.9.0',
+    title: 'Berkas Surat Keterangan Sehat & Pernyataan Kesediaan Belajar Auto-PDF',
+    category: 'Pembaruan Fitur',
+    summary:
+      'Penambahan syarat unggah Surat Keterangan Sehat (tidak berkebutuhan fisik) serta formulir digital ceklis pernyataan persetujuan kesediaan belajar di Pondok Pesantren Trubus Iman yang dikelola Admin dan otomatis mengunduh file PDF resmi setelah dikirim.',
+    changes: [
+      'Menambahkan kolom unggah "Surat Keterangan Sehat" (dari klinik, puskesmas, atau RS) pada Daftar Unggah Berkas Persyaratan.',
+      'Menambahkan formulir digital ceklis pernyataan persetujuan kesediaan belajar yang teks pernyataannya dikelola dari Panel Admin.',
+      'Otomatis mengunduh file PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri kepada Pihak Pondok Pesantren ke perangkat pendaftar saat tombol kirim diklik.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T03:30:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
   {
     id: 'rel-2027-09',
     versionTag: 'v2027.8.1',

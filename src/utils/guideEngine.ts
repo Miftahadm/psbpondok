@@ -166,11 +166,11 @@ export function buildDynamicGuideChapters(
       shortTitle: '3. Kamera & Latar Pas Foto',
       badge: `${requiredDocs.length} Berkas`,
       durationSec: 16,
-      narrationText: `Pada formulir terdapat ${requiredDocs.length} kolom berkas persyaratan yaitu: ${requiredDocsNames}. Anda dapat memilih file dari perangkat atau langsung memotret menggunakan Kamera Perangkat dengan penyesuaian ukuran gambar secara otomatis. Khusus unggah Pas Foto Santri berkemeja putih atau kerudung putih, tersedia Studio Pas Foto untuk memilih latar belakang Background Merah bagi pendaftar SD atau Background Biru bagi pendaftar SMP dan SMA sebelum diunggah.`,
+      narrationText: `Pada formulir terdapat ${requiredDocs.length} kolom berkas persyaratan yaitu: ${requiredDocsNames}, termasuk unggah Surat Keterangan Sehat dari klinik, puskesmas, atau rumah sakit yang menerangkan calon santri tidak berkebutuhan fisik. Selain unggah berkas via File atau Kamera Perangkat serta Studio Pas Foto Latar Merah atau Biru, di bagian ini juga terdapat Formulir Digital Ceklis Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman yang isinya dikelola oleh Admin.`,
       summaryPoints: [
         `Berkas aktif saat ini (${requiredDocs.length} item): ${requiredDocsNames}.`,
-        'Mendukung unggah via "Pilih File" maupun "Kamera" perangkat dengan kompresi ukuran otomatis.',
-        'Studio Pas Foto menyediakan pengatur Background Merah (SD) dan Background Biru (SMP/SMA).'
+        'Termasuk unggah Surat Keterangan Sehat (dari Klinik/Puskesmas/RS, tidak berkebutuhan fisik) & Studio Pas Foto Merah/Biru.',
+        'Dilengkapi Formulir Digital Ceklis Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman (teks dikelola di Panel Admin).'
       ],
       actionLabel: 'Coba Fitur Upload di Formulir',
       actionType: 'pendaftaran'
@@ -194,15 +194,15 @@ export function buildDynamicGuideChapters(
     {
       id: 'unduh-jpeg-otomatis',
       stepNumber: 5,
-      title: 'Unduh Otomatis 2 File JPEG Resmi (Formulir & Kartu Tes Masuk)',
-      shortTitle: '5. Unduh Otomatis 2 JPEG',
-      badge: '2 Dokumen JPEG',
-      durationSec: 15,
-      narrationText: `Sesaat setelah formulir pendaftaran dikirim, sistem secara otomatis menghasilkan dan mengunduh dua file gambar berformat JPEG ke perangkat Anda. File JPEG pertama adalah Formulir Resmi Pendaftaran yang dilengkapi pas foto santri serta daftar tautan berkas persyaratan yang dapat diklik. File JPEG kedua adalah Kartu Tes Masuk resmi yang dilengkapi pas foto santri dan nomor urut ujian masuk.`,
+      title: 'Unduh Otomatis 2 JPEG & PDF Surat Pernyataan Resmi Santri',
+      shortTitle: '5. Auto 2 JPEG + PDF Pernyataan',
+      badge: '2 JPEG + PDF',
+      durationSec: 16,
+      narrationText: `Sesaat setelah formulir pendaftaran dikirim, sistem secara otomatis menghasilkan dan mengunduh tiga dokumen penting ke perangkat Anda: File JPEG pertama Formulir Resmi Pendaftaran berfoto, File JPEG kedua Kartu Tes Masuk PSB berfoto, serta File PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri kepada Pihak Pondok Pesantren Trubus Iman sesuai teks persetujuan yang dicentang.`,
       summaryPoints: [
         'JPEG 1: Formulir Resmi Pendaftaran PSB berisi pas foto, biodata, BSI-VA & tautan berkas.',
         'JPEG 2: Kartu Tes Masuk PSB berisi Nomor Urut Ujian (TES-2027-XXX) & pas foto santri.',
-        'Kedua file JPEG juga bisa diunduh ulang kapan saja dari menu "Cek PSB".'
+        'PDF 3 (Otomatis Terunduh): Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri kepada Pondok Pesantren.'
       ],
       actionLabel: 'Lihat Menu Unduh di Cek PSB',
       actionType: 'cek'
@@ -286,9 +286,12 @@ export function buildDynamicGuideChapters(
     infoCount: infoLinks.length,
     levels,
     docs: requiredDocs.map((d) => `${d.docType}:${d.label}`),
+    agreementEnabled: config.formConfig?.agreementEnabled ?? true,
+    agreementTitle: config.formConfig?.agreementTitle || '',
+    agreementLen: (config.formConfig?.agreementStatementText || '').length,
     timeline: timeline.map((t) => `${t.id}:${t.title}:${t.dateRange}:${t.isActive}`),
     socials: activeSocials,
-    schema: persistenceMeta?.schemaVersion || 3
+    schema: persistenceMeta?.schemaVersion || 4
   });
 
   const guideSignature = `${buildFingerprint.slice(0, 6)}-${computeFnv1aHash(structuralPayload)}`;

@@ -135,7 +135,9 @@ const DEFAULT_STORE = {
           'Akta Kelahiran',
           'Kartu Keluarga',
           'KTP Orang Tua',
-          'Rapor Terakhir'
+          'Rapor Terakhir',
+          'Surat Keterangan Sehat (dari Klinik/Puskesmas/RS, menerangkan tidak berkebutuhan fisik)',
+          'Ceklis Formulir Digital Pernyataan Kesediaan Belajar di Pondok Pesantren Trubus Iman'
         ],
         variant: 'opening'
       },
@@ -264,8 +266,25 @@ const DEFAULT_STORE = {
           docType: 'rapor',
           label: 'Rapor Terakhir',
           hint: 'Halaman nilai semester terakhir (PDF/JPG)'
+        },
+        {
+          docType: 'surat_sehat',
+          label: 'Surat Keterangan Sehat',
+          hint: 'Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)'
         }
-      ]
+      ],
+      agreementEnabled: true,
+      agreementTitle:
+        'Formulir Digital Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman',
+      agreementCheckLabel:
+        'Saya selaku Orang Tua / Wali dan Calon Santri menyetujui seluruh isi pernyataan di atas, bersedia belajar dan tinggal di Pondok Pesantren Trubus Iman, serta menyerahkan pendidikan santri sepenuhnya kepada pihak Pondok Pesantren.',
+      agreementStatementText: [
+        'Dengan memohon ridho Allah Subhanahu wa Ta’ala, kami selaku Orang Tua / Wali dari calon santri tersebut di atas dengan penuh kesadaran dan keikhlasan menyatakan:',
+        '1. Menyetujui dan bersedia agar putra/putri kami belajar serta mengikuti seluruh program pendidikan dan pembinaan kepesantrenan di Pondok Pesantren Trubus Iman hingga selesai.',
+        '2. Menyerahkan sepenuhnya pendidikan akademik, keagamaan, tahfizhul Qur’an, pembinaan akhlak, serta penegakan disiplin putra/putri kami kepada Pimpinan dan Dewan Guru Pondok Pesantren Trubus Iman.',
+        '3. Sanggup mematuhi seluruh peraturan, tata tertib, norma kesantrian, dan ketentuan administrasi yang ditetapkan oleh Pondok Pesantren Trubus Iman.',
+        '4. Menerima segala kebijakan dan keputusan pembinaan Pimpinan Pondok Pesantren Trubus Iman demi kebaikan, keselamatan, dan keberkahan pendidikan putra/putri kami.'
+      ].join('\n')
     },
     driveConfig: {
       folderId: DEFAULT_SUPABASE_BUCKET,
@@ -392,6 +411,22 @@ const DEFAULT_STORE = {
 };
 
 const APP_RELEASE_HISTORY = [
+  {
+    id: 'rel-2027-10',
+    versionTag: 'v2027.9.0',
+    title: 'Berkas Surat Keterangan Sehat & Pernyataan Kesediaan Belajar Auto-PDF',
+    category: 'Pembaruan Fitur',
+    summary:
+      'Penambahan syarat unggah Surat Keterangan Sehat (tidak berkebutuhan fisik) serta formulir digital ceklis pernyataan persetujuan kesediaan belajar di Pondok Pesantren Trubus Iman yang dikelola Admin dan otomatis mengunduh file PDF resmi setelah dikirim.',
+    changes: [
+      'Menambahkan kolom unggah "Surat Keterangan Sehat" (dari klinik, puskesmas, atau RS) pada Daftar Unggah Berkas Persyaratan.',
+      'Menambahkan formulir digital ceklis pernyataan persetujuan kesediaan belajar yang teks pernyataannya dapat dikelola langsung dari Panel Admin (Tab Formulir & Berkas).',
+      'Otomatis mengunduh file PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri kepada Pihak Pondok Pesantren Trubus Iman ke perangkat pendaftar saat tombol kirim diklik.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T03:30:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
   {
     id: 'rel-2027-09',
     versionTag: 'v2027.8.1',
@@ -897,7 +932,7 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
   for (const rel of APP_RELEASE_HISTORY) {
     if (!existingRelIds.has(rel.id)) {
       const seedEntry =
-        rel.id === 'rel-2027-09'
+        rel.id === 'rel-2027-10'
           ? { ...rel, buildFingerprint: SERVER_BUILD_FINGERPRINT }
           : { ...rel };
       parsed.versionHistory.push(seedEntry);
@@ -940,6 +975,46 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
       });
     }
     parsed._meta.lastBuildFingerprint = SERVER_BUILD_FINGERPRINT;
+    changed = true;
+  }
+
+  // Migration 6: Add Surat Keterangan Sehat & Digital Agreement Form config additively
+  if (!applied.has('m6_surat_sehat_and_agreement_2027')) {
+    const reqDocs = Array.isArray(parsed.config.formConfig?.requiredDocuments)
+      ? [...parsed.config.formConfig.requiredDocuments]
+      : structuredClone(DEFAULT_STORE.config.formConfig.requiredDocuments);
+    const hasSuratSehat = reqDocs.some(
+      (d: any) =>
+        d?.docType === 'surat_sehat' ||
+        String(d?.label || '').toLowerCase().includes('surat keterangan sehat')
+    );
+    if (!hasSuratSehat) {
+      const defaultSuratSehat = DEFAULT_STORE.config.formConfig.requiredDocuments.find(
+        (d) => d.docType === 'surat_sehat'
+      );
+      if (defaultSuratSehat) {
+        reqDocs.push(structuredClone(defaultSuratSehat));
+      }
+    }
+    parsed.config.formConfig = {
+      ...structuredClone(DEFAULT_STORE.config.formConfig),
+      ...(parsed.config.formConfig || {}),
+      requiredDocuments: reqDocs,
+      agreementEnabled:
+        parsed.config.formConfig?.agreementEnabled !== undefined
+          ? parsed.config.formConfig.agreementEnabled
+          : true,
+      agreementTitle:
+        parsed.config.formConfig?.agreementTitle ||
+        DEFAULT_STORE.config.formConfig.agreementTitle,
+      agreementCheckLabel:
+        parsed.config.formConfig?.agreementCheckLabel ||
+        DEFAULT_STORE.config.formConfig.agreementCheckLabel,
+      agreementStatementText:
+        parsed.config.formConfig?.agreementStatementText ||
+        DEFAULT_STORE.config.formConfig.agreementStatementText
+    };
+    applied.add('m6_surat_sehat_and_agreement_2027');
     changed = true;
   }
 
@@ -1436,6 +1511,11 @@ async function startServer() {
       verificationStatus: 'Menunggu Verifikasi',
       graduationStatus: 'Belum Ditentukan',
       documents: Array.isArray(payload.documents) ? payload.documents : [],
+      agreementAccepted: Boolean(payload.agreementAccepted),
+      agreementAcceptedAt: payload.agreementAccepted
+        ? payload.agreementAcceptedAt || now
+        : undefined,
+      agreementStatementSnapshot: payload.agreementStatementSnapshot || '',
       driveDossierFileId: payload.driveDossierFileId || '',
       driveDossierLink: payload.driveDossierLink || '',
       waSentStatus: 'Belum Dikirim',
@@ -1539,6 +1619,14 @@ async function startServer() {
       waLastError:
         isAdmin && updates.waLastError !== undefined ? updates.waLastError : existing.waLastError,
       documents: mergedDocs,
+      agreementAccepted:
+        updates.agreementAccepted !== undefined
+          ? Boolean(updates.agreementAccepted)
+          : Boolean(existing.agreementAccepted),
+      agreementAcceptedAt:
+        updates.agreementAcceptedAt ?? existing.agreementAcceptedAt,
+      agreementStatementSnapshot:
+        updates.agreementStatementSnapshot ?? existing.agreementStatementSnapshot,
       driveDossierFileId: updates.driveDossierFileId ?? existing.driveDossierFileId,
       driveDossierLink: updates.driveDossierLink ?? existing.driveDossierLink,
       currentStage: nextStage,

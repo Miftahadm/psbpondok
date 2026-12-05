@@ -37,6 +37,10 @@ export interface FormConfig {
   formSubtitle: string;
   availableLevels: string[];
   requiredDocuments: RequiredDocumentConfig[];
+  agreementEnabled?: boolean;
+  agreementTitle?: string;
+  agreementCheckLabel?: string;
+  agreementStatementText?: string;
 }
 
 export interface SocialLinksConfig {
@@ -138,6 +142,9 @@ export interface SantriApplicant {
   waSentAt?: string;
   waLastTemplate?: string;
   waLastError?: string;
+  agreementAccepted?: boolean;
+  agreementAcceptedAt?: string;
+  agreementStatementSnapshot?: string;
   currentStage: 1 | 2 | 3 | 4 | 5 | 6;
   verificationStatus: 'Menunggu Verifikasi' | 'Terverifikasi' | 'Perlu Perbaikan';
   examScore?: number;

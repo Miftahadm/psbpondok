@@ -84,6 +84,7 @@ import {
 } from '../services/supabaseStorageService';
 import {
   downloadGraduationLetterPdf,
+  downloadAgreementStatementPdf,
   downloadBothRegistrationJpegs,
   buildGraduationWhatsAppUrl,
   downloadBulkApplicantsExcel,
@@ -904,6 +905,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setBusyActionId(`jpeg-${applicant.id}`);
     try {
       await downloadBothRegistrationJpegs(applicant, draftConfig);
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleDownloadAgreementPdfAction = async (applicant: SantriApplicant) => {
+    setBusyActionId(`agree-pdf-${applicant.id}`);
+    try {
+      await downloadAgreementStatementPdf(applicant, draftConfig);
     } finally {
       setBusyActionId(null);
     }
@@ -2282,6 +2292,90 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Formulir Digital Ceklis Pernyataan Persetujuan Kesediaan Belajar (Dikelola Admin & Auto-PDF) */}
+                  <div className="mt-4 p-4 rounded-xl bg-white border-2 border-[#C59B27]/60 space-y-3 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
+                      <div>
+                        <h6 className="text-xs font-extrabold text-[#0B4F32] uppercase tracking-wider flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5 text-[#C59B27]" />
+                          Formulir Digital Pernyataan Persetujuan Kesediaan Belajar (Auto-PDF)
+                        </h6>
+                        <p className="text-[11px] text-gray-500 mt-0.5">
+                          Pernyataan ini muncul di bagian Daftar Unggah Berkas Persyaratan. Ketika
+                          pendaftar menceklis & mengklik kirim, sistem otomatis mengunduh file PDF
+                          Surat Pernyataan Resmi ke perangkat mereka.
+                        </p>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs font-bold text-[#0B4F32] cursor-pointer bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
+                        <input
+                          type="checkbox"
+                          checked={currentFormConfig.agreementEnabled ?? true}
+                          onChange={(e) =>
+                            updateFormConfig({ agreementEnabled: e.target.checked })
+                          }
+                          className="rounded text-[#0B4F32]"
+                        />
+                        <span>Aktif &amp; Wajib Diceklis</span>
+                      </label>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
+                          Judul Kartu Pernyataan pada Formulir
+                        </label>
+                        <input
+                          type="text"
+                          value={
+                            currentFormConfig.agreementTitle ??
+                            DEFAULT_PSB_CONFIG.formConfig!.agreementTitle ??
+                            ''
+                          }
+                          onChange={(e) => updateFormConfig({ agreementTitle: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs font-bold"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
+                          Isi Pernyataan Resmi Kesediaan Belajar di Pondok Pesantren Trubus Iman
+                          (Tampil di Formulir &amp; Tercetak pada PDF Resmi)
+                        </label>
+                        <textarea
+                          rows={6}
+                          value={
+                            currentFormConfig.agreementStatementText ??
+                            DEFAULT_PSB_CONFIG.formConfig!.agreementStatementText ??
+                            ''
+                          }
+                          onChange={(e) =>
+                            updateFormConfig({ agreementStatementText: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs leading-relaxed"
+                          placeholder="Tuliskan poin-poin pernyataan kesediaan belajar dan penyerahan pendidikan santri kepada Pondok Pesantren Trubus Iman..."
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
+                          Teks Label Kotak Ceklis Persetujuan
+                        </label>
+                        <input
+                          type="text"
+                          value={
+                            currentFormConfig.agreementCheckLabel ??
+                            DEFAULT_PSB_CONFIG.formConfig!.agreementCheckLabel ??
+                            ''
+                          }
+                          onChange={(e) =>
+                            updateFormConfig({ agreementCheckLabel: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs font-semibold"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -3701,6 +3795,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                     </a>
                                   ) : null
                                 )}
+                                {applicant.agreementAccepted && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold w-fit">
+                                    ✓ Pernyataan Belajar Disetujui
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td className="p-3">
@@ -3916,6 +4015,22 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                         <FileDown className="w-3 h-3" />
                                       )}
                                       <span>PDF</span>
+                                    </button>
+
+                                    {/* Tombol PDF Pernyataan Kesediaan Belajar */}
+                                    <button
+                                      type="button"
+                                      disabled={busyActionId === `agree-pdf-${applicant.id}`}
+                                      onClick={() => handleDownloadAgreementPdfAction(applicant)}
+                                      title="Unduh PDF Surat Pernyataan Resmi Kesediaan Belajar & Penyerahan Pendidikan Santri"
+                                      className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-extrabold flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                                    >
+                                      {busyActionId === `agree-pdf-${applicant.id}` ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <FileText className="w-3 h-3" />
+                                      )}
+                                      <span>Pernyataan</span>
                                     </button>
 
                                     {/* Tombol WA: Kirim Pesan WhatsApp Informasi Data Kelulusan & Auto-Tandai Sudah Dikirim */}

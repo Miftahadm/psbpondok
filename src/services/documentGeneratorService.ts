@@ -1446,3 +1446,279 @@ export async function downloadBulkApplicantsPdf(
   triggerDownload(pdfBlob, `Rekap_Data_PSB_Trubus_Iman_${dateStamp}.pdf`);
 }
 
+function wrapLinesForPdfCanvas(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const paragraphs = String(text || '').split(/\r?\n/);
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) {
+      lines.push('');
+      continue;
+    }
+    const words = trimmed.split(/\s+/);
+    let currentLine = '';
+    for (const word of words) {
+      const candidate = currentLine ? `${currentLine} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        currentLine = candidate;
+      } else {
+        if (currentLine) lines.push(currentLine);
+        currentLine = word;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+  }
+  return lines;
+}
+
+/**
+ * 5. PDF SURAT PERNYATAAN RESMI KESEDIAAN BELAJAR & PENYERAHAN PENDIDIKAN SANTRI
+ * Diunduh otomatis ke perangkat pendaftar setelah mengklik Kirim Formulir Pendaftaran,
+ * dengan isi pernyataan yang dikelola langsung oleh Admin di Panel Admin.
+ */
+export async function downloadAgreementStatementPdf(
+  applicant: SantriApplicant,
+  config?: PSBConfig
+): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1240;
+  canvas.height = 1754;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context tidak tersedia.');
+
+  const instName = config?.institutionName || 'Pondok Pesantren Trubus Iman';
+  const acadYear = config?.academicYear || '2027–2028';
+
+  // Paper Background & Official Double Border
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = '#0B4F32';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+  ctx.strokeStyle = '#C59B27';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(32, 32, canvas.width - 64, canvas.height - 64);
+
+  await drawOfficialLetterhead(ctx, canvas.width, config);
+
+  // Document Title
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#06301E';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.fillText(
+    'SURAT PERNYATAAN RESMI KESEDIAAN BELAJAR &',
+    canvas.width / 2,
+    246
+  );
+  ctx.fillText(
+    'PENYERAHAN PENDIDIKAN SANTRI KEPADA PONDOK PESANTREN',
+    canvas.width / 2,
+    278
+  );
+  ctx.fillStyle = '#C59B27';
+  ctx.fillRect(240, 290, canvas.width - 480, 3);
+
+  ctx.fillStyle = '#374151';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(
+    `Nomor Registrasi PSB: ${applicant.registrationNumber}  ·  Tahun Ajaran ${acadYear}`,
+    canvas.width / 2,
+    318
+  );
+
+  // Basmalah
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 24px serif';
+  ctx.fillText('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', canvas.width / 2, 360);
+
+  // Signer & Student Identity Box
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1F2937';
+  ctx.font = '17px sans-serif';
+  ctx.fillText(
+    'Yang bertanda tangan / menyatakan persetujuan digital di bawah ini:',
+    78,
+    404
+  );
+
+  const identityRows: Array<[string, string]> = [
+    ['Nama Orang Tua / Wali', applicant.parentName || '-'],
+    ['Nomor WhatsApp / Telepon', applicant.whatsapp || '-'],
+    ['Alamat Lengkap Wali', applicant.address || '-'],
+    ['Nama Lengkap Calon Santri', applicant.fullName || '-'],
+    ['NIK / NISN Calon Santri', `${applicant.nik || '-'} / ${applicant.nisn || '-'}`],
+    [
+      'Tempat, Tanggal Lahir',
+      `${applicant.birthPlace || '-'}, ${applicant.birthDate || '-'}`
+    ],
+    ['Jenjang & Kategori', `${applicant.level || '-'} (${applicant.gender || '-'})`],
+    ['Asal Sekolah Sebelumnya', applicant.previousSchool || '-']
+  ];
+
+  identityRows.forEach(([label, val], idx) => {
+    const y = 446 + idx * 38;
+    if (idx % 2 === 0) {
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(78, y - 24, 1084, 34);
+    }
+    ctx.fillStyle = '#374151';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(label, 92, y);
+
+    ctx.fillStyle = '#06301E';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`:  ${String(val).slice(0, 74)}`, 340, y);
+  });
+
+  // Statement Section Header
+  let cursorY = 782;
+  ctx.fillStyle = '#ECFDF5';
+  ctx.strokeStyle = '#0B4F32';
+  ctx.lineWidth = 2;
+  ctx.fillRect(78, cursorY, 1084, 42);
+  ctx.strokeRect(78, cursorY, 1084, 42);
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(
+    `ISI PERNYATAAN KESEDIAAN BELAJAR DI ${instName.toUpperCase()}`,
+    96,
+    cursorY + 27
+  );
+
+  cursorY += 72;
+  const statementBody =
+    applicant.agreementStatementSnapshot?.trim() ||
+    config?.formConfig?.agreementStatementText?.trim() ||
+    [
+      `Dengan memohon ridho Allah Subhanahu wa Ta’ala, kami selaku Orang Tua / Wali dari calon santri tersebut di atas dengan penuh kesadaran dan keikhlasan menyatakan:`,
+      `1. Menyetujui dan bersedia agar putra/putri kami belajar serta mengikuti seluruh program pendidikan dan pembinaan kepesantrenan di ${instName} hingga selesai.`,
+      `2. Menyerahkan sepenuhnya pendidikan akademik, keagamaan, tahfizhul Qur’an, pembinaan akhlak, serta penegakan disiplin putra/putri kami kepada Pimpinan dan Dewan Guru ${instName}.`,
+      `3. Sanggup mematuhi seluruh peraturan, tata tertib, norma kesantrian, dan ketentuan administrasi yang ditetapkan oleh ${instName}.`,
+      `4. Menerima segala kebijakan dan keputusan pembinaan Pimpinan ${instName} demi kebaikan, keselamatan, dan keberkahan pendidikan putra/putri kami.`
+    ].join('\n');
+
+  ctx.fillStyle = '#1F2937';
+  ctx.font = '16px sans-serif';
+  const wrappedLines = wrapLinesForPdfCanvas(ctx, statementBody, 1068);
+  const maxBodyY = 1295;
+  for (const line of wrappedLines) {
+    if (cursorY > maxBodyY) break;
+    if (!line) {
+      cursorY += 12;
+      continue;
+    }
+    ctx.fillText(line, 86, cursorY);
+    cursorY += 27;
+  }
+
+  // Digital Consent Verification Box
+  const verifyY = Math.max(cursorY + 18, 1210);
+  const clampedVerifyY = Math.min(verifyY, 1320);
+  const agreedAtStr = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(applicant.agreementAcceptedAt ? new Date(applicant.agreementAcceptedAt) : new Date());
+
+  ctx.fillStyle = '#FDF8E7';
+  ctx.strokeStyle = '#C59B27';
+  ctx.lineWidth = 2;
+  ctx.fillRect(78, clampedVerifyY, 1084, 78);
+  ctx.strokeRect(78, clampedVerifyY, 1084, 78);
+
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(
+    '✓ STATUS PERSETUJUAN DIGITAL: TELAH DICEKLIS & DISETUJUI SECARA RESMI',
+    98,
+    clampedVerifyY + 30
+  );
+  ctx.fillStyle = '#4B5563';
+  ctx.font = '14px sans-serif';
+  ctx.fillText(
+    `Disetujui melalui Formulir Digital PSB pada ${agreedAtStr} WITA oleh ${
+      applicant.parentName || applicant.fullName
+    } (No. Reg: ${applicant.registrationNumber})`,
+    98,
+    clampedVerifyY + 56
+  );
+
+  // Signature Section
+  const signY = 1445;
+  const witaDate = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric'
+  }).format(new Date());
+
+  ctx.fillStyle = '#1F2937';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('Mengetahui / Menerima,', 115, signY);
+  ctx.fillText(`Panitia PSB ${instName}`, 115, signY + 26);
+
+  // Official Stamp on Left
+  ctx.save();
+  ctx.strokeStyle = 'rgba(11, 79, 50, 0.78)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(215, signY + 95, 44, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(11, 79, 50, 0.8)';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('PANITIA PSB', 215, signY + 91);
+  ctx.fillText('TRUBUS IMAN', 215, signY + 107);
+  ctx.restore();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#06301E';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('( Pimpinan / Panitia PSB )', 115, signY + 165);
+
+  // Right signature: Orang Tua / Wali & Santri
+  ctx.fillStyle = '#1F2937';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(`Tanah Grogot / Tempat, ${witaDate} WITA`, 720, signY);
+  ctx.fillText('Yang Membuat Pernyataan (Orang Tua / Wali),', 720, signY + 26);
+
+  ctx.fillStyle = '#F3F4F6';
+  ctx.strokeStyle = '#9CA3AF';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(720, signY + 50, 125, 62);
+  ctx.fillStyle = '#6B7280';
+  ctx.font = '12px sans-serif';
+  ctx.fillText('Tanda Tangan', 742, signY + 78);
+  ctx.fillText('/ Materai Digital', 735, signY + 96);
+
+  ctx.fillStyle = '#06301E';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText(
+    `( ${(applicant.parentName || applicant.fullName || 'Orang Tua / Wali').slice(0, 32)} )`,
+    720,
+    signY + 165
+  );
+  ctx.fillStyle = '#4B5563';
+  ctx.font = '14px sans-serif';
+  ctx.fillText(`Wali dari Calon Santri: ${applicant.fullName.slice(0, 30)}`, 720, signY + 190);
+
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  const pdfBlob = buildPdfBlobFromJpegDataUrl(jpegDataUrl, canvas.width, canvas.height);
+  const safeName = applicant.fullName.replace(/[^a-zA-Z0-9_-]/g, '_');
+  triggerDownload(
+    pdfBlob,
+    `Surat_Pernyataan_Kesediaan_Santri_${applicant.registrationNumber}_${safeName}.pdf`
+  );
+}
+
+
