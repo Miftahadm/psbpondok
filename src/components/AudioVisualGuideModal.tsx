@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   X,
   Play,
@@ -22,33 +22,40 @@ import {
   MousePointerClick,
   ExternalLink,
   FileDown,
-  MessageCircle
+  MessageCircle,
+  Filter,
+  FileSpreadsheet,
+  Send,
+  Database,
+  RefreshCw
 } from 'lucide-react';
-import { PSBConfig } from '../types';
+import { PersistenceMetaSummary, PSBConfig } from '../types';
 import { RegistrationCountdownState } from '../utils/registrationSchedule';
 import { ModalMode } from './RegistrationModal';
-import { PONDOK_ADM_BSI_NUMBER, PONDOK_ADM_BSI_HOLDER } from '../services/documentGeneratorService';
+import {
+  PONDOK_ADM_BSI_NUMBER,
+  PONDOK_ADM_BSI_HOLDER
+} from '../services/documentGeneratorService';
+import {
+  DynamicGuideBundle,
+  GuideChapter,
+  buildDynamicGuideChapters,
+  hasGuideUpdate,
+  markGuideSeen
+} from '../utils/guideEngine';
+
+export type { GuideChapter };
 
 interface AudioVisualGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: PSBConfig;
   scheduleState: RegistrationCountdownState;
+  persistenceMeta?: PersistenceMetaSummary;
+  guideBundle?: DynamicGuideBundle;
+  onGuideSeen?: (signature: string) => void;
   onOpenFeatureModal: (mode: ModalMode) => void;
   onOpenAdminModal: () => void;
-}
-
-export interface GuideChapter {
-  id: string;
-  stepNumber: number;
-  title: string;
-  shortTitle: string;
-  badge: string;
-  durationSec: number;
-  narrationText: string;
-  summaryPoints: string[];
-  actionLabel?: string;
-  actionType?: 'pendaftaran' | 'edit' | 'cek' | 'admin' | 'dashboard';
 }
 
 export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
@@ -56,139 +63,26 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
   onClose,
   config,
   scheduleState,
+  persistenceMeta,
+  guideBundle: externalBundle,
+  onGuideSeen,
   onOpenFeatureModal,
   onOpenAdminModal
 }) => {
-  const chapters: GuideChapter[] = [
-    {
-      id: 'dashboard-countdown',
-      stepNumber: 1,
-      title: 'Dashboard Utama, Waktu WITA & Hitung Mundur Pendaftaran',
-      shortTitle: '1. Dashboard & Hitung Mundur',
-      badge: 'WITA & Jadwal',
-      durationSec: 16,
-      narrationText: `Selamat datang di Sistem Informasi Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Pada halaman utama, terdapat jam real-time zona waktu WITA beserta hitung mundur pendaftaran. Sebelum waktu mulai pendaftaran tiba, aplikasi hanya dapat dilihat oleh publik dan belum bisa menginput data. Saat waktu pendaftaran dibuka, hitung mundur otomatis berganti menjadi batas akhir pendaftaran, dan setelah selesai akan menampilkan status Pendaftaran Berakhir. Anda juga dapat melihat Galeri kegiatan di atas bagian Pengumuman, Info Tautan resmi, peta Google Maps, serta tombol media sosial resmi Facebook, Instagram, YouTube, TikTok, dan WhatsApp.`,
-      summaryPoints: [
-        'Jam digital real-time WITA dengan 3 fase otomatis: Hitung Mundur Mulai Pendaftaran (Publik Hanya-Baca), Hitung Mundur Berakhir Pendaftaran (Input Dibuka), dan Pendaftaran Berakhir.',
-        'Galeri dokumentasi pesantren tampil di atas Pengumuman (klik foto untuk memperbesar).',
-        'Info Tautan resmi, peta interaktif Google Maps, serta tombol media sosial resmi di footer & sisi kanan layar.'
-      ],
-      actionLabel: 'Lihat Halaman Dashboard',
-      actionType: 'dashboard'
-    },
-    {
-      id: 'formulir-pendaftaran',
-      stepNumber: 2,
-      title: 'Mengisi Formulir Pendaftaran Santri - Santriwati Baru',
-      shortTitle: '2. Formulir Pendaftaran PSB',
-      badge: 'Input Biodata',
-      durationSec: 15,
-      narrationText: `Untuk mendaftar sebagai calon santri atau santriwati baru, klik tombol Pendaftaran PSB di pojok kanan atas. Isi biodata lengkap calon santri sesuai Akta Kelahiran, mulai dari Nama Lengkap, NIK 16 digit, NISN, pilihan kategori Putra atau Putri, pilihan jenjang pendidikan seperti SD, SMP, atau SMA, data orang tua atau wali, hingga nomor WhatsApp aktif. Seluruh data yang Anda input akan tersimpan secara otomatis ke penyimpanan cloud Supabase.`,
-      summaryPoints: [
-        'Klik tombol "Pendaftaran PSB" pada header aplikasi saat periode pendaftaran dibuka.',
-        'Lengkapi Identitas Calon Santri - Santriwati (Nama, NIK, NISN, Jenjang Pendidikan, Asal Sekolah) & Data Orang Tua/Wali.',
-        'Semua data otomatis tersinkronisasi ke database & penyimpanan Supabase.'
-      ],
-      actionLabel: 'Buka Formulir Pendaftaran PSB',
-      actionType: 'pendaftaran'
-    },
-    {
-      id: 'kamera-pas-foto',
-      stepNumber: 3,
-      title: 'Unggah Berkas via Kamera & Studio Pas Foto (Latar Merah / Biru)',
-      shortTitle: '3. Kamera & Latar Pas Foto',
-      badge: 'Otomatis Resize',
-      durationSec: 16,
-      narrationText: `Pada bagian Unggah Berkas Persyaratan, Anda dapat memilih file dari perangkat atau langsung memotret berkas menggunakan Kamera Perangkat yang ukurannya disesuaikan secara otomatis. Khusus untuk unggah Pas Foto Santri berkemeja putih atau kerudung putih, tersedia fitur Studio Pas Foto untuk memilih dan mengganti warna latar belakang menjadi Background Merah untuk pendaftar SD, atau Background Biru untuk pendaftar SMP dan SMA sebelum diunggah ke aplikasi.`,
-      summaryPoints: [
-        'Opsi unggah berkas via "Pilih File" atau foto langsung via "Kamera" perangkat dengan kompresi ukuran otomatis.',
-        'Khusus Pas Foto Santri: fitur interaktif pilihan warna Background Merah (SD) dan Background Biru (SMP/SMA) sebelum upload.',
-        'Mendukung unggah Akta Kelahiran, Kartu Keluarga, KTP Orang Tua, dan Rapor Terakhir.'
-      ],
-      actionLabel: 'Coba Fitur Upload di Formulir',
-      actionType: 'pendaftaran'
-    },
-    {
-      id: 'adm-psb-300',
-      stepNumber: 4,
-      title: 'Tahap 3: Upload Bukti Transfer adm. PSB 300 & Nomor Urut Tes',
-      shortTitle: '4. Upload adm. PSB 300',
-      badge: 'BSI & No. Tes',
-      durationSec: 17,
-      narrationText: `Tahap ketiga dalam alur pendaftaran adalah Upload administrasi PSB 300. Klik tombol adm. PSB 300 untuk mengunggah bukti transfer biaya pendaftaran sebesar tiga ratus ribu rupiah ke rekening BSI ${PONDOK_ADM_BSI_NUMBER} atas nama ${PONDOK_ADM_BSI_HOLDER}. Setelah bukti transfer diunggah, sistem secara otomatis menerbitkan Nomor Urut Tes atau Ujian Masuk Anda. Apabila Anda belum sempat mengunggahnya saat mengisi formulir, Anda dapat mengunggahnya kapan saja melalui menu Cek Status Pendaftaran dan Kelulusan PSB.`,
-      summaryPoints: [
-        `Transfer Rp 300.000 ke Rekening Pondok BSI ${PONDOK_ADM_BSI_NUMBER} a.n. ${PONDOK_ADM_BSI_HOLDER}.`,
-        'Unggah bukti transfer melalui tombol "adm. PSB 300" (via File atau Kamera) untuk otomatis mendapatkan Nomor Urut Tes (contoh: TES-2027-001).',
-        'Tersinkronisasi penuh: bisa diunggah saat pendaftaran awal maupun menyusul di menu "Cek PSB".'
-      ],
-      actionLabel: 'Buka Upload adm. PSB 300 di Cek PSB',
-      actionType: 'cek'
-    },
-    {
-      id: 'unduh-jpeg-otomatis',
-      stepNumber: 5,
-      title: 'Unduh Otomatis 2 File JPEG Resmi (Formulir & Kartu Tes Masuk)',
-      shortTitle: '5. Unduh Otomatis 2 JPEG',
-      badge: 'Dokumen Resmi',
-      durationSec: 15,
-      narrationText: `Segera setelah tombol Kirim Formulir Pendaftaran PSB diklik, aplikasi secara otomatis membuat dan mengunduh dua file gambar berformat JPEG ke perangkat Anda. File JPEG pertama adalah Formulir Resmi Pendaftaran yang dilengkapi foto santri beserta daftar tautan berkas persyaratan yang dapat diklik. File JPEG kedua adalah Kartu Tes Masuk resmi yang dilengkapi foto santri dan nomor urut ujian masuk.`,
-      summaryPoints: [
-        'Otomatis mengunduh File JPEG 1: Formulir Resmi Pendaftaran PSB lengkap dengan pas foto santri & tautan berkas yang bisa diklik.',
-        'Otomatis mengunduh File JPEG 2: Kartu Tes Masuk PSB lengkap dengan foto santri, nomor pendaftaran, & nomor urut ujian.',
-        'Kedua file JPEG juga dapat diunduh ulang kapan saja di menu "Cek PSB".'
-      ],
-      actionLabel: 'Lihat Contoh Unduhan di Cek PSB',
-      actionType: 'cek'
-    },
-    {
-      id: 'cek-status-6-tahap',
-      stepNumber: 6,
-      title: 'Cek Status PSB, 6 Tahap Seleksi & Surat Kelulusan PDF',
-      shortTitle: '6. Cek Status & 6 Tahapan',
-      badge: 'Real-Time Tracker',
-      durationSec: 16,
-      narrationText: `Gunakan tombol Cek PSB untuk memantau perkembangan seleksi calon santri secara real-time menggunakan Nomor Pendaftaran, NIK, atau nomor WhatsApp. Anda dapat melihat posisi tahapan seleksi mulai dari Tahap 1 Data Masuk, Tahap 2 Verifikasi, Tahap 3 Upload adm. PSB 300, Tahap 4 Ujian dengan tanda ceklis verifikasi admin, Tahap 5 Penilaian, hingga Tahap 6 Pengumuman. Di halaman ini Anda juga dapat melihat nomor rekening BSI Virtual Account serta mengunduh Surat Kelulusan Resmi berformat PDF lengkap dengan foto santri.`,
-      summaryPoints: [
-        'Pantau 6 Tahapan Seleksi yang tersinkronisasi: 1. Data Masuk → 2. Verifikasi → 3. Upload adm. PSB 300 → 4. Ujian → 5. Penilaian → 6. Pengumuman.',
-        'Tanda ceklis selesai pada tahap "4. Ujian" menandakan bukti transfer adm. PSB 300 telah diverifikasi oleh Admin.',
-        'Unduh PDF Surat Kelulusan Resmi, JPEG Formulir Resmi, dan JPEG Kartu Tes Masuk.'
-      ],
-      actionLabel: 'Buka Menu Cek PSB Sekarang',
-      actionType: 'cek'
-    },
-    {
-      id: 'edit-formulir',
-      stepNumber: 7,
-      title: 'Edit Formulir & Pembaruan Berkas Persyaratan',
-      shortTitle: '7. Edit Formulir Santri',
-      badge: 'Pembaruan Data',
-      durationSec: 13,
-      narrationText: `Apabila terdapat kesalahan penulisan biodata atau ada berkas persyaratan yang perlu diperbaiki selama masa pendaftaran masih dibuka, klik tombol Edit Formulir pada bagian atas halaman. Cari data Anda menggunakan Nomor Pendaftaran atau NIK, lakukan perubahan data atau ganti berkas, lalu simpan pembaruan ke Supabase.`,
-      summaryPoints: [
-        'Klik tombol "Edit Formulir" dan masukkan Nomor Pendaftaran, NIK, atau Nomor WhatsApp.',
-        'Perbarui biodata santri atau unggah ulang berkas persyaratan yang perlu diperbaiki.',
-        'Dilengkapi konfirmasi keamanan sebelum memperbarui arsip data di Supabase.'
-      ],
-      actionLabel: 'Buka Menu Edit Formulir',
-      actionType: 'edit'
-    },
-    {
-      id: 'panel-admin',
-      stepNumber: 8,
-      title: 'Panel Administrasi Panitia PSB (Kelola Seluruh Fitur & Data)',
-      shortTitle: '8. Panel Admin Panitia',
-      badge: 'Akses Panitia',
-      durationSec: 17,
-      narrationText: `Khusus bagi Panitia PSB, klik logo Pondok Pesantren Trubus Iman di pojok kiri atas untuk membuka Panel Administrasi. Di dalam Panel Admin, panitia dapat mengatur waktu hitung mundur mulai dan berakhir pendaftaran, mengelola foto dan deskripsi Galeri, mengelola kartu Pengumuman, menyesuaikan kolom Formulir Pendaftaran, mengelola Info Tautan beserta thumbnail, mengatur profil kontak, peta Google Maps, dan media sosial resmi, serta memverifikasi data calon santri, menginput rekening BSI Virtual Account, memberikan ceklis verifikasi ujian, mengunduh PDF Surat Kelulusan, mengunduh dua file JPEG, dan mengirim pesan kelulusan langsung ke WhatsApp wali santri.`,
-      summaryPoints: [
-        'Akses dengan mengklik Logo Pondok Pesantren Trubus Iman di pojok kiri atas header.',
-        'Kelola penuh: Hitung Mundur Mulai/Berakhir Pendaftaran (WITA), Galeri, Pengumuman, Formulir, Info Tautan, Profil & Google Maps, serta Media Sosial.',
-        'Manajemen Santri: Input BSI-VA, Ceklis Verifikasi adm. PSB 300 & Ujian, tombol unduh PDF Surat Kelulusan, tombol WA Kelulusan, dan tombol unduh 2 file JPEG.'
-      ],
-      actionLabel: 'Buka Panel Admin PSB',
-      actionType: 'admin'
-    }
-  ];
+  const internalBundle = useMemo(
+    () => buildDynamicGuideChapters(config, scheduleState, persistenceMeta),
+    [
+      config,
+      scheduleState.phase,
+      scheduleState.openDateFormattedWita,
+      scheduleState.closeDateFormattedWita,
+      scheduleState.badgeLabel,
+      persistenceMeta
+    ]
+  );
+
+  const guideBundle = externalBundle || internalBundle;
+  const chapters = guideBundle.chapters;
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -197,18 +91,31 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
   const [speechRate, setSpeechRate] = useState<1 | 1.15>(1);
   const [progressPercent, setProgressPercent] = useState(0);
   const [animTick, setAnimTick] = useState(0);
+  const [justUpdatedNotice, setJustUpdatedNotice] = useState(false);
 
   const timerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  const currentChapter = chapters[currentIndex] || chapters[0];
+  const safeIndex = Math.min(currentIndex, Math.max(0, chapters.length - 1));
+  const currentChapter = chapters[safeIndex] || chapters[0];
 
-  // Subtle synthesized UI transition chime using Web Audio API
+  // Detect auto-updates and mark signature seen when modal is opened
+  useEffect(() => {
+    if (!isOpen) return;
+    if (hasGuideUpdate(guideBundle.guideSignature)) {
+      setJustUpdatedNotice(true);
+    }
+    markGuideSeen(guideBundle.guideSignature);
+    onGuideSeen?.(guideBundle.guideSignature);
+  }, [isOpen, guideBundle.guideSignature, onGuideSeen]);
+
   const playTransitionChime = useCallback(
     (freq1 = 523.25, freq2 = 659.25) => {
       if (isMuted) return;
       try {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (!AudioCtx) return;
         if (!audioCtxRef.current) {
           audioCtxRef.current = new AudioCtx();
@@ -259,9 +166,8 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     });
   }, [playMode, chapters.length]);
 
-  // Trigger voice narration & progress bar whenever chapter, isPlaying, isMuted, or speechRate changes
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || !currentChapter) {
       stopSpeech();
       return;
     }
@@ -279,14 +185,13 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     playTransitionChime();
     setProgressPercent(0);
 
-    const chapter = chapters[currentIndex];
-    const totalMs = (chapter.durationSec / speechRate) * 1000;
+    const totalMs = (currentChapter.durationSec / speechRate) * 1000;
     const startTime = Date.now();
     let speechFinished = false;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && !isMuted) {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(chapter.narrationText);
+      const utterance = new SpeechSynthesisUtterance(currentChapter.narrationText);
       utterance.lang = 'id-ID';
       utterance.rate = speechRate;
       utterance.pitch = 1.02;
@@ -319,7 +224,6 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
       const pct = Math.min(100, Math.round((elapsed / totalMs) * 100));
       setProgressPercent(pct);
 
-      // If muted or speechSynthesis didn't fire onend within duration + buffer, auto-advance
       const bufferMs = isMuted ? 300 : 4500;
       if (elapsed >= totalMs + bufferMs && !speechFinished) {
         speechFinished = true;
@@ -340,7 +244,9 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     };
   }, [
     isOpen,
-    currentIndex,
+    safeIndex,
+    currentChapter?.narrationText,
+    currentChapter?.durationSec,
     isPlaying,
     isMuted,
     speechRate,
@@ -349,7 +255,6 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     stopSpeech
   ]);
 
-  // Animation tick for visual demonstrations (cycles 0..3 every 1.2 seconds)
   useEffect(() => {
     if (!isOpen) return;
     const animInterval = window.setInterval(() => {
@@ -358,7 +263,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     return () => window.clearInterval(animInterval);
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !currentChapter) return null;
 
   const handleSelectChapter = (idx: number, modeOverride?: 'sequential' | 'single') => {
     stopSpeech();
@@ -385,6 +290,14 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     }
   };
 
+  const activeLevels =
+    config.formConfig?.availableLevels && config.formConfig.availableLevels.length > 0
+      ? config.formConfig.availableLevels
+      : ['SD / MI', 'SMP / MTs', 'SMA / MA'];
+  const galleryCount = (config.gallery || []).filter((g) => Boolean(g.imageUrl)).length;
+  const requiredDocsCount = config.formConfig?.requiredDocuments?.length || 5;
+  const timelineStages = config.timeline || [];
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto">
       <div className="relative w-full max-w-6xl bg-white rounded-2xl shadow-2xl border-2 border-[#C59B27] overflow-hidden my-auto max-h-[94vh] flex flex-col">
@@ -395,13 +308,19 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded-full bg-[#E5C158] text-[#06301E]">
                   Audio - Visual Animatif
                 </span>
-                <span className="text-xs text-emerald-100 font-medium hidden sm:inline">
-                  Panduan Interaktif PSB {config.academicYear}
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/40 text-emerald-100">
+                  <RefreshCw className="w-3 h-3 text-[#E5C158]" />
+                  Sinkron Otomatis · v{guideBundle.guideSignature}
                 </span>
+                {justUpdatedNotice && (
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-[#06301E] animate-pulse">
+                    Panduan Diperbarui Otomatis
+                  </span>
+                )}
               </div>
               <h2 className="text-base sm:text-lg font-extrabold leading-snug mt-0.5">
                 Petunjuk Penggunaan Aplikasi PSB {config.institutionName}
@@ -459,10 +378,30 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
           </div>
         </div>
 
-        {/* Main Split Layout: Left Chapter List (Pilihan Penjelasan) & Right Animated Audio-Visual Stage */}
+        {/* Auto-Update Synchronization Strip */}
+        <div className="px-5 py-2 bg-[#FDF8E7] border-b border-[#E5C158]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#06301E] shrink-0">
+          <div className="flex items-center gap-1.5 font-bold">
+            <RefreshCw className="w-3.5 h-3.5 text-[#0B4F32]" />
+            <span>
+              Panduan otomatis menyesuaikan pembaruan fitur & pengaturan terbaru ({guideBundle.activeCapabilityCount} modul aktif)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {guideBundle.updatedFeaturesSummary.slice(0, 3).map((item, idx) => (
+              <span
+                key={idx}
+                className="px-2 py-0.5 rounded-md bg-white border border-[#C59B27]/50 text-[10px] font-semibold text-[#0B4F32]"
+              >
+                {item}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Main Split Layout: Left Chapter List & Right Animated Audio-Visual Stage */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-stone-200">
-          {/* LEFT SIDEBAR: PILIHAN PENJELASAN FITUR (8 TOPIK) */}
-          <div className="lg:col-span-4 bg-[#F6F5F0] p-4 space-y-3 overflow-y-auto max-h-[38vh] lg:max-h-[72vh]">
+          {/* LEFT SIDEBAR: PILIHAN PENJELASAN FITUR */}
+          <div className="lg:col-span-4 bg-[#F6F5F0] p-4 space-y-3 overflow-y-auto max-h-[38vh] lg:max-h-[70vh]">
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B4F32]">
                 Daftar Pilihan Penjelasan ({chapters.length} Fitur)
@@ -474,8 +413,8 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
 
             <div className="space-y-2">
               {chapters.map((chap, idx) => {
-                const isActive = idx === currentIndex;
-                const isCompleted = idx < currentIndex;
+                const isActive = idx === safeIndex;
+                const isCompleted = idx < safeIndex;
                 return (
                   <button
                     key={chap.id}
@@ -572,7 +511,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                         />
                         <span
                           className={`w-1 bg-[#C59B27] rounded-full transition-all duration-300 ${
-                            animTick % 2 === 1 ? 'h-3' : 'h-1'
+                            animTick % 2 === 1 ? 'h-3' : 'h-1.5'
                           }`}
                         />
                         <span
@@ -597,7 +536,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
               </div>
 
               {/* ANIMATED VISUAL DEMONSTRATION CANVAS FOR EACH CHAPTER */}
-              <div className="relative rounded-2xl bg-gradient-to-br from-[#06301E] via-[#0B4F32] to-[#083B25] text-white p-5 sm:p-6 border-2 border-[#C59B27] shadow-lg overflow-hidden min-h-[230px] flex flex-col justify-center">
+              <div className="relative rounded-2xl bg-gradient-to-br from-[#06301E] via-[#0B4F32] to-[#083B25] text-white p-5 sm:p-6 border-2 border-[#C59B27] shadow-lg overflow-hidden min-h-[235px] flex flex-col justify-center">
                 {/* Step 1 Visual: WITA Clock, 3-Phase Countdown & Galeri */}
                 {currentChapter.stepNumber === 1 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -618,8 +557,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                             Fase 1: Waktu Mulai Pendaftaran
                           </div>
                           <div className="text-[11px] text-emerald-50">
-                            Tampil hitung mundur mulai · Publik hanya-baca (input dikunci kecuali
-                            Admin)
+                            Publik hanya-baca · Mulai: {scheduleState.openDateFormattedWita}
                           </div>
                         </div>
                         <div
@@ -633,7 +571,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                             Fase 2: Waktu Berakhir Pendaftaran
                           </div>
                           <div className="text-[11px] text-emerald-50">
-                            Otomatis menggantikan hitung mundur mulai · Input formulir dibuka
+                            Input formulir dibuka · Batas: {scheduleState.closeDateFormattedWita}
                           </div>
                         </div>
                         <div
@@ -647,7 +585,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                             Fase 3: &ldquo;Pendaftaran Berakhir&rdquo;
                           </div>
                           <div className="text-[11px] text-emerald-50">
-                            Tampil saat waktu berakhir tiba · Input publik ditutup kembali
+                            Tampil otomatis saat jadwal selesai · Input publik ditutup kembali
                           </div>
                         </div>
                       </div>
@@ -662,7 +600,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px] font-bold">
                         <div className="p-1.5 rounded bg-white/10 text-emerald-100">
-                          🖼️ Galeri di atas Pengumuman
+                          🖼️ {galleryCount} Galeri di atas Pengumuman
                         </div>
                         <div className="p-1.5 rounded bg-white/10 text-emerald-100">
                           📱 FB · IG · YT · TikTok · WA
@@ -682,7 +620,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                           Simulasi Pengisian Formulir PSB
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-[#0B4F32]">
-                          Auto-Save Supabase
+                          Auto-Save Permanen
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
@@ -705,8 +643,10 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                               : 'border-stone-200 bg-stone-50'
                           }`}
                         >
-                          <div className="text-[10px] text-stone-500">Jenjang & Kategori</div>
-                          <div className="font-bold text-[#0B4F32]">SMP / MTs (Putra)</div>
+                          <div className="text-[10px] text-stone-500">Jenjang Tersedia</div>
+                          <div className="font-bold text-[#0B4F32] truncate">
+                            {activeLevels.join(' · ')}
+                          </div>
                         </div>
                         <div
                           className={`p-2 rounded-lg border transition-all ${
@@ -740,7 +680,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                         </div>
                         <p className="text-[11px] text-emerald-50 leading-relaxed">
                           Setiap formulir yang dikirim otomatis memperoleh Nomor Pendaftaran Resmi
-                          (contoh: <strong>PSB-TI-2027-0001</strong>) dan nomor Rekening BSI-VA.
+                          (contoh: <strong>PSB-TI-2027-0001</strong>) dan Rekening BSI-VA.
                         </p>
                       </div>
                     </div>
@@ -789,13 +729,13 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                         <span>Upload via Kamera Perangkat & Auto-Resize</span>
                       </div>
                       <p className="text-emerald-50 leading-relaxed">
-                        Setiap kolom berkas persyaratan memiliki tombol <strong>Pilih File</strong>{' '}
-                        dan tombol <strong>Kamera</strong>. Foto dari kamera otomatis disesuaikan
-                        ukurannya (maks. 1280px) agar cepat diunggah.
+                        Terdapat <strong>{requiredDocsCount} jenis berkas aktif</strong> dengan
+                        tombol <strong>Pilih File</strong> dan <strong>Kamera</strong>. Foto dari
+                        kamera otomatis disesuaikan ukurannya agar cepat diunggah.
                       </p>
                       <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
                         <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          📸 <strong>Pas Foto Santri:</strong> Pilih Latar Merah / Biru otomatis
+                          📸 <strong>Pas Foto Santri:</strong> Latar Merah / Biru otomatis
                         </div>
                         <div className="p-2 rounded-lg bg-white/10 border border-white/15">
                           📄 <strong>Akta, KK, KTP, Rapor:</strong> PDF atau Kamera langsung
@@ -814,9 +754,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                           <CreditCard className="w-3.5 h-3.5" />
                           3. Upload adm. PSB 300
                         </span>
-                        <span className="text-xs font-extrabold text-[#0B4F32]">
-                          Rp 300.000
-                        </span>
+                        <span className="text-xs font-extrabold text-[#0B4F32]">Rp 300.000</span>
                       </div>
                       <div className="text-xs space-y-1">
                         <div>
@@ -906,13 +844,13 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                   </div>
                 )}
 
-                {/* Step 6 Visual: Cek Status PSB & 6 Tahap Seleksi */}
+                {/* Step 6 Visual: Cek Status PSB & Dynamic Timeline Stages */}
                 {currentChapter.stepNumber === 6 && (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-[#E5C158] flex items-center gap-1.5">
                         <Search className="w-4 h-4" />
-                        Sinkronisasi 6 Tahapan Seleksi Calon Santri - Santriwati
+                        Sinkronisasi {timelineStages.length} Tahapan Seleksi Calon Santri
                       </span>
                       <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 text-white">
                         BSI-VA & Surat Kelulusan PDF
@@ -920,25 +858,18 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                      {[
-                        '1. Data Masuk',
-                        '2. Verifikasi',
-                        '3. Upload adm. PSB 300',
-                        '4. Ujian (✓ Admin)',
-                        '5. Penilaian',
-                        '6. Pengumuman'
-                      ].map((label, idx) => {
-                        const highlighted = idx <= (animTick + 2);
+                      {timelineStages.map((st, idx) => {
+                        const highlighted = idx <= animTick + 2;
                         return (
                           <div
-                            key={label}
+                            key={st.id}
                             className={`p-2.5 rounded-xl border text-center transition-all ${
                               highlighted
                                 ? 'bg-[#E5C158] text-[#06301E] border-white font-extrabold shadow-sm'
                                 : 'bg-white/10 text-white/75 border-white/15 font-semibold'
                             }`}
                           >
-                            <div className="text-[11px] leading-tight">{label}</div>
+                            <div className="text-[11px] leading-tight line-clamp-2">{st.title}</div>
                           </div>
                         );
                       })}
@@ -946,8 +877,8 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-emerald-100">
                       <span>
-                        ✓ Ceklis pada <strong>4. Ujian</strong> aktif otomatis saat bukti transfer
-                        adm. PSB 300 diverifikasi Admin.
+                        ✓ Ceklis pada tahap <strong>Ujian</strong> aktif otomatis saat bukti
+                        transfer adm. PSB 300 diverifikasi Admin.
                       </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold">
                         <FileDown className="w-3.5 h-3.5" />
@@ -970,7 +901,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                       </div>
                       <div className="text-[11px] text-stone-600">
                         Ubah biodata atau ganti berkas persyaratan dengan konfirmasi keamanan
-                        sebelum menyimpan ulang ke Supabase.
+                        sebelum menyimpan ulang ke server & Supabase.
                       </div>
                     </div>
                     <div className="sm:col-span-6 space-y-2 text-xs">
@@ -980,56 +911,130 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                         </div>
                         <p className="text-[11px] text-emerald-50 leading-relaxed">
                           Fitur Edit Formulir dapat digunakan oleh pendaftar selama masa pendaftaran
-                          sedang dibuka, dan otomatis terkunci saat waktu pendaftaran berakhir.
+                          dibuka, dan otomatis terkunci saat waktu pendaftaran berakhir.
                         </p>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Step 8 Visual: Panel Admin Panitia PSB */}
+                {/* Step 8 Visual: Panel Admin PSB + Search, Filter, Pagination & Bulk Export Excel/PDF */}
                 {currentChapter.stepNumber === 8 && (
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
                     <div className="sm:col-span-7 space-y-2">
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5C158] text-[#06301E] text-xs font-extrabold">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Klik Logo Pesantren di Header → Buka Panel Admin</span>
+                        <span>Klik Logo Pesantren di Header → Otorisasi Panel Admin</span>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                        <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          ⏱️ Atur Hitung Mundur Mulai & Berakhir (WITA)
+                        <div
+                          className={`p-2 rounded-lg border transition-all ${
+                            animTick === 0
+                              ? 'bg-emerald-500/30 border-[#E5C158]'
+                              : 'bg-white/10 border-white/15'
+                          }`}
+                        >
+                          <Search className="w-3 h-3 inline mr-1 text-[#E5C158]" />
+                          Pencarian Cepat & Filter Multi-Kriteria
+                        </div>
+                        <div
+                          className={`p-2 rounded-lg border transition-all ${
+                            animTick === 1
+                              ? 'bg-emerald-500/30 border-[#E5C158]'
+                              : 'bg-white/10 border-white/15'
+                          }`}
+                        >
+                          <Filter className="w-3 h-3 inline mr-1 text-[#E5C158]" />
+                          Paginasi Tabel (10 / 25 / 50 baris)
                         </div>
                         <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          🖼️ Kelola Galeri & Kartu Pengumuman
+                          ⏱️ Hitung Mundur WITA, Galeri, Tautan & Maps
                         </div>
                         <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          🔗 Kelola Info Tautan, Profil, Sosmed & Maps
-                        </div>
-                        <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          🏦 Input BSI-VA & Ceklis Verifikasi Ujian
+                          🏦 Input BSI-VA & Ceklis Adm. PSB 300
                         </div>
                       </div>
                     </div>
 
-                    <div className="sm:col-span-5 bg-white text-stone-800 rounded-xl p-3.5 border-2 border-[#E5C158] space-y-2">
+                    <div className="sm:col-span-5 bg-white text-stone-800 rounded-xl p-3.5 border-2 border-[#E5C158] space-y-2.5">
                       <div className="text-[11px] font-extrabold text-[#0B4F32]">
-                        Tombol Aksi Cepat Tabel Santri:
+                        Ekspor Massal & Aksi Baris Santri:
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        <span className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1">
-                          <FileDown className="w-3 h-3" /> PDF
+                        <span
+                          className={`px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                            animTick === 2 ? 'ring-2 ring-[#C59B27] scale-105' : ''
+                          }`}
+                        >
+                          <FileSpreadsheet className="w-3 h-3" /> Excel (.xls)
                         </span>
-                        <span className="px-2.5 py-1 rounded-lg bg-[#25D366] text-white text-[11px] font-extrabold flex items-center gap-1">
-                          <MessageCircle className="w-3 h-3" /> WA
+                        <span
+                          className={`px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                            animTick === 3 ? 'ring-2 ring-[#C59B27] scale-105' : ''
+                          }`}
+                        >
+                          <FileDown className="w-3 h-3" /> PDF Massal
                         </span>
                         <span className="px-2.5 py-1 rounded-lg bg-[#0B4F32] text-white text-[11px] font-extrabold flex items-center gap-1">
-                          <ImageIcon className="w-3 h-3 text-[#E5C158]" /> JPEG
+                          <ImageIcon className="w-3 h-3 text-[#E5C158]" /> 2 JPEG
                         </span>
                       </div>
                       <p className="text-[10px] text-stone-600 leading-snug">
-                        Unduh Surat Kelulusan PDF, kirim info kelulusan ke WhatsApp, & unduh 2 JPEG
-                        (Formulir + Kartu Tes).
+                        Ekspor seluruh hasil filter atau pendaftar terpilih ke Microsoft Excel dan
+                        dokumen rekap PDF multi-halaman secara instan.
                       </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 9 Visual: Antrean WhatsApp API Resmi, Status "Sudah Dikirim" & Ketahanan Data */}
+                {currentChapter.stepNumber === 9 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                    <div className="sm:col-span-6 bg-white text-stone-800 rounded-xl p-3.5 border-2 border-[#E5C158] space-y-2">
+                      <div className="flex items-center justify-between border-b border-stone-200 pb-1.5">
+                        <span className="text-xs font-extrabold text-[#0B4F32] flex items-center gap-1.5">
+                          <Send className="w-3.5 h-3.5 text-[#25D366]" />
+                          Antrean WhatsApp API Resmi
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-[#0B4F32]">
+                          Meta / Gateway
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-[11px]">
+                        <div className="flex items-center justify-between p-1.5 rounded bg-stone-50 border border-stone-200">
+                          <span className="font-semibold">Aisyah Humaira Zahra</span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">
+                            ✓ Sudah Dikirim
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between p-1.5 rounded bg-stone-50 border border-stone-200">
+                          <span className="font-semibold">Muhammad Azzam Al-Fatih</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-extrabold text-[10px] transition-all ${
+                              animTick >= 2
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {animTick >= 2 ? '✓ Sudah Dikirim' : '⏳ Dalam Antrean'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-6 space-y-2 text-xs">
+                      <div className="p-3 rounded-xl bg-white/10 border border-white/25 space-y-1.5">
+                        <div className="font-extrabold text-[#E5C158] flex items-center gap-1.5">
+                          <Database className="w-4 h-4" />
+                          <span>Ketahanan Data Tetap Saat Update</span>
+                        </div>
+                        <p className="text-[11px] text-emerald-50 leading-relaxed">
+                          Seluruh data pendaftar, antrean WhatsApp, dan pengaturan disimpan dengan
+                          penulisan atomik server, cadangan bergulir otomatis (
+                          <strong>{persistenceMeta?.backupCount ?? 1}+ snapshot</strong>), serta
+                          fitur Unduh &amp; Pulihkan Database <code>.json</code> di Panel Admin.
+                        </p>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1039,7 +1044,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
               <div className="p-4 rounded-xl bg-[#FDF8E7] border border-[#E5C158] space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0B4F32]">
-                    Teks Narasi Audio-Visual
+                    Teks Narasi Audio-Visual (Tersinkronisasi Otomatis)
                   </span>
                   <span className="text-[11px] font-mono-tabular font-bold text-[#9A7409]">
                     {progressPercent}%
@@ -1078,10 +1083,8 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    handleSelectChapter(Math.max(0, currentIndex - 1))
-                  }
-                  disabled={currentIndex === 0}
+                  onClick={() => handleSelectChapter(Math.max(0, safeIndex - 1))}
+                  disabled={safeIndex === 0}
                   className="p-2 rounded-xl border border-stone-300 hover:bg-stone-100 disabled:opacity-40 text-stone-700 transition cursor-pointer"
                   title="Topik Sebelumnya"
                 >
@@ -1109,9 +1112,9 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    handleSelectChapter(Math.min(chapters.length - 1, currentIndex + 1))
+                    handleSelectChapter(Math.min(chapters.length - 1, safeIndex + 1))
                   }
-                  disabled={currentIndex === chapters.length - 1}
+                  disabled={safeIndex === chapters.length - 1}
                   className="p-2 rounded-xl border border-stone-300 hover:bg-stone-100 disabled:opacity-40 text-stone-700 transition cursor-pointer"
                   title="Topik Berikutnya"
                 >

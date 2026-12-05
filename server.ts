@@ -14,21 +14,16 @@ const __dirname = path.dirname(__filename);
 
 const DATA_DIR = path.resolve(__dirname, 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'psb-store.json');
+const BACKUP_STORE_PATH = path.resolve(DATA_DIR, 'psb-store.backup.json');
+const BACKUPS_DIR = path.resolve(DATA_DIR, 'backups');
 const SUPABASE_BUCKET_DIR = path.resolve(DATA_DIR, 'supabase-bucket');
+const REMOTE_STORE_SNAPSHOT_NAME = '_system/psb-full-store-snapshot.json';
+const STORE_SCHEMA_VERSION = 4;
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '2011';
+const ADMIN_PASSWORD = '2022';
 const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
 const DEFAULT_SUPABASE_BUCKET = process.env.SUPABASE_BUCKET_NAME || 'psb-trubus-iman-2027-2028';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-
-const DEFAULT_CLASSES = [
-  'I-A SD Putra',
-  'I-B SD Putri',
-  'VII-A SMP Putra',
-  'VII-B SMP Putri',
-  'X-A SMA Putra',
-  'X-B SMA Putri'
-];
 
 // Optional external Supabase Client if SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY are set
 let serverSupabase: SupabaseClient | null = null;
@@ -342,32 +337,6 @@ const DEFAULT_STORE = {
       waSentStatus: 'Belum Dikirim'
     }
   ],
-  teachers: [] as any[],
-  classes: [...DEFAULT_CLASSES],
-  activeStudents: [] as any[],
-  attendance: [] as any[],
-  schedules: [
-    {
-      id: 'sch-1',
-      day: 'Senin',
-      timeSlot: '07:30 - 09:00',
-      subject: 'Tahfidzul Qur’an (Ziyadah)',
-      className: 'VII-B SMP Putri',
-      teacherName: 'Ustadzah Pengampu Tahfizh',
-      room: 'Masjid Utama Sayap Putri'
-    },
-    {
-      id: 'sch-2',
-      day: 'Selasa',
-      timeSlot: '09:15 - 10:45',
-      subject: 'Bahasa Arab & Nahwu Shorof',
-      className: 'VII-A SMP Putra',
-      teacherName: 'Ustadz Pengampu Bahasa',
-      room: 'Ruang Kelas 7A'
-    }
-  ] as any[],
-  grades: [] as any[],
-  tahfizhLogs: [] as any[],
   whatsappConfig: {
     providerMode: 'manual_wa_me',
     apiUrl: process.env.WHATSAPP_API_URL || '',
@@ -378,254 +347,423 @@ const DEFAULT_STORE = {
   waQueue: [] as any[]
 };
 
-function loadStore() {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(STORE_PATH)) {
-      fs.writeFileSync(STORE_PATH, JSON.stringify(DEFAULT_STORE, null, 2), 'utf-8');
-      return structuredClone(DEFAULT_STORE);
-    }
-    const raw = fs.readFileSync(STORE_PATH, 'utf-8');
-    const parsed = JSON.parse(raw);
-    let needsSave = false;
+let lastRollingBackupAt = 0;
 
-    if (!parsed.config?.driveConfig?.connectedAdminEmail) {
-      parsed.config = {
-        ...DEFAULT_STORE.config,
-        ...parsed.config,
-        driveConfig: {
-          folderId: parsed.config?.driveConfig?.folderId || DEFAULT_SUPABASE_BUCKET,
-          folderName:
-            parsed.config?.driveConfig?.folderName === 'PSB_Trubus_Iman_2027_2028' ||
-            !parsed.config?.driveConfig?.folderName
-              ? DEFAULT_SUPABASE_BUCKET
-              : parsed.config.driveConfig.folderName,
-          connectedAdminEmail: SUPABASE_ADMIN_EMAIL,
-          lastSyncedAt: parsed.config?.driveConfig?.lastSyncedAt || ''
-        }
-      };
-      needsSave = true;
+function sanitizeStoreForRemoteSnapshot(store: any) {
+  const clone = structuredClone(store);
+  if (clone.whatsappConfig && typeof clone.whatsappConfig === 'object') {
+    clone.whatsappConfig = {
+      ...clone.whatsappConfig,
+      apiToken: '' // Never expose private gateway bearer token in public storage snapshot
+    };
+  }
+  return clone;
+}
+
+function writeAtomicJsonFile(filePath: string, data: any) {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  const jsonText = JSON.stringify(data, null, 2);
+  fs.writeFileSync(tmpPath, jsonText, 'utf-8');
+  fs.renameSync(tmpPath, filePath);
+}
+
+function createRollingSnapshotFile(store: any, force = false): string | null {
+  try {
+    const now = Date.now();
+    if (!force && now - lastRollingBackupAt < 30_000) {
+      return null;
     }
+    if (!fs.existsSync(BACKUPS_DIR)) {
+      fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+    }
+    const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
+    const snapshotPath = path.resolve(BACKUPS_DIR, `psb-store-${stamp}.json`);
+    writeAtomicJsonFile(snapshotPath, store);
+    lastRollingBackupAt = now;
+
+    // Retain the newest 15 rolling snapshots
+    const files = fs
+      .readdirSync(BACKUPS_DIR)
+      .filter((f) => f.startsWith('psb-store-') && f.endsWith('.json'))
+      .sort()
+      .reverse();
+    for (const stale of files.slice(15)) {
+      try {
+        fs.unlinkSync(path.resolve(BACKUPS_DIR, stale));
+      } catch {
+        // ignore cleanup error
+      }
+    }
+    return snapshotPath;
+  } catch (err) {
+    console.warn('Rolling snapshot warning:', err);
+    return null;
+  }
+}
+
+function tryReadValidStoreFile(filePath: string): any | null {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    if (!raw || !raw.trim()) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.config) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function recoverReadableStoreFromDisk(): { store: any | null; recoveredFrom?: string } {
+  const primary = tryReadValidStoreFile(STORE_PATH);
+  if (primary) {
+    return { store: primary };
+  }
+
+  // Primary exists but was corrupted — preserve forensic copy
+  if (fs.existsSync(STORE_PATH)) {
+    try {
+      const corruptStamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.copyFileSync(STORE_PATH, `${STORE_PATH}.corrupted.${corruptStamp}`);
+    } catch {
+      // ignore
+    }
+  }
+
+  const backup = tryReadValidStoreFile(BACKUP_STORE_PATH);
+  if (backup) {
+    console.warn('Primary psb-store.json unreadable — recovered automatically from psb-store.backup.json');
+    return { store: backup, recoveredFrom: BACKUP_STORE_PATH };
+  }
+
+  if (fs.existsSync(BACKUPS_DIR)) {
+    const snapshots = fs
+      .readdirSync(BACKUPS_DIR)
+      .filter((f) => f.startsWith('psb-store-') && f.endsWith('.json'))
+      .sort()
+      .reverse();
+    for (const snapName of snapshots) {
+      const snapPath = path.resolve(BACKUPS_DIR, snapName);
+      const parsed = tryReadValidStoreFile(snapPath);
+      if (parsed) {
+        console.warn(`Recovered automatically from rolling snapshot: ${snapName}`);
+        return { store: parsed, recoveredFrom: snapPath };
+      }
+    }
+  }
+
+  return { store: null };
+}
+
+/**
+ * Idempotent & non-destructive additive migration.
+ * Preserves all existing Admin settings, applicants (even if intentionally empty), and WA queues across code updates.
+ */
+function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
+  let changed = false;
+
+  if (!parsed._meta || typeof parsed._meta !== 'object') {
+    parsed._meta = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      appliedMigrations: [],
+      createdAt: new Date().toISOString(),
+      lastSavedAt: new Date().toISOString()
+    };
+    changed = true;
+  }
+  if (!Array.isArray(parsed._meta.appliedMigrations)) {
+    parsed._meta.appliedMigrations = [];
+    changed = true;
+  }
+  const applied = new Set<string>(parsed._meta.appliedMigrations);
+
+  // Migration 1: Ensure driveConfig & default subtitle
+  if (!parsed.config) {
+    parsed.config = structuredClone(DEFAULT_STORE.config);
+    changed = true;
+  }
+  if (!parsed.config.driveConfig?.connectedAdminEmail) {
+    parsed.config = {
+      ...DEFAULT_STORE.config,
+      ...parsed.config,
+      driveConfig: {
+        folderId: parsed.config?.driveConfig?.folderId || DEFAULT_SUPABASE_BUCKET,
+        folderName:
+          parsed.config?.driveConfig?.folderName === 'PSB_Trubus_Iman_2027_2028' ||
+          !parsed.config?.driveConfig?.folderName
+            ? DEFAULT_SUPABASE_BUCKET
+            : parsed.config.driveConfig.folderName,
+        connectedAdminEmail: SUPABASE_ADMIN_EMAIL,
+        lastSyncedAt: parsed.config?.driveConfig?.lastSyncedAt || ''
+      }
+    };
+    changed = true;
+  }
+  if (!applied.has('m1_subtitle_2027')) {
     if (
-      parsed.config?.institutionSubtitle === "Li Tahfizhil Qur'an & Pendidikan Islam Modern" ||
-      !parsed.config?.institutionSubtitle
+      parsed.config.institutionSubtitle === "Li Tahfizhil Qur'an & Pendidikan Islam Modern" ||
+      !parsed.config.institutionSubtitle
     ) {
       parsed.config.institutionSubtitle = "Berfikir Modern, Berakhlak Al-Qur'an";
-      needsSave = true;
+      changed = true;
     }
+    applied.add('m1_subtitle_2027');
+    changed = true;
+  }
 
-    // Automatically upgrade timeline to include "3. Upload adm. PSB 300" if missing
+  // Migration 2: Ensure 6-stage timeline includes "3. Upload adm. PSB 300" (only if missing)
+  if (!applied.has('m2_timeline_adm300')) {
     const hasAdmStage =
-      Array.isArray(parsed.config?.timeline) &&
+      Array.isArray(parsed.config.timeline) &&
       parsed.config.timeline.some(
         (st: any) =>
           st.title?.toLowerCase().includes('adm. psb 300') ||
           st.title?.toLowerCase().includes('upload adm')
       );
-    if (!hasAdmStage && parsed.config) {
-      parsed.config.timeline = DEFAULT_STORE.config.timeline;
-      needsSave = true;
+    if (!hasAdmStage) {
+      parsed.config.timeline = structuredClone(DEFAULT_STORE.config.timeline);
+      changed = true;
     }
+    applied.add('m2_timeline_adm300');
+    changed = true;
+  }
 
-    if (
-      !parsed.config?.socialLinks ||
-      !parsed.config.socialLinks.tiktokUrl ||
-      parsed.config.socialLinks.facebookUrl === 'https://facebook.com/trubusiman' ||
-      parsed.config.socialLinks.instagramUrl === 'https://instagram.com/trubusiman' ||
-      parsed.config.socialLinks.youtubeUrl === 'https://youtube.com/@trubusiman'
-    ) {
-      const prevSocial = parsed.config?.socialLinks || {};
-      parsed.config.socialLinks = {
-        ...DEFAULT_STORE.config.socialLinks,
-        ...prevSocial,
-        facebookUrl:
-          !prevSocial.facebookUrl || prevSocial.facebookUrl === 'https://facebook.com/trubusiman'
-            ? DEFAULT_STORE.config.socialLinks.facebookUrl
-            : prevSocial.facebookUrl,
-        facebookLabel:
-          prevSocial.facebookLabel || DEFAULT_STORE.config.socialLinks.facebookLabel,
-        instagramUrl:
-          !prevSocial.instagramUrl || prevSocial.instagramUrl === 'https://instagram.com/trubusiman'
-            ? DEFAULT_STORE.config.socialLinks.instagramUrl
-            : prevSocial.instagramUrl,
-        instagramLabel:
-          prevSocial.instagramLabel || DEFAULT_STORE.config.socialLinks.instagramLabel,
-        youtubeUrl:
-          !prevSocial.youtubeUrl || prevSocial.youtubeUrl === 'https://youtube.com/@trubusiman'
-            ? DEFAULT_STORE.config.socialLinks.youtubeUrl
-            : prevSocial.youtubeUrl,
-        youtubeLabel:
-          prevSocial.youtubeLabel || DEFAULT_STORE.config.socialLinks.youtubeLabel,
-        tiktokUrl: prevSocial.tiktokUrl || DEFAULT_STORE.config.socialLinks.tiktokUrl,
-        tiktokLabel: prevSocial.tiktokLabel || DEFAULT_STORE.config.socialLinks.tiktokLabel,
-        showTiktok: prevSocial.showTiktok !== undefined ? prevSocial.showTiktok : true
-      };
-      needsSave = true;
-    }
-    if (!parsed.config?.formConfig) {
-      parsed.config.formConfig = DEFAULT_STORE.config.formConfig;
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.config?.infoLinks)) {
-      parsed.config.infoLinks = [
-        {
-          id: 'link-1',
-          title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
-          url: 'https://trubusiman.sch.id',
-          description:
-            'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
-          thumbnailUrl:
-            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-        },
-        {
-          id: 'link-2',
-          title: 'Brosur & Rincian Biaya Pendidikan PSB 2027–2028',
-          url: 'https://trubusiman.sch.id',
-          description:
-            'Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.',
-          thumbnailUrl:
-            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-        },
-        {
-          id: 'link-3',
-          title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
-          url: 'https://wa.me/6285645375707',
-          description:
-            'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
-          thumbnailUrl:
-            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-        }
-      ];
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.config?.gallery)) {
-      parsed.config.gallery = DEFAULT_STORE.config.gallery;
-      needsSave = true;
-    }
-    if (Array.isArray(parsed.applicants)) {
-      parsed.applicants = parsed.applicants.map((a: any, idx: number) => {
-        const nextApp = {
-          ...a,
-          bsiVaNumber: a.bsiVaNumber || `90012027${String(idx + 1).padStart(4, '0')}`
-        };
-        if (nextApp.registrationNumber === 'PSB-TI-2027-0002' && !nextApp.examQueueNumber) {
-          nextApp.examQueueNumber = 'TES-2027-001';
-          nextApp.paymentProofUrl =
-            'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png';
-          nextApp.isPaymentVerified = true;
-          nextApp.currentStage = 4;
-          if (!(nextApp.documents || []).some((d: any) => d.docType === 'bukti_transfer_adm')) {
-            nextApp.documents = [
-              ...(nextApp.documents || []),
-              {
-                docType: 'bukti_transfer_adm',
-                label: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
-                fileName: 'Bukti_Transfer_BSI_300rb_Aisyah.jpg',
-                fileSize: 195000,
-                mimeType: 'image/jpeg',
-                uploadedAt: '2026-11-29T10:05:00.000Z'
-              }
-            ];
-          }
-          needsSave = true;
-        }
-        return nextApp;
-      });
-    }
-    if (!Array.isArray(parsed.supabaseFiles)) {
-      parsed.supabaseFiles = [];
-    }
-    if (!Array.isArray(parsed.teachers)) {
-      parsed.teachers = [];
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.classes) || parsed.classes.length === 0) {
-      parsed.classes = [...DEFAULT_CLASSES];
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.activeStudents)) {
-      parsed.activeStudents = [];
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.attendance)) {
-      parsed.attendance = [];
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.schedules)) {
-      parsed.schedules = DEFAULT_STORE.schedules;
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.grades)) {
-      parsed.grades = [];
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.tahfizhLogs)) {
-      parsed.tahfizhLogs = [];
-      needsSave = true;
-    }
-    if (!parsed.whatsappConfig) {
-      parsed.whatsappConfig = { ...DEFAULT_STORE.whatsappConfig };
-      needsSave = true;
-    }
-    if (!Array.isArray(parsed.waQueue)) {
-      parsed.waQueue = [];
-      needsSave = true;
-    }
-    // Auto-sync any 'Lulus Seleksi' applicant into activeStudents on load
-    if (Array.isArray(parsed.applicants)) {
-      for (const applicant of parsed.applicants) {
-        if (applicant.graduationStatus === 'Lulus Seleksi') {
-          const synced = syncGraduatedApplicantToMaster(parsed, applicant);
-          if (synced) needsSave = true;
-        }
+  // Migration 3: Upgrade legacy placeholder social links once, without overwriting custom admin links later
+  if (!applied.has('m3_social_defaults_2027')) {
+    const prevSocial = parsed.config.socialLinks || {};
+    parsed.config.socialLinks = {
+      ...DEFAULT_STORE.config.socialLinks,
+      ...prevSocial,
+      facebookUrl:
+        !prevSocial.facebookUrl || prevSocial.facebookUrl === 'https://facebook.com/trubusiman'
+          ? DEFAULT_STORE.config.socialLinks.facebookUrl
+          : prevSocial.facebookUrl,
+      facebookLabel: prevSocial.facebookLabel || DEFAULT_STORE.config.socialLinks.facebookLabel,
+      instagramUrl:
+        !prevSocial.instagramUrl || prevSocial.instagramUrl === 'https://instagram.com/trubusiman'
+          ? DEFAULT_STORE.config.socialLinks.instagramUrl
+          : prevSocial.instagramUrl,
+      instagramLabel: prevSocial.instagramLabel || DEFAULT_STORE.config.socialLinks.instagramLabel,
+      youtubeUrl:
+        !prevSocial.youtubeUrl || prevSocial.youtubeUrl === 'https://youtube.com/@trubusiman'
+          ? DEFAULT_STORE.config.socialLinks.youtubeUrl
+          : prevSocial.youtubeUrl,
+      youtubeLabel: prevSocial.youtubeLabel || DEFAULT_STORE.config.socialLinks.youtubeLabel,
+      tiktokUrl: prevSocial.tiktokUrl || DEFAULT_STORE.config.socialLinks.tiktokUrl,
+      tiktokLabel: prevSocial.tiktokLabel || DEFAULT_STORE.config.socialLinks.tiktokLabel,
+      showTiktok: prevSocial.showTiktok !== undefined ? prevSocial.showTiktok : true
+    };
+    applied.add('m3_social_defaults_2027');
+    changed = true;
+  }
+
+  // Migration 4: Ensure optional sub-objects exist additively
+  if (!parsed.config.formConfig) {
+    parsed.config.formConfig = structuredClone(DEFAULT_STORE.config.formConfig);
+    changed = true;
+  }
+  if (!Array.isArray(parsed.config.infoLinks)) {
+    parsed.config.infoLinks = [
+      {
+        id: 'link-1',
+        title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
+        url: 'https://trubusiman.sch.id',
+        description:
+          'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
+        thumbnailUrl:
+          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+      },
+      {
+        id: 'link-2',
+        title: 'Brosur & Rincian Biaya Pendidikan PSB 2027–2028',
+        url: 'https://trubusiman.sch.id',
+        description:
+          'Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.',
+        thumbnailUrl:
+          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+      },
+      {
+        id: 'link-3',
+        title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
+        url: 'https://wa.me/6285645375707',
+        description:
+          'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
+        thumbnailUrl:
+          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
       }
-    }
-    if (needsSave) {
-      saveStore(parsed);
-    }
-    return parsed;
-  } catch (err) {
-    console.error('Failed to read store, using default:', err);
-    return structuredClone(DEFAULT_STORE);
+    ];
+    changed = true;
+  }
+  if (!Array.isArray(parsed.config.gallery)) {
+    parsed.config.gallery = structuredClone(DEFAULT_STORE.config.gallery);
+    changed = true;
+  }
+  if (!Array.isArray(parsed.applicants)) {
+    parsed.applicants = [];
+    changed = true;
+  } else if (!applied.has('m4_applicants_va_and_wa_status')) {
+    parsed.applicants = parsed.applicants.map((a: any, idx: number) => ({
+      ...a,
+      bsiVaNumber: a.bsiVaNumber || `90012027${String(idx + 1).padStart(4, '0')}`,
+      waSentStatus: a.waSentStatus || 'Belum Dikirim'
+    }));
+    applied.add('m4_applicants_va_and_wa_status');
+    changed = true;
+  }
+  if (!Array.isArray(parsed.supabaseFiles)) {
+    parsed.supabaseFiles = [];
+    changed = true;
+  }
+  if (!parsed.whatsappConfig) {
+    parsed.whatsappConfig = { ...DEFAULT_STORE.whatsappConfig };
+    changed = true;
+  }
+  if (!Array.isArray(parsed.waQueue)) {
+    parsed.waQueue = [];
+    changed = true;
+  }
+
+  if (parsed._meta.schemaVersion !== STORE_SCHEMA_VERSION) {
+    parsed._meta.schemaVersion = STORE_SCHEMA_VERSION;
+    changed = true;
+  }
+  parsed._meta.appliedMigrations = Array.from(applied);
+
+  return { store: parsed, changed };
+}
+
+async function syncStoreSnapshotToRemoteSupabase(store: any) {
+  if (!serverSupabase) return;
+  try {
+    const bucketName = store?.config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    const sanitized = sanitizeStoreForRemoteSnapshot(store);
+    const buffer = Buffer.from(JSON.stringify(sanitized, null, 2), 'utf-8');
+    await serverSupabase.storage.from(bucketName).upload(REMOTE_STORE_SNAPSHOT_NAME, buffer, {
+      contentType: 'application/json',
+      upsert: true
+    });
+  } catch {
+    // Silent background remote backup sync
   }
 }
 
-function saveStore(store: any) {
+async function initPersistentStore() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const { store: localStore, recoveredFrom } = recoverReadableStoreFromDisk();
+  if (localStore) {
+    const { store: migrated, changed } = migrateStoreAdditive(localStore);
+    if (recoveredFrom || changed || !fs.existsSync(BACKUP_STORE_PATH)) {
+      saveStore(migrated, { forceSnapshot: true });
+    }
+    return;
+  }
+
+  // No local store found (e.g., clean container rebuild) — attempt auto-restore from external Supabase
+  if (serverSupabase) {
+    try {
+      const { data, error } = await serverSupabase.storage
+        .from(DEFAULT_SUPABASE_BUCKET)
+        .download(REMOTE_STORE_SNAPSHOT_NAME);
+      if (!error && data) {
+        const text = await data.text();
+        const remoteParsed = JSON.parse(text);
+        if (remoteParsed && remoteParsed.config) {
+          const { store: migrated } = migrateStoreAdditive(remoteParsed);
+          saveStore(migrated, { forceSnapshot: true });
+          console.log('Store auto-restored from external Supabase snapshot after rebuild.');
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('Remote Supabase auto-restore skipped:', err);
+    }
+  }
+
+  // Brand-new installation with no existing local or remote state
+  const { store: initial } = migrateStoreAdditive(structuredClone(DEFAULT_STORE));
+  saveStore(initial, { forceSnapshot: true });
+}
+
+function getPersistenceMeta(store: any) {
+  let backupCount = 0;
+  try {
+    if (fs.existsSync(BACKUPS_DIR)) {
+      backupCount = fs
+        .readdirSync(BACKUPS_DIR)
+        .filter((f) => f.startsWith('psb-store-') && f.endsWith('.json')).length;
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    schemaVersion: store?._meta?.schemaVersion || STORE_SCHEMA_VERSION,
+    lastSavedAt: store?._meta?.lastSavedAt || new Date().toISOString(),
+    backupCount,
+    supabaseRemoteConfigured: Boolean(serverSupabase),
+    totalApplicants: Array.isArray(store?.applicants) ? store.applicants.length : 0,
+    totalWaQueue: Array.isArray(store?.waQueue) ? store.waQueue.length : 0,
+    appliedMigrationsCount: Array.isArray(store?._meta?.appliedMigrations)
+      ? store._meta.appliedMigrations.length
+      : 0
+  };
+}
+
+function loadStore() {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf-8');
+    const { store: recovered, recoveredFrom } = recoverReadableStoreFromDisk();
+    if (!recovered) {
+      const { store: initial } = migrateStoreAdditive(structuredClone(DEFAULT_STORE));
+      saveStore(initial, { forceSnapshot: true });
+      return initial;
+    }
+
+    const { store: migrated, changed } = migrateStoreAdditive(recovered);
+    if (recoveredFrom || changed) {
+      saveStore(migrated, { forceSnapshot: Boolean(recoveredFrom) });
+    }
+    return migrated;
   } catch (err) {
-    console.error('Failed to write store:', err);
+    console.error('Failed to read store:', err);
+    const { store: fallback } = migrateStoreAdditive(structuredClone(DEFAULT_STORE));
+    return fallback;
   }
 }
 
-function hashPasswordScrypt(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
-}
-
-function verifyPasswordScrypt(password: string, storedHash: string): boolean {
-  const parts = String(storedHash || '').split(':');
-  if (parts.length !== 2) return false;
-  const [salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
+function saveStore(store: any, options: { forceSnapshot?: boolean } = {}) {
   try {
-    const derived = crypto.scryptSync(password, salt, 64);
-    const expected = Buffer.from(expectedHex, 'hex');
-    if (derived.length !== expected.length) return false;
-    return crypto.timingSafeEqual(derived, expected);
-  } catch {
-    return false;
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    store._meta = {
+      ...(store._meta || {}),
+      schemaVersion: STORE_SCHEMA_VERSION,
+      appliedMigrations: Array.isArray(store._meta?.appliedMigrations)
+        ? store._meta.appliedMigrations
+        : [],
+      createdAt: store._meta?.createdAt || new Date().toISOString(),
+      lastSavedAt: new Date().toISOString()
+    };
+
+    writeAtomicJsonFile(STORE_PATH, store);
+    writeAtomicJsonFile(BACKUP_STORE_PATH, store);
+    createRollingSnapshotFile(store, Boolean(options.forceSnapshot));
+    void syncStoreSnapshotToRemoteSupabase(store);
+  } catch (err) {
+    console.error('Failed to write store atomically:', err);
   }
 }
 
 interface AuthSessionPayload {
-  role: 'admin' | 'teacher';
+  role: 'admin';
   userId: string;
   username: string;
   fullName: string;
@@ -684,84 +822,6 @@ function parseAuthSession(req: express.Request): AuthSessionPayload | null {
 function verifyAdminHeader(req: express.Request): boolean {
   const session = parseAuthSession(req);
   return session?.role === 'admin';
-}
-
-function verifyStaffSession(req: express.Request): AuthSessionPayload | null {
-  const session = parseAuthSession(req);
-  if (session && (session.role === 'admin' || session.role === 'teacher')) {
-    return session;
-  }
-  return null;
-}
-
-function resolveDefaultClassForApplicant(applicant: any): string {
-  const levelUpper = String(applicant?.level || '').toUpperCase();
-  const gender = applicant?.gender === 'Putri' ? 'Putri' : 'Putra';
-  if (levelUpper.includes('SD')) {
-    return gender === 'Putri' ? 'I-B SD Putri' : 'I-A SD Putra';
-  }
-  if (levelUpper.includes('SMA') || levelUpper.includes('MA')) {
-    return gender === 'Putri' ? 'X-B SMA Putri' : 'X-A SMA Putra';
-  }
-  return gender === 'Putri' ? 'VII-B SMP Putri' : 'VII-A SMP Putra';
-}
-
-function syncGraduatedApplicantToMaster(store: any, applicant: any): boolean {
-  if (!applicant || applicant.graduationStatus !== 'Lulus Seleksi') return false;
-  if (!Array.isArray(store.activeStudents)) {
-    store.activeStudents = [];
-  }
-  const existingIdx = store.activeStudents.findIndex(
-    (s: any) =>
-      s.applicantId === applicant.id ||
-      s.registrationNumber === applicant.registrationNumber
-  );
-  const fotoDoc = (applicant.documents || []).find((d: any) => d.docType === 'foto');
-  const photoUrl = fotoDoc?.driveWebViewLink || fotoDoc?.localDataUrl || '';
-  const now = new Date().toISOString();
-
-  if (existingIdx !== -1) {
-    const prev = store.activeStudents[existingIdx];
-    const updated = {
-      ...prev,
-      fullName: applicant.fullName,
-      gender: applicant.gender || prev.gender,
-      level: applicant.level || prev.level,
-      parentName: applicant.parentName || prev.parentName,
-      whatsapp: applicant.whatsapp || prev.whatsapp,
-      photoUrl: photoUrl || prev.photoUrl,
-      updatedAt: now
-    };
-    const changed =
-      prev.fullName !== updated.fullName ||
-      prev.whatsapp !== updated.whatsapp ||
-      prev.photoUrl !== updated.photoUrl;
-    store.activeStudents[existingIdx] = updated;
-    return changed;
-  }
-
-  const nextSeq = String(store.activeStudents.length + 1).padStart(3, '0');
-  const className = resolveDefaultClassForApplicant(applicant);
-  const gender = applicant.gender === 'Putri' ? 'Putri' : 'Putra';
-  store.activeStudents.unshift({
-    id: `induk-${applicant.id}`,
-    applicantId: applicant.id,
-    nis: `TI-2027-${nextSeq}`,
-    registrationNumber: applicant.registrationNumber,
-    fullName: applicant.fullName,
-    gender,
-    level: applicant.level || 'SMP / MTs',
-    className,
-    dormitoryRoom: gender === 'Putri' ? 'Asrama Khadijah 1' : 'Asrama Al-Fatih 1',
-    halaqahName: gender === 'Putri' ? 'Halaqah Maryam' : 'Halaqah Zaid bin Tsabit',
-    parentName: applicant.parentName || '-',
-    whatsapp: applicant.whatsapp || '-',
-    photoUrl,
-    status: 'Aktif',
-    enrolledAt: now,
-    updatedAt: now
-  });
-  return true;
 }
 
 function isSafeExternalGatewayUrl(rawUrl: string): boolean {
@@ -881,20 +941,22 @@ function getPublicRegistrationWindowError(config: any): string | null {
 }
 
 async function startServer() {
+  await initPersistentStore();
   const app = express();
   app.use(express.json({ limit: '25mb' }));
 
-  // 1. Get synchronized PSB configuration & server time
+  // 1. Get synchronized PSB configuration, server time & persistence meta
   app.get('/api/config', (_req, res) => {
     const store = loadStore();
     res.json({
       config: store.config,
       serverTime: new Date().toISOString(),
-      totalApplicants: store.applicants.length
+      totalApplicants: store.applicants.length,
+      persistenceMeta: getPersistenceMeta(store)
     });
   });
 
-  // 2. Verify hidden Logo-Click Admin Password ('2011')
+  // 2. Verify hidden Logo-Click Admin Password ('2022')
   app.post('/api/admin/verify', (req, res) => {
     const { password } = req.body;
     if (String(password) === ADMIN_PASSWORD) {
@@ -917,159 +979,10 @@ async function startServer() {
     });
   });
 
-  // ============================================================================
-  // 2B. TEACHER AUTHENTICATION & ADMIN TEACHER ACCOUNT MANAGEMENT
-  // ============================================================================
-  app.get('/api/teacher/status', (_req, res) => {
-    const store = loadStore();
-    res.json({
-      hasTeachers: Array.isArray(store.teachers) && store.teachers.length > 0
-    });
-  });
-
-  app.post('/api/teacher/bootstrap', (req, res) => {
-    const store = loadStore();
-    if (Array.isArray(store.teachers) && store.teachers.length > 0) {
-      return res.status(403).json({
-        error: 'Akun guru sudah diaktivasi. Hubungi Admin Panitia PSB untuk mendaftarkan guru baru.'
-      });
-    }
-    const { username, password, fullName, subjectSpecialty, homeroomClass } = req.body || {};
-    const cleanUser = String(username || '').trim().toLowerCase();
-    const cleanName = String(fullName || '').trim();
-    if (!cleanUser || !password || String(password).length < 6 || !cleanName) {
-      return res.status(400).json({
-        error: 'Username, Nama Lengkap, dan Password (minimal 6 karakter) wajib diisi.'
-      });
-    }
-    const newTeacher = {
-      id: `teacher-${Date.now()}`,
-      username: cleanUser,
-      fullName: cleanName,
-      subjectSpecialty: String(subjectSpecialty || 'Tahfizh & Akademik').trim(),
-      homeroomClass: String(homeroomClass || '').trim(),
-      passwordHash: hashPasswordScrypt(String(password)),
-      createdAt: new Date().toISOString()
-    };
-    store.teachers = [newTeacher];
-    saveStore(store);
-
-    const token = signSessionToken({
-      role: 'teacher',
-      userId: newTeacher.id,
-      username: newTeacher.username,
-      fullName: newTeacher.fullName
-    });
-    const { passwordHash: _omit, ...publicTeacher } = newTeacher;
-    return res.status(201).json({
-      authenticated: true,
-      role: 'teacher',
-      token,
-      teacher: publicTeacher
-    });
-  });
-
-  app.post('/api/teacher/login', (req, res) => {
-    const store = loadStore();
-    const cleanUser = String(req.body?.username || '').trim().toLowerCase();
-    const rawPass = String(req.body?.password || '');
-    if (!cleanUser || !rawPass) {
-      return res.status(400).json({ error: 'Username dan password guru wajib diisi.' });
-    }
-    const teacher = (store.teachers || []).find(
-      (t: any) => String(t.username || '').toLowerCase() === cleanUser
-    );
-    if (!teacher || !verifyPasswordScrypt(rawPass, teacher.passwordHash)) {
-      return res.status(401).json({ error: 'Username atau password guru tidak valid.' });
-    }
-    const token = signSessionToken({
-      role: 'teacher',
-      userId: teacher.id,
-      username: teacher.username,
-      fullName: teacher.fullName
-    });
-    const { passwordHash: _omit, ...publicTeacher } = teacher;
-    return res.json({
-      authenticated: true,
-      role: 'teacher',
-      token,
-      teacher: publicTeacher
-    });
-  });
-
-  app.get('/api/admin/teachers', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Hanya Admin PSB yang dapat mengelola akun guru.' });
-    }
-    const store = loadStore();
-    const safeTeachers = (store.teachers || []).map(({ passwordHash: _omit, ...rest }: any) => rest);
-    res.json({ teachers: safeTeachers });
-  });
-
-  app.post('/api/admin/teachers', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Hanya Admin PSB yang dapat menambah/ubah guru.' });
-    }
-    const store = loadStore();
-    const { id, username, password, fullName, subjectSpecialty, homeroomClass } = req.body || {};
-    const cleanUser = String(username || '').trim().toLowerCase();
-    const cleanName = String(fullName || '').trim();
-    if (!cleanUser || !cleanName) {
-      return res.status(400).json({ error: 'Username dan Nama Lengkap Guru wajib diisi.' });
-    }
-    const existingIdx = (store.teachers || []).findIndex(
-      (t: any) => t.id === id || t.username === cleanUser
-    );
-    if (existingIdx !== -1) {
-      const existing = store.teachers[existingIdx];
-      if (password && String(password).length < 6) {
-        return res.status(400).json({ error: 'Password baru minimal 6 karakter.' });
-      }
-      store.teachers[existingIdx] = {
-        ...existing,
-        username: cleanUser,
-        fullName: cleanName,
-        subjectSpecialty: String(subjectSpecialty || existing.subjectSpecialty || 'Tahfizh & Akademik').trim(),
-        homeroomClass: String(homeroomClass ?? existing.homeroomClass ?? '').trim(),
-        passwordHash: password ? hashPasswordScrypt(String(password)) : existing.passwordHash
-      };
-      saveStore(store);
-      const { passwordHash: _omit, ...safeTeacher } = store.teachers[existingIdx];
-      return res.json({ teacher: safeTeacher });
-    }
-
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ error: 'Password awal guru minimal 6 karakter.' });
-    }
-    const created = {
-      id: `teacher-${Date.now()}`,
-      username: cleanUser,
-      fullName: cleanName,
-      subjectSpecialty: String(subjectSpecialty || 'Tahfizh & Akademik').trim(),
-      homeroomClass: String(homeroomClass || '').trim(),
-      passwordHash: hashPasswordScrypt(String(password)),
-      createdAt: new Date().toISOString()
-    };
-    store.teachers = [created, ...(store.teachers || [])];
-    saveStore(store);
-    const { passwordHash: _omit, ...safeTeacher } = created;
-    res.status(201).json({ teacher: safeTeacher });
-  });
-
-  app.delete('/api/admin/teachers/:id', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    store.teachers = (store.teachers || []).filter((t: any) => t.id !== req.params.id);
-    saveStore(store);
-    res.json({ success: true });
-  });
-
-  // 3. Update PSB Configuration (Protected by Password '2011')
+  // 3. Update PSB Configuration (Protected by Password '2022')
   app.put('/api/admin/config', (req, res) => {
     if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2011) tidak valid.' });
+      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2022) tidak valid.' });
     }
     const store = loadStore();
     const { config } = req.body;
@@ -1083,14 +996,15 @@ async function startServer() {
     saveStore(store);
     res.json({
       config: store.config,
-      serverTime: new Date().toISOString()
+      serverTime: new Date().toISOString(),
+      persistenceMeta: getPersistenceMeta(store)
     });
   });
 
-  // 4. Get all applicants for Admin Panel (Protected by Password '2011')
+  // 4. Get all applicants for Admin Panel (Protected by Password '2022')
   app.get('/api/admin/applicants', (req, res) => {
     if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2011) tidak valid.' });
+      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2022) tidak valid.' });
     }
     const store = loadStore();
     res.json({ applicants: store.applicants });
@@ -1193,9 +1107,6 @@ async function startServer() {
     };
 
     store.applicants.unshift(newApplicant);
-    if (newApplicant.graduationStatus === 'Lulus Seleksi') {
-      syncGraduatedApplicantToMaster(store, newApplicant);
-    }
     saveStore(store);
 
     res.status(201).json({
@@ -1306,10 +1217,6 @@ async function startServer() {
     };
 
     store.applicants[idx] = updatedApplicant;
-    // Auto-sync into Data Induk Santri Aktif when status becomes "Lulus Seleksi"
-    if (updatedApplicant.graduationStatus === 'Lulus Seleksi') {
-      syncGraduatedApplicantToMaster(store, updatedApplicant);
-    }
     saveStore(store);
 
     res.json({
@@ -1321,268 +1228,11 @@ async function startServer() {
   // 8. Delete applicant (Admin only)
   app.delete('/api/admin/applicants/:id', (req, res) => {
     if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2011) tidak valid.' });
+      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2022) tidak valid.' });
     }
     const store = loadStore();
     const { id } = req.params;
     store.applicants = store.applicants.filter((a: any) => a.id !== id);
-    saveStore(store);
-    res.json({ success: true });
-  });
-
-  // ============================================================================
-  // 8B. INTEGRASI DATA INDUK SANTRI & MODUL AKADEMIK KHUSUS GURU (ADMIN OR TEACHER)
-  // ============================================================================
-  app.get('/api/academic/overview', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Otorisasi Guru atau Admin diperlukan untuk mengakses modul akademik.' });
-    }
-    const store = loadStore();
-    let changed = false;
-    for (const appItem of store.applicants || []) {
-      if (appItem.graduationStatus === 'Lulus Seleksi') {
-        if (syncGraduatedApplicantToMaster(store, appItem)) changed = true;
-      }
-    }
-    if (changed) saveStore(store);
-
-    res.json({
-      students: store.activeStudents || [],
-      attendance: store.attendance || [],
-      schedules: store.schedules || [],
-      grades: store.grades || [],
-      tahfizhLogs: store.tahfizhLogs || [],
-      classes: store.classes || DEFAULT_CLASSES
-    });
-  });
-
-  app.post('/api/academic/sync-graduates', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    let syncedCount = 0;
-    for (const appItem of store.applicants || []) {
-      if (appItem.graduationStatus === 'Lulus Seleksi') {
-        if (syncGraduatedApplicantToMaster(store, appItem)) {
-          syncedCount++;
-        }
-      }
-    }
-    saveStore(store);
-    res.json({
-      syncedCount,
-      students: store.activeStudents || []
-    });
-  });
-
-  app.put('/api/academic/students/:id', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    const idx = (store.activeStudents || []).findIndex((s: any) => s.id === req.params.id);
-    if (idx === -1) {
-      return res.status(404).json({ error: 'Data induk santri tidak ditemukan.' });
-    }
-    const prev = store.activeStudents[idx];
-    const updates = req.body || {};
-    const updated = {
-      ...prev,
-      className: updates.className ?? prev.className,
-      dormitoryRoom: updates.dormitoryRoom ?? prev.dormitoryRoom,
-      halaqahName: updates.halaqahName ?? prev.halaqahName,
-      status: updates.status ?? prev.status,
-      nis: updates.nis ?? prev.nis,
-      updatedAt: new Date().toISOString()
-    };
-    if (updated.className && !store.classes.includes(updated.className)) {
-      store.classes.push(updated.className);
-    }
-    store.activeStudents[idx] = updated;
-    saveStore(store);
-    res.json({ student: updated });
-  });
-
-  app.post('/api/academic/attendance', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    const records = Array.isArray(req.body?.records) ? req.body.records : [];
-    const now = new Date().toISOString();
-
-    for (const rec of records) {
-      if (!rec.date || !rec.sessionName || !rec.studentId || !rec.status) continue;
-      const existingIdx = (store.attendance || []).findIndex(
-        (a: any) =>
-          a.date === rec.date &&
-          a.sessionName === rec.sessionName &&
-          a.studentId === rec.studentId
-      );
-      const nextRec = {
-        id: existingIdx !== -1 ? store.attendance[existingIdx].id : `att-${Date.now()}-${rec.studentId}`,
-        date: String(rec.date),
-        sessionName: rec.sessionName,
-        className: String(rec.className || ''),
-        studentId: String(rec.studentId),
-        studentName: String(rec.studentName || ''),
-        status: rec.status,
-        notes: String(rec.notes || ''),
-        recordedBy: session.fullName,
-        updatedAt: now
-      };
-      if (existingIdx !== -1) {
-        store.attendance[existingIdx] = nextRec;
-      } else {
-        store.attendance.unshift(nextRec);
-      }
-    }
-    saveStore(store);
-    res.json({ attendance: store.attendance });
-  });
-
-  app.post('/api/academic/schedules', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    const { id, day, timeSlot, subject, className, teacherName, room } = req.body || {};
-    if (!day || !timeSlot || !subject || !className) {
-      return res.status(400).json({ error: 'Hari, Jam, Mata Pelajaran, dan Kelas wajib diisi.' });
-    }
-    const item = {
-      id: id || `sch-${Date.now()}`,
-      day,
-      timeSlot: String(timeSlot).trim(),
-      subject: String(subject).trim(),
-      className: String(className).trim(),
-      teacherId: session.userId,
-      teacherName: String(teacherName || session.fullName).trim(),
-      room: String(room || 'Ruang Kelas').trim()
-    };
-    const existingIdx = (store.schedules || []).findIndex((s: any) => s.id === item.id);
-    if (existingIdx !== -1) {
-      store.schedules[existingIdx] = item;
-    } else {
-      store.schedules.unshift(item);
-    }
-    saveStore(store);
-    res.json({ schedule: item, schedules: store.schedules });
-  });
-
-  app.delete('/api/academic/schedules/:id', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    store.schedules = (store.schedules || []).filter((s: any) => s.id !== req.params.id);
-    saveStore(store);
-    res.json({ success: true });
-  });
-
-  app.post('/api/academic/grades', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    const { semester, studentId, studentName, className, subject, taskScore, midtermScore, finalScore, teacherNotes } =
-      req.body || {};
-    if (!semester || !studentId || !subject) {
-      return res.status(400).json({ error: 'Semester, Santri, dan Mata Pelajaran wajib diisi.' });
-    }
-    const t = Math.max(0, Math.min(100, Number(taskScore) || 0));
-    const m = Math.max(0, Math.min(100, Number(midtermScore) || 0));
-    const f = Math.max(0, Math.min(100, Number(finalScore) || 0));
-    const avg = Number(((t * 0.3 + m * 0.3 + f * 0.4)).toFixed(1));
-    const predicate = avg >= 90 ? 'A' : avg >= 80 ? 'B' : avg >= 70 ? 'C' : 'D';
-
-    const existingIdx = (store.grades || []).findIndex(
-      (g: any) =>
-        g.semester === semester &&
-        g.studentId === studentId &&
-        g.subject.toLowerCase() === String(subject).trim().toLowerCase()
-    );
-    const record = {
-      id: existingIdx !== -1 ? store.grades[existingIdx].id : `grd-${Date.now()}-${studentId}`,
-      semester: String(semester),
-      studentId: String(studentId),
-      studentName: String(studentName || ''),
-      className: String(className || ''),
-      subject: String(subject).trim(),
-      taskScore: t,
-      midtermScore: m,
-      finalScore: f,
-      averageScore: avg,
-      predicate,
-      teacherNotes: String(teacherNotes || '').trim(),
-      recordedBy: session.fullName,
-      updatedAt: new Date().toISOString()
-    };
-    if (existingIdx !== -1) {
-      store.grades[existingIdx] = record;
-    } else {
-      store.grades.unshift(record);
-    }
-    saveStore(store);
-    res.json({ grade: record, grades: store.grades });
-  });
-
-  app.post('/api/academic/tahfizh', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    const {
-      date,
-      studentId,
-      studentName,
-      halaqahName,
-      category,
-      juzNumber,
-      surahAndVerses,
-      fluencyGrade,
-      tajwidScore,
-      teacherNotes
-    } = req.body || {};
-    if (!studentId || !surahAndVerses) {
-      return res.status(400).json({ error: 'Santri dan Surah/Ayat setoran wajib diisi.' });
-    }
-    const record = {
-      id: `thf-${Date.now()}`,
-      date: String(date || new Date().toISOString().slice(0, 10)),
-      studentId: String(studentId),
-      studentName: String(studentName || ''),
-      halaqahName: String(halaqahName || ''),
-      category: category === "Muraja'ah (Mengulang)" ? "Muraja'ah (Mengulang)" : 'Ziyadah (Hafalan Baru)',
-      juzNumber: Math.max(1, Math.min(30, Number(juzNumber) || 30)),
-      surahAndVerses: String(surahAndVerses).trim(),
-      fluencyGrade: fluencyGrade || 'Jayyid Jiddan',
-      tajwidScore: Math.max(0, Math.min(100, Number(tajwidScore) || 85)),
-      teacherNotes: String(teacherNotes || '').trim(),
-      recordedBy: session.fullName,
-      createdAt: new Date().toISOString()
-    };
-    store.tahfizhLogs.unshift(record);
-    saveStore(store);
-    res.status(201).json({ log: record, tahfizhLogs: store.tahfizhLogs });
-  });
-
-  app.delete('/api/academic/tahfizh/:id', (req, res) => {
-    const session = verifyStaffSession(req);
-    if (!session) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
-    const store = loadStore();
-    store.tahfizhLogs = (store.tahfizhLogs || []).filter((t: any) => t.id !== req.params.id);
     saveStore(store);
     res.json({ success: true });
   });
@@ -1896,6 +1546,120 @@ async function startServer() {
     }
     saveStore(store);
     res.json({ queue: store.waQueue });
+  });
+
+  // ============================================================================
+  // 8D. KETAHANAN DATA & CADANGAN DATABASE (EXPORT / RESTORE ADMIN ONLY)
+  // ============================================================================
+  app.get('/api/admin/backup/meta', (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak.' });
+    }
+    const store = loadStore();
+    res.json({ persistenceMeta: getPersistenceMeta(store) });
+  });
+
+  app.get('/api/admin/backup/export', (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak: Password Admin tidak valid.' });
+    }
+    const store = loadStore();
+    // Create an immediate rolling snapshot on disk before exporting
+    createRollingSnapshotFile(store, true);
+    const safeBackup = sanitizeStoreForRemoteSnapshot(store);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      schemaVersion: STORE_SCHEMA_VERSION,
+      institutionName: store.config?.institutionName || 'Pondok Pesantren Trubus Iman',
+      data: safeBackup
+    };
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="PSB_TrubusIman_Backup_${dateStamp}.json"`
+    );
+    res.json(payload);
+  });
+
+  app.post('/api/admin/backup/restore', (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak: Password Admin tidak valid.' });
+    }
+    const currentStore = loadStore();
+    const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+    const rawBackup = req.body?.backup?.data || req.body?.backup;
+
+    if (!rawBackup || typeof rawBackup !== 'object' || !rawBackup.config) {
+      return res.status(400).json({
+        error: 'Format file cadangan (.json) tidak valid atau tidak memuat data PSB.'
+      });
+    }
+
+    // Always create a forensic pre-restore rolling backup on disk
+    createRollingSnapshotFile(currentStore, true);
+
+    let nextStore: any;
+    let addedApplicants = 0;
+
+    if (mode === 'replace') {
+      const preservedToken = currentStore.whatsappConfig?.apiToken || '';
+      nextStore = structuredClone(rawBackup);
+      nextStore.whatsappConfig = {
+        ...DEFAULT_STORE.whatsappConfig,
+        ...(rawBackup.whatsappConfig || {}),
+        apiToken: rawBackup.whatsappConfig?.apiToken || preservedToken
+      };
+      addedApplicants = Array.isArray(nextStore.applicants) ? nextStore.applicants.length : 0;
+    } else {
+      nextStore = structuredClone(currentStore);
+      const existingApplicants = Array.isArray(nextStore.applicants) ? nextStore.applicants : [];
+      const existingIds = new Set(existingApplicants.map((a: any) => a.id));
+      const existingRegNums = new Set(existingApplicants.map((a: any) => a.registrationNumber));
+
+      const incomingApplicants = Array.isArray(rawBackup.applicants) ? rawBackup.applicants : [];
+      for (const item of incomingApplicants) {
+        if (!item?.id) continue;
+        if (!existingIds.has(item.id) && !existingRegNums.has(item.registrationNumber)) {
+          existingApplicants.push(item);
+          existingIds.add(item.id);
+          if (item.registrationNumber) existingRegNums.add(item.registrationNumber);
+          addedApplicants++;
+        }
+      }
+      nextStore.applicants = existingApplicants;
+
+      const existingQueueIds = new Set((nextStore.waQueue || []).map((q: any) => q.id));
+      const incomingQueue = Array.isArray(rawBackup.waQueue) ? rawBackup.waQueue : [];
+      for (const q of incomingQueue) {
+        if (q?.id && !existingQueueIds.has(q.id)) {
+          nextStore.waQueue.push(q);
+          existingQueueIds.add(q.id);
+        }
+      }
+
+      const existingFileIds = new Set((nextStore.supabaseFiles || []).map((f: any) => f.id));
+      const incomingFiles = Array.isArray(rawBackup.supabaseFiles) ? rawBackup.supabaseFiles : [];
+      for (const f of incomingFiles) {
+        if (f?.id && !existingFileIds.has(f.id)) {
+          nextStore.supabaseFiles.push(f);
+          existingFileIds.add(f.id);
+        }
+      }
+    }
+
+    const { store: migrated } = migrateStoreAdditive(nextStore);
+    saveStore(migrated, { forceSnapshot: true });
+
+    res.json({
+      success: true,
+      mode,
+      addedApplicants,
+      config: migrated.config,
+      applicants: migrated.applicants,
+      waQueue: migrated.waQueue,
+      persistenceMeta: getPersistenceMeta(migrated)
+    });
   });
 
   // ============================================================================

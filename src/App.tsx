@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   SquarePen,
   Pencil,
@@ -23,16 +23,24 @@ import {
   X,
   PlayCircle
 } from 'lucide-react';
-import { GalleryItem, PSBConfig, TimelineStage } from './types';
+import { GalleryItem, PersistenceMetaSummary, PSBConfig, TimelineStage } from './types';
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
 import { AudioVisualGuideModal } from './components/AudioVisualGuideModal';
 import { initSupabaseConnection } from './services/supabaseStorageService';
-import { fetchPSBConfig, DEFAULT_PSB_CONFIG } from './services/psbApiService';
+import { fetchPSBConfigBundle, DEFAULT_PSB_CONFIG } from './services/psbApiService';
 import { getRegistrationCountdownState } from './utils/registrationSchedule';
+import {
+  buildDynamicGuideChapters,
+  hasGuideUpdate,
+  markGuideSeen
+} from './utils/guideEngine';
 
 export default function App() {
   const [config, setConfig] = useState<PSBConfig>(DEFAULT_PSB_CONFIG);
+  const [persistenceMeta, setPersistenceMeta] = useState<PersistenceMetaSummary | undefined>(
+    undefined
+  );
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
@@ -40,14 +48,16 @@ export default function App() {
   const [lastRegisteredNumber, setLastRegisteredNumber] = useState<string | null>(null);
   const [logoImgError, setLogoImgError] = useState(false);
   const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
+  const [seenGuideTick, setSeenGuideTick] = useState(0);
 
   // Real-Time WITA Clock & Countdown State
   const [nowTime, setNowTime] = useState<Date>(() => new Date());
 
   useEffect(() => {
     initSupabaseConnection();
-    fetchPSBConfig().then((cfg) => {
+    fetchPSBConfigBundle().then(({ config: cfg, persistenceMeta: meta }) => {
       setConfig(cfg);
+      if (meta) setPersistenceMeta(meta);
     });
   }, []);
 
@@ -88,6 +98,29 @@ export default function App() {
   // Compute 3-phase registration schedule & countdown state (upcoming -> open -> ended)
   const scheduleState = getRegistrationCountdownState(config, nowTime);
 
+  // Automatically synchronize Audio-Visual Guide whenever app code or config updates
+  const guideBundle = useMemo(
+    () => buildDynamicGuideChapters(config, scheduleState, persistenceMeta),
+    [
+      config,
+      scheduleState.phase,
+      scheduleState.openDateFormattedWita,
+      scheduleState.closeDateFormattedWita,
+      scheduleState.badgeLabel,
+      persistenceMeta
+    ]
+  );
+
+  const guideHasUpdate = useMemo(
+    () => hasGuideUpdate(guideBundle.guideSignature),
+    [guideBundle.guideSignature, seenGuideTick]
+  );
+
+  const handleGuideSeen = useCallback((sig: string) => {
+    markGuideSeen(sig);
+    setSeenGuideTick((prev) => prev + 1);
+  }, []);
+
   const renderTimelineIcon = (iconName: TimelineStage['iconName']) => {
     const iconProps = { className: 'w-5 h-5 text-[#B68D1C]' };
     switch (iconName) {
@@ -121,7 +154,7 @@ export default function App() {
       {/* 1. DYNAMIC HEADER (Adopting Al-Muqoddasah layout with Trubus Iman Green & Gold identity) */}
       <header className="sticky top-0 z-30 bg-white border-b border-stone-200/90 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
-          {/* Left Brand Zone: Secret Logo-Click Admin Trigger (Password: 2011) */}
+          {/* Left Brand Zone: Secret Logo-Click Admin Trigger (Password: 2022) */}
           <div className="flex items-center gap-3.5">
             <button
               type="button"
@@ -279,12 +312,18 @@ export default function App() {
             </div>
 
             {/* Button 4: Petunjuk Penggunaan Aplikasi (Audio-Visual Animatif) */}
-            <div className="pt-1.5">
+            <div className="relative pt-1.5">
+              {guideHasUpdate && (
+                <span className="absolute -top-1 right-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#0B4F32] text-[#E5C158] border border-[#E5C158] shadow-2xs">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                  Diperbarui
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setIsGuideModalOpen(true)}
                 className="px-3.5 py-2.5 rounded-xl bg-[#FDF8E7] hover:bg-[#f7ecc6] text-[#06301E] border border-[#C59B27] text-xs sm:text-sm font-extrabold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-2xs"
-                title="Petunjuk Penggunaan Aplikasi Secara Audio-Visual Animatif"
+                title="Petunjuk Penggunaan Aplikasi Secara Audio-Visual Animatif (Otomatis Tersinkronisasi)"
               >
                 <PlayCircle className="w-4 h-4 text-[#0B4F32]" />
                 <span>Petunjuk Audio-Visual</span>
@@ -322,6 +361,11 @@ export default function App() {
                 >
                   <PlayCircle className="w-4 h-4 text-[#0B4F32]" />
                   <span>Panduan Audio-Visual Animatif Penggunaan Aplikasi</span>
+                  {guideHasUpdate && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#0B4F32] text-[#E5C158] text-[10px] font-extrabold">
+                      Update v{guideBundle.guideSignature}
+                    </span>
+                  )}
                 </button>
 
                 {lastRegisteredNumber && (
@@ -1061,9 +1105,11 @@ export default function App() {
           setIsAdminModalOpen(false);
         }}
         config={config}
+        persistenceMeta={persistenceMeta}
+        onPersistenceMetaUpdated={(meta) => setPersistenceMeta(meta)}
         onConfigUpdated={(newCfg) => {
           setConfig(newCfg);
-          showToast('Konfigurasi PSB Pondok Pesantren Trubus Iman berhasil diperbarui.');
+          showToast('Konfigurasi PSB & Panduan Audio-Visual otomatis diperbarui.');
         }}
       />
 
@@ -1072,6 +1118,9 @@ export default function App() {
         onClose={() => setIsGuideModalOpen(false)}
         config={config}
         scheduleState={scheduleState}
+        persistenceMeta={persistenceMeta}
+        guideBundle={guideBundle}
+        onGuideSeen={handleGuideSeen}
         onOpenFeatureModal={(nextMode) => setModalMode(nextMode)}
         onOpenAdminModal={() => setIsAdminModalOpen(true)}
       />

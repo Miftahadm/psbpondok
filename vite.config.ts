@@ -1,11 +1,52 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+/**
+ * Automatically computes a deterministic build fingerprint across the source codebase
+ * whenever the application is built or the server restarts after an update.
+ * This ensures the Audio-Visual Guide automatically detects application updates.
+ */
+function computeSourceFingerprint(): string {
+  const hash = crypto.createHash('sha1');
+  const targets = [
+    path.resolve(__dirname, 'package.json'),
+    path.resolve(__dirname, 'server.ts'),
+    path.resolve(__dirname, 'src')
+  ];
+
+  const walkAndHash = (targetPath: string) => {
+    if (!fs.existsSync(targetPath)) return;
+    const stat = fs.statSync(targetPath);
+    if (stat.isDirectory()) {
+      const entries = fs.readdirSync(targetPath).sort();
+      for (const entry of entries) {
+        if (entry === 'node_modules' || entry === 'dist') continue;
+        walkAndHash(path.join(targetPath, entry));
+      }
+    } else if (stat.isFile()) {
+      hash.update(path.relative(__dirname, targetPath));
+      hash.update(String(stat.size));
+      hash.update(String(Math.floor(stat.mtimeMs)));
+    }
+  };
+
+  for (const t of targets) {
+    walkAndHash(t);
+  }
+  return hash.digest('hex').slice(0, 10);
+}
+
 export default defineConfig(() => {
+  const buildFingerprint = computeSourceFingerprint();
+
   return {
+    define: {
+      __PSB_BUILD_FINGERPRINT__: JSON.stringify(buildFingerprint),
+    },
     plugins: [
       react(),
       tailwindcss(),

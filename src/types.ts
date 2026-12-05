@@ -173,99 +173,13 @@ export interface WhatsAppQueueItem {
   sentAt?: string;
 }
 
-export interface TeacherAccountPublic {
-  id: string;
-  username: string;
-  fullName: string;
-  subjectSpecialty: string;
-  homeroomClass?: string;
-  createdAt: string;
-}
-
-export interface ActiveStudentRecord {
-  id: string;
-  applicantId?: string;
-  nis: string;
-  registrationNumber: string;
-  fullName: string;
-  gender: 'Putra' | 'Putri';
-  level: string;
-  className: string;
-  dormitoryRoom: string;
-  halaqahName: string;
-  parentName: string;
-  whatsapp: string;
-  photoUrl?: string;
-  status: 'Aktif' | 'Cuti' | 'Mutasi';
-  enrolledAt: string;
-  updatedAt: string;
-}
-
-export type AttendanceStatus = 'Hadir' | 'Izin' | 'Sakit' | 'Alpha';
-
-export interface AttendanceRecord {
-  id: string;
-  date: string; // YYYY-MM-DD (WITA)
-  sessionName: 'KBM Pagi' | 'Halaqah Tahfizh' | 'KBM Siang' | 'Sholat Berjamaah';
-  className: string;
-  studentId: string;
-  studentName: string;
-  status: AttendanceStatus;
-  notes?: string;
-  recordedBy: string;
-  updatedAt: string;
-}
-
-export interface TeachingScheduleItem {
-  id: string;
-  day: 'Senin' | 'Selasa' | 'Rabu' | 'Kamis' | 'Jumat' | 'Sabtu';
-  timeSlot: string;
-  subject: string;
-  className: string;
-  teacherId?: string;
-  teacherName: string;
-  room: string;
-}
-
-export interface AcademicGradeRecord {
-  id: string;
-  semester: string;
-  studentId: string;
-  studentName: string;
-  className: string;
-  subject: string;
-  taskScore: number;
-  midtermScore: number;
-  finalScore: number;
-  averageScore: number;
-  predicate: 'A' | 'B' | 'C' | 'D';
-  teacherNotes?: string;
-  recordedBy: string;
-  updatedAt: string;
-}
-
-export interface TahfizhLogRecord {
-  id: string;
-  date: string; // YYYY-MM-DD (WITA)
-  studentId: string;
-  studentName: string;
-  halaqahName: string;
-  category: 'Ziyadah (Hafalan Baru)' | "Muraja'ah (Mengulang)";
-  juzNumber: number;
-  surahAndVerses: string;
-  fluencyGrade: 'Mumtaz' | 'Jayyid Jiddan' | 'Jayyid' | 'Maqbul';
-  tajwidScore: number;
-  teacherNotes?: string;
-  recordedBy: string;
-  createdAt: string;
-}
-
-export interface AcademicOverviewPayload {
-  students: ActiveStudentRecord[];
-  attendance: AttendanceRecord[];
-  schedules: TeachingScheduleItem[];
-  grades: AcademicGradeRecord[];
-  tahfizhLogs: TahfizhLogRecord[];
-  classes: string[];
+export interface PersistenceMetaSummary {
+  schemaVersion?: number;
+  lastSavedAt?: string;
+  backupCount?: number;
+  supabaseRemoteConfigured?: boolean;
+  totalApplicants?: number;
+  totalWaQueue?: number;
+  appliedMigrationsCount?: number;
 }
 

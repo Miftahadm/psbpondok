@@ -1,13 +1,7 @@
 import {
-  AcademicGradeRecord,
-  AcademicOverviewPayload,
-  ActiveStudentRecord,
-  AttendanceRecord,
+  PersistenceMetaSummary,
   PSBConfig,
   SantriApplicant,
-  TahfizhLogRecord,
-  TeacherAccountPublic,
-  TeachingScheduleItem,
   WhatsAppApiPublicConfig,
   WhatsAppProviderMode,
   WhatsAppQueueItem
@@ -21,44 +15,35 @@ import {
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
 
 const CONFIG_STORAGE_KEY = 'psb_trubus_iman_config_v5';
+const LEGACY_CONFIG_KEYS = [
+  'psb_trubus_iman_config_v4',
+  'psb_trubus_iman_config_v3',
+  'psb_trubus_iman_config_v2',
+  'psb_trubus_iman_config_v1'
+];
 const APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_applicants_v2';
-const ACADEMIC_STORAGE_KEY = 'psb_trubus_iman_academic_v1';
+const LEGACY_APPLICANTS_KEYS = ['psb_trubus_iman_applicants_v1'];
 const WA_QUEUE_STORAGE_KEY = 'psb_trubus_iman_wa_queue_v1';
 const WA_CONFIG_STORAGE_KEY = 'psb_trubus_iman_wa_cfg_v1';
-const DEFAULT_ADMIN_PIN = '2011';
+const DEFAULT_ADMIN_PIN = '2022';
 
-// Strictly in-memory session storage (never written to localStorage/sessionStorage)
-interface InMemoryStaffSession {
-  role: 'admin' | 'teacher' | null;
+// Strictly in-memory admin session storage (never written to localStorage/sessionStorage)
+interface InMemoryAdminSession {
   token: string;
   adminPassword: string;
-  teacher: TeacherAccountPublic | null;
 }
 
-const staffSession: InMemoryStaffSession = {
-  role: null,
+const adminSession: InMemoryAdminSession = {
   token: '',
-  adminPassword: '',
-  teacher: null
+  adminPassword: ''
 };
-
-export function getCurrentStaffSession(): InMemoryStaffSession {
-  return { ...staffSession };
-}
-
-export function logoutStaffSession(): void {
-  staffSession.role = null;
-  staffSession.token = '';
-  staffSession.adminPassword = '';
-  staffSession.teacher = null;
-}
 
 function getStaffHeaders(explicitAdminPassword?: string): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (staffSession.token) {
-    headers['Authorization'] = `Bearer ${staffSession.token}`;
+  if (adminSession.token) {
+    headers['Authorization'] = `Bearer ${adminSession.token}`;
   }
-  const pin = explicitAdminPassword || staffSession.adminPassword;
+  const pin = explicitAdminPassword || adminSession.adminPassword;
   if (pin) {
     headers['x-admin-password'] = pin;
   }
@@ -472,6 +457,15 @@ function getLocalConfig(): PSBConfig {
     if (raw) {
       return normalizeConfig(JSON.parse(raw));
     }
+    // Non-destructive migration from any prior client localStorage version
+    for (const oldKey of LEGACY_CONFIG_KEYS) {
+      const legacyRaw = localStorage.getItem(oldKey);
+      if (legacyRaw) {
+        const migrated = normalizeConfig(JSON.parse(legacyRaw));
+        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(migrated));
+        return migrated;
+      }
+    }
   } catch {
     // ignore storage read error
   }
@@ -489,10 +483,20 @@ function setLocalConfig(cfg: PSBConfig) {
 function getLocalApplicants(): SantriApplicant[] {
   try {
     const raw = localStorage.getItem(APPLICANTS_STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
+      }
+    }
+    for (const oldKey of LEGACY_APPLICANTS_KEYS) {
+      const legacyRaw = localStorage.getItem(oldKey);
+      if (legacyRaw) {
+        const parsed = JSON.parse(legacyRaw);
+        if (Array.isArray(parsed)) {
+          localStorage.setItem(APPLICANTS_STORAGE_KEY, JSON.stringify(parsed));
+          return parsed;
+        }
       }
     }
   } catch {
@@ -567,10 +571,8 @@ export async function verifyAdminPassword(password: string): Promise<boolean> {
 
   if (apiRes.isJson && apiRes.data) {
     if (apiRes.ok && apiRes.data.authenticated) {
-      staffSession.role = 'admin';
-      staffSession.token = apiRes.data.token || '';
-      staffSession.adminPassword = cleaned;
-      staffSession.teacher = null;
+      adminSession.token = apiRes.data.token || '';
+      adminSession.adminPassword = cleaned;
       return true;
     }
     if (apiRes.status === 401 || apiRes.status === 403) {
@@ -579,22 +581,34 @@ export async function verifyAdminPassword(password: string): Promise<boolean> {
   }
 
   if (cleaned === DEFAULT_ADMIN_PIN) {
-    staffSession.role = 'admin';
-    staffSession.adminPassword = cleaned;
-    staffSession.teacher = null;
+    adminSession.adminPassword = cleaned;
     return true;
   }
   return false;
 }
 
-export async function fetchPSBConfig(): Promise<PSBConfig> {
-  const apiRes = await safeApiFetch<{ config?: PSBConfig }>('/api/config');
+export async function fetchPSBConfigBundle(): Promise<{
+  config: PSBConfig;
+  persistenceMeta?: PersistenceMetaSummary;
+}> {
+  const apiRes = await safeApiFetch<{
+    config?: PSBConfig;
+    persistenceMeta?: PersistenceMetaSummary;
+  }>('/api/config');
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
     const normalized = normalizeConfig(apiRes.data.config);
     setLocalConfig(normalized);
-    return normalized;
+    return {
+      config: normalized,
+      persistenceMeta: apiRes.data.persistenceMeta
+    };
   }
-  return getLocalConfig();
+  return { config: getLocalConfig() };
+}
+
+export async function fetchPSBConfig(): Promise<PSBConfig> {
+  const { config } = await fetchPSBConfigBundle();
+  return config;
 }
 
 export async function updatePSBConfig(
@@ -616,10 +630,7 @@ export async function updatePSBConfig(
 
   const apiRes = await safeApiFetch<{ config?: PSBConfig }>('/api/admin/config', {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-password': password
-    },
+    headers: getStaffHeaders(password),
     body: JSON.stringify({ config: normalized })
   });
 
@@ -947,317 +958,6 @@ export async function removeSantriApplicant(
 }
 
 // ============================================================================
-// TEACHER AUTHENTICATION & ACCOUNT MANAGEMENT
-// ============================================================================
-export async function checkTeacherStatus(): Promise<{ hasTeachers: boolean }> {
-  const apiRes = await safeApiFetch<{ hasTeachers?: boolean }>('/api/teacher/status');
-  if (apiRes.isJson && apiRes.ok && typeof apiRes.data?.hasTeachers === 'boolean') {
-    return { hasTeachers: apiRes.data.hasTeachers };
-  }
-  return { hasTeachers: false };
-}
-
-export async function bootstrapFirstTeacher(payload: {
-  username: string;
-  password: string;
-  fullName: string;
-  subjectSpecialty: string;
-  homeroomClass?: string;
-}): Promise<TeacherAccountPublic> {
-  const apiRes = await safeApiFetch<{
-    authenticated?: boolean;
-    token?: string;
-    teacher?: TeacherAccountPublic;
-    error?: string;
-  }>('/api/teacher/bootstrap', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-
-  if (apiRes.isJson) {
-    if (!apiRes.ok) {
-      throw new Error(apiRes.data?.error || 'Gagal mengaktivasi akun guru pertama.');
-    }
-    if (apiRes.data?.teacher) {
-      staffSession.role = 'teacher';
-      staffSession.token = apiRes.data.token || '';
-      staffSession.adminPassword = '';
-      staffSession.teacher = apiRes.data.teacher;
-      return apiRes.data.teacher;
-    }
-  }
-  throw new Error('Server tidak merespons permintaan aktivasi guru.');
-}
-
-export async function loginTeacher(
-  username: string,
-  password: string
-): Promise<TeacherAccountPublic> {
-  const apiRes = await safeApiFetch<{
-    authenticated?: boolean;
-    token?: string;
-    teacher?: TeacherAccountPublic;
-    error?: string;
-  }>('/api/teacher/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password })
-  });
-
-  if (apiRes.isJson) {
-    if (!apiRes.ok) {
-      throw new Error(apiRes.data?.error || 'Username atau password guru salah.');
-    }
-    if (apiRes.data?.teacher) {
-      staffSession.role = 'teacher';
-      staffSession.token = apiRes.data.token || '';
-      staffSession.adminPassword = '';
-      staffSession.teacher = apiRes.data.teacher;
-      return apiRes.data.teacher;
-    }
-  }
-  throw new Error('Gagal menghubungi server autentikasi guru.');
-}
-
-export async function fetchTeachersList(
-  adminPassword = DEFAULT_ADMIN_PIN
-): Promise<TeacherAccountPublic[]> {
-  const apiRes = await safeApiFetch<{ teachers?: TeacherAccountPublic[]; error?: string }>(
-    '/api/admin/teachers',
-    { headers: getStaffHeaders(adminPassword) }
-  );
-  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.teachers)) {
-    return apiRes.data.teachers;
-  }
-  return [];
-}
-
-export async function saveTeacherAccount(
-  payload: {
-    id?: string;
-    username: string;
-    password?: string;
-    fullName: string;
-    subjectSpecialty: string;
-    homeroomClass?: string;
-  },
-  adminPassword = DEFAULT_ADMIN_PIN
-): Promise<TeacherAccountPublic> {
-  const apiRes = await safeApiFetch<{ teacher?: TeacherAccountPublic; error?: string }>(
-    '/api/admin/teachers',
-    {
-      method: 'POST',
-      headers: getStaffHeaders(adminPassword),
-      body: JSON.stringify(payload)
-    }
-  );
-  if (apiRes.isJson) {
-    if (!apiRes.ok) {
-      throw new Error(apiRes.data?.error || 'Gagal menyimpan akun guru.');
-    }
-    if (apiRes.data?.teacher) return apiRes.data.teacher;
-  }
-  throw new Error('Gagal menghubungi server manajemen guru.');
-}
-
-export async function deleteTeacherAccount(
-  id: string,
-  adminPassword = DEFAULT_ADMIN_PIN
-): Promise<void> {
-  const apiRes = await safeApiFetch<{ success?: boolean; error?: string }>(
-    `/api/admin/teachers/${id}`,
-    {
-      method: 'DELETE',
-      headers: getStaffHeaders(adminPassword)
-    }
-  );
-  if (apiRes.isJson && !apiRes.ok) {
-    throw new Error(apiRes.data?.error || 'Gagal menghapus akun guru.');
-  }
-}
-
-// ============================================================================
-// ACADEMIC & DATA INDUK SANTRI (GURU & ADMIN)
-// ============================================================================
-const DEFAULT_ACADEMIC_PAYLOAD: AcademicOverviewPayload = {
-  students: [],
-  attendance: [],
-  schedules: [],
-  grades: [],
-  tahfizhLogs: [],
-  classes: [
-    'I-A SD Putra',
-    'I-B SD Putri',
-    'VII-A SMP Putra',
-    'VII-B SMP Putri',
-    'X-A SMA Putra',
-    'X-B SMA Putri'
-  ]
-};
-
-function getLocalAcademic(): AcademicOverviewPayload {
-  try {
-    const raw = localStorage.getItem(ACADEMIC_STORAGE_KEY);
-    if (raw) return { ...DEFAULT_ACADEMIC_PAYLOAD, ...JSON.parse(raw) };
-  } catch {
-    // ignore
-  }
-  return DEFAULT_ACADEMIC_PAYLOAD;
-}
-
-function setLocalAcademic(payload: AcademicOverviewPayload) {
-  try {
-    localStorage.setItem(ACADEMIC_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // ignore
-  }
-}
-
-export async function fetchAcademicOverview(): Promise<AcademicOverviewPayload> {
-  const apiRes = await safeApiFetch<AcademicOverviewPayload>('/api/academic/overview', {
-    headers: getStaffHeaders()
-  });
-  if (apiRes.isJson && apiRes.ok && apiRes.data) {
-    setLocalAcademic(apiRes.data);
-    return apiRes.data;
-  }
-  return getLocalAcademic();
-}
-
-export async function syncGraduatesToMaster(): Promise<{
-  syncedCount: number;
-  students: ActiveStudentRecord[];
-}> {
-  const apiRes = await safeApiFetch<{
-    syncedCount?: number;
-    students?: ActiveStudentRecord[];
-  }>('/api/academic/sync-graduates', {
-    method: 'POST',
-    headers: getStaffHeaders()
-  });
-  if (apiRes.isJson && apiRes.ok && apiRes.data?.students) {
-    const local = getLocalAcademic();
-    setLocalAcademic({ ...local, students: apiRes.data.students });
-    return {
-      syncedCount: apiRes.data.syncedCount || 0,
-      students: apiRes.data.students
-    };
-  }
-  return { syncedCount: 0, students: getLocalAcademic().students };
-}
-
-export async function updateActiveStudent(
-  id: string,
-  updates: Partial<ActiveStudentRecord>
-): Promise<ActiveStudentRecord> {
-  const apiRes = await safeApiFetch<{ student?: ActiveStudentRecord; error?: string }>(
-    `/api/academic/students/${id}`,
-    {
-      method: 'PUT',
-      headers: getStaffHeaders(),
-      body: JSON.stringify(updates)
-    }
-  );
-  if (apiRes.isJson && apiRes.ok && apiRes.data?.student) {
-    return apiRes.data.student;
-  }
-  throw new Error(apiRes.data?.error || 'Gagal memperbarui data induk santri.');
-}
-
-export async function saveAttendanceBatch(
-  records: Array<{
-    date: string;
-    sessionName: AttendanceRecord['sessionName'];
-    className: string;
-    studentId: string;
-    studentName: string;
-    status: AttendanceRecord['status'];
-    notes?: string;
-  }>
-): Promise<AttendanceRecord[]> {
-  const apiRes = await safeApiFetch<{ attendance?: AttendanceRecord[]; error?: string }>(
-    '/api/academic/attendance',
-    {
-      method: 'POST',
-      headers: getStaffHeaders(),
-      body: JSON.stringify({ records })
-    }
-  );
-  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.attendance)) {
-    const local = getLocalAcademic();
-    setLocalAcademic({ ...local, attendance: apiRes.data.attendance });
-    return apiRes.data.attendance;
-  }
-  throw new Error(apiRes.data?.error || 'Gagal menyimpan presensi.');
-}
-
-export async function saveTeachingSchedule(
-  item: Partial<TeachingScheduleItem>
-): Promise<TeachingScheduleItem[]> {
-  const apiRes = await safeApiFetch<{ schedules?: TeachingScheduleItem[]; error?: string }>(
-    '/api/academic/schedules',
-    {
-      method: 'POST',
-      headers: getStaffHeaders(),
-      body: JSON.stringify(item)
-    }
-  );
-  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.schedules)) {
-    return apiRes.data.schedules;
-  }
-  throw new Error(apiRes.data?.error || 'Gagal menyimpan jadwal mengajar.');
-}
-
-export async function deleteTeachingSchedule(id: string): Promise<void> {
-  await safeApiFetch(`/api/academic/schedules/${id}`, {
-    method: 'DELETE',
-    headers: getStaffHeaders()
-  });
-}
-
-export async function saveAcademicGrade(
-  payload: Partial<AcademicGradeRecord>
-): Promise<AcademicGradeRecord[]> {
-  const apiRes = await safeApiFetch<{ grades?: AcademicGradeRecord[]; error?: string }>(
-    '/api/academic/grades',
-    {
-      method: 'POST',
-      headers: getStaffHeaders(),
-      body: JSON.stringify(payload)
-    }
-  );
-  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.grades)) {
-    return apiRes.data.grades;
-  }
-  throw new Error(apiRes.data?.error || 'Gagal menyimpan nilai rapor.');
-}
-
-export async function saveTahfizhLog(
-  payload: Partial<TahfizhLogRecord>
-): Promise<TahfizhLogRecord[]> {
-  const apiRes = await safeApiFetch<{ tahfizhLogs?: TahfizhLogRecord[]; error?: string }>(
-    '/api/academic/tahfizh',
-    {
-      method: 'POST',
-      headers: getStaffHeaders(),
-      body: JSON.stringify(payload)
-    }
-  );
-  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.tahfizhLogs)) {
-    return apiRes.data.tahfizhLogs;
-  }
-  throw new Error(apiRes.data?.error || 'Gagal menyimpan catatan mutabaah tahfizh.');
-}
-
-export async function deleteTahfizhLog(id: string): Promise<void> {
-  await safeApiFetch(`/api/academic/tahfizh/${id}`, {
-    method: 'DELETE',
-    headers: getStaffHeaders()
-  });
-}
-
-// ============================================================================
 // ANTREAN PESAN MASSAL & INTEGRASI WHATSAPP API RESMI
 // ============================================================================
 const DEFAULT_WA_PUBLIC_CONFIG: WhatsAppApiPublicConfig = {
@@ -1454,3 +1154,106 @@ export async function deleteWhatsAppQueueItem(
   );
   return apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.queue) ? apiRes.data.queue : [];
 }
+
+// ============================================================================
+// KETAHANAN DATA & CADANGAN DATABASE PERMANEN (EXPORT / RESTORE)
+// ============================================================================
+export async function fetchPersistenceMeta(
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<PersistenceMetaSummary | null> {
+  const apiRes = await safeApiFetch<{ persistenceMeta?: PersistenceMetaSummary }>(
+    '/api/admin/backup/meta',
+    { headers: getStaffHeaders(adminPassword) }
+  );
+  return apiRes.isJson && apiRes.ok && apiRes.data?.persistenceMeta
+    ? apiRes.data.persistenceMeta
+    : null;
+}
+
+export async function exportFullDatabaseBackup(
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<{ fileName: string; totalApplicants: number }> {
+  const apiRes = await safeApiFetch<any>('/api/admin/backup/export', {
+    headers: getStaffHeaders(adminPassword)
+  });
+
+  const payload =
+    apiRes.isJson && apiRes.ok && apiRes.data
+      ? apiRes.data
+      : {
+          exportedAt: new Date().toISOString(),
+          schemaVersion: 4,
+          institutionName: getLocalConfig().institutionName,
+          data: {
+            config: getLocalConfig(),
+            applicants: getLocalApplicants(),
+            waQueue: [],
+            supabaseFiles: []
+          }
+        };
+
+  const fileName = `PSB_TrubusIman_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  const count = Array.isArray(payload?.data?.applicants) ? payload.data.applicants.length : 0;
+  return { fileName, totalApplicants: count };
+}
+
+export async function restoreFullDatabaseBackup(
+  backupPayload: any,
+  mode: 'merge' | 'replace' = 'merge',
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<{
+  mode: 'merge' | 'replace';
+  addedApplicants: number;
+  config: PSBConfig;
+  applicants: SantriApplicant[];
+  waQueue: WhatsAppQueueItem[];
+  persistenceMeta?: PersistenceMetaSummary;
+}> {
+  const apiRes = await safeApiFetch<{
+    success?: boolean;
+    mode?: 'merge' | 'replace';
+    addedApplicants?: number;
+    config?: PSBConfig;
+    applicants?: SantriApplicant[];
+    waQueue?: WhatsAppQueueItem[];
+    persistenceMeta?: PersistenceMetaSummary;
+    error?: string;
+  }>('/api/admin/backup/restore', {
+    method: 'POST',
+    headers: getStaffHeaders(adminPassword),
+    body: JSON.stringify({ mode, backup: backupPayload })
+  });
+
+  if (apiRes.isJson && !apiRes.ok) {
+    throw new Error(apiRes.data?.error || 'Gagal memulihkan file cadangan database.');
+  }
+
+  if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
+    const normalized = normalizeConfig(apiRes.data.config);
+    setLocalConfig(normalized);
+    if (Array.isArray(apiRes.data.applicants)) {
+      setLocalApplicants(apiRes.data.applicants);
+    }
+    return {
+      mode: apiRes.data.mode || mode,
+      addedApplicants: apiRes.data.addedApplicants || 0,
+      config: normalized,
+      applicants: apiRes.data.applicants || [],
+      waQueue: apiRes.data.waQueue || [],
+      persistenceMeta: apiRes.data.persistenceMeta
+    };
+  }
+
+  throw new Error('Server cadangan database tidak merespons.');
+}
+

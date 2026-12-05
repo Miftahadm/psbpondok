@@ -29,25 +29,23 @@ import {
   Filter,
   Send,
   Settings,
-  GraduationCap,
-  UserCheck,
-  CalendarDays,
-  BookOpen,
   FileSpreadsheet,
-  LogOut,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Database,
+  Download,
+  RefreshCw
 } from 'lucide-react';
 import {
   AnnouncementCardData,
   FormConfig,
   GalleryItem,
   InfoLinkItem,
+  PersistenceMetaSummary,
   PSBConfig,
   RequiredDocumentConfig,
   SantriApplicant,
   SocialLinksConfig,
-  TeacherAccountPublic,
   TimelineStage,
   WhatsAppApiPublicConfig,
   WhatsAppProviderMode,
@@ -61,17 +59,16 @@ import {
   removeSantriApplicant,
   registerSantriApplicant,
   DEFAULT_PSB_CONFIG,
-  checkTeacherStatus,
-  bootstrapFirstTeacher,
-  loginTeacher,
-  logoutStaffSession,
   fetchWhatsAppConfig,
   saveWhatsAppConfig,
   fetchWhatsAppQueue,
   enqueueWhatsAppBroadcast,
   processWhatsAppQueue,
   markApplicantWhatsAppSent,
-  deleteWhatsAppQueueItem
+  deleteWhatsAppQueueItem,
+  fetchPersistenceMeta,
+  exportFullDatabaseBackup,
+  restoreFullDatabaseBackup
 } from '../services/psbApiService';
 import {
   DEFAULT_SUPABASE_BUCKET,
@@ -89,36 +86,25 @@ import {
   fromWitaDateTimeLocal,
   getRegistrationCountdownState
 } from '../utils/registrationSchedule';
-import {
-  GuruModuleTab,
-  TeacherAcademicModules
-} from './TeacherAcademicModules';
 
 interface AdminModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: PSBConfig;
+  persistenceMeta?: PersistenceMetaSummary;
   onConfigUpdated: (newConfig: PSBConfig) => void;
+  onPersistenceMetaUpdated?: (meta: PersistenceMetaSummary) => void;
 }
 
 export const AdminModal: React.FC<AdminModalProps> = ({
   isOpen,
   onClose,
   config,
-  onConfigUpdated
+  persistenceMeta,
+  onConfigUpdated,
+  onPersistenceMetaUpdated
 }) => {
   const [isUnlocked, setIsUnlocked] = useState(false);
-  const [authMode, setAuthMode] = useState<'admin' | 'teacher'>('admin');
-  const [authRole, setAuthRole] = useState<'admin' | 'teacher'>('admin');
-  const [teacherProfile, setTeacherProfile] = useState<TeacherAccountPublic | null>(null);
-  const [hasTeachers, setHasTeachers] = useState<boolean>(true);
-  const [teacherLoginForm, setTeacherLoginForm] = useState({
-    username: '',
-    password: '',
-    fullName: '',
-    subjectSpecialty: 'Tahfizh & Akademik',
-    homeroomClass: ''
-  });
 
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -132,7 +118,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     | 'info_tautan'
     | 'profil_maps'
     | 'applicants'
-    | GuruModuleTab
   >('identitas');
 
   const [draftConfig, setDraftConfig] = useState<PSBConfig>(config);
@@ -202,6 +187,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     'Pondok Pesantren Trubus Iman Paser Kalimantan Timur'
   );
 
+  // Ketahanan Data & Backup Database state
+  const [backupMeta, setBackupMeta] = useState<PersistenceMetaSummary | undefined>(persistenceMeta);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+
+  useEffect(() => {
+    setBackupMeta(persistenceMeta);
+  }, [persistenceMeta]);
+
   useEffect(() => {
     setDraftConfig({
       ...config,
@@ -232,17 +227,19 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [config]);
 
   useEffect(() => {
-    if (isOpen && !isUnlocked) {
-      checkTeacherStatus().then((st) => setHasTeachers(st.hasTeachers));
+    if (isUnlocked && activeTab === 'identitas') {
+      fetchPersistenceMeta(passwordInput || '2022').then((meta) => {
+        if (meta) {
+          setBackupMeta(meta);
+          onPersistenceMetaUpdated?.(meta);
+        }
+      });
     }
-  }, [isOpen, isUnlocked]);
-
-  useEffect(() => {
-    if (isUnlocked && authRole === 'admin' && activeTab === 'applicants') {
+    if (isUnlocked && activeTab === 'applicants') {
       loadApplicants();
       loadWhatsAppState();
     }
-  }, [isUnlocked, authRole, activeTab]);
+  }, [isUnlocked, activeTab]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -262,7 +259,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const loadApplicants = async () => {
     setLoadingApplicants(true);
     try {
-      const list = await fetchAllApplicants(passwordInput || '2011');
+      const list = await fetchAllApplicants(passwordInput || '2022');
       setApplicants(list);
     } catch {
       // ignore
@@ -274,8 +271,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const loadWhatsAppState = async () => {
     try {
       const [cfgRes, queueRes] = await Promise.all([
-        fetchWhatsAppConfig(passwordInput || '2011'),
-        fetchWhatsAppQueue(passwordInput || '2011')
+        fetchWhatsAppConfig(passwordInput || '2022'),
+        fetchWhatsAppQueue(passwordInput || '2022')
       ]);
       setWaConfig(cfgRes);
       setWaQueue(queueRes);
@@ -289,28 +286,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setVerifying(true);
     setAuthError(null);
     try {
-      if (authMode === 'admin') {
-        const ok = await verifyAdminPassword(passwordInput);
-        if (ok) {
-          setAuthRole('admin');
-          setTeacherProfile(null);
-          setIsUnlocked(true);
-          setActiveTab('identitas');
-        } else {
-          setAuthError('Kode akses admin tidak valid. Masukkan kode otorisasi yang benar.');
-        }
-      } else {
-        let profile: TeacherAccountPublic;
-        if (!hasTeachers) {
-          profile = await bootstrapFirstTeacher(teacherLoginForm);
-          setHasTeachers(true);
-        } else {
-          profile = await loginTeacher(teacherLoginForm.username, teacherLoginForm.password);
-        }
-        setAuthRole('teacher');
-        setTeacherProfile(profile);
+      const ok = await verifyAdminPassword(passwordInput);
+      if (ok) {
         setIsUnlocked(true);
-        setActiveTab('guru_induk');
+        setActiveTab('identitas');
+      } else {
+        setAuthError('Kode akses admin tidak valid. Masukkan kode otorisasi yang benar.');
       }
     } catch (err: any) {
       setAuthError(err.message || 'Gagal memverifikasi otorisasi masuk.');
@@ -319,21 +300,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
-  const handleLogoutStaff = () => {
-    logoutStaffSession();
-    setIsUnlocked(false);
-    setPasswordInput('');
-    setTeacherLoginForm((prev) => ({ ...prev, password: '' }));
-    setTeacherProfile(null);
-    setAuthError(null);
-  };
-
   const handleSaveConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setSavingConfig(true);
     setSaveMessage(null);
     try {
-      const updated = await updatePSBConfig(draftConfig, passwordInput || '2011');
+      const updated = await updatePSBConfig(draftConfig, passwordInput || '2022');
       onConfigUpdated(updated);
       setSaveMessage(
         'Seluruh perubahan konfigurasi & tampilan berhasil disimpan otomatis ke Supabase!'
@@ -343,6 +315,56 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       setSaveMessage(`Gagal menyimpan: ${err.message}`);
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleExportDatabaseBackup = async () => {
+    setBackupBusy(true);
+    setBackupNotice(null);
+    try {
+      const res = await exportFullDatabaseBackup(passwordInput || '2022');
+      const freshMeta = await fetchPersistenceMeta(passwordInput || '2022');
+      if (freshMeta) {
+        setBackupMeta(freshMeta);
+        onPersistenceMetaUpdated?.(freshMeta);
+      }
+      setBackupNotice(
+        `Cadangan lengkap (${res.fileName}, ${res.totalApplicants} pendaftar) berhasil diunduh dan snapshot server diperbarui.`
+      );
+    } catch (err: any) {
+      setBackupNotice(`Gagal mengekspor cadangan: ${err.message}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreDatabaseFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupBusy(true);
+    setBackupNotice(null);
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText);
+      const res = await restoreFullDatabaseBackup(parsed, restoreMode, passwordInput || '2022');
+      setDraftConfig(res.config);
+      onConfigUpdated(res.config);
+      setApplicants(res.applicants);
+      setWaQueue(res.waQueue);
+      if (res.persistenceMeta) {
+        setBackupMeta(res.persistenceMeta);
+        onPersistenceMetaUpdated?.(res.persistenceMeta);
+      }
+      setBackupNotice(
+        res.mode === 'replace'
+          ? `Pemulihan penuh berhasil! Total ${res.applicants.length} data santri & konfigurasi dipulihkan dari cadangan.`
+          : `Penggabungan berhasil! ${res.addedApplicants} pendaftar baru ditambahkan tanpa menimpa data yang sudah ada.`
+      );
+    } catch (err: any) {
+      setBackupNotice(`Gagal memulihkan cadangan: ${err.message}`);
+    } finally {
+      setBackupBusy(false);
     }
   };
 
@@ -682,7 +704,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     updates: Partial<SantriApplicant>
   ) => {
     try {
-      const updated = await updateSantriApplicant(id, updates, passwordInput || '2011');
+      const updated = await updateSantriApplicant(id, updates, passwordInput || '2022');
       setApplicants((prev) => prev.map((a) => (a.id === id ? updated : a)));
     } catch {
       // ignore
@@ -691,7 +713,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   const handleDeleteApplicant = async (id: string) => {
     try {
-      await removeSantriApplicant(id, passwordInput || '2011');
+      await removeSantriApplicant(id, passwordInput || '2022');
       setApplicants((prev) => prev.filter((a) => a.id !== id));
       setConfirmDeleteId(null);
     } catch {
@@ -749,13 +771,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
         const updated = await updateSantriApplicant(
           editingSantriId,
           santriForm,
-          passwordInput || '2011'
+          passwordInput || '2022'
         );
         setApplicants((prev) =>
           prev.map((a) => (a.id === editingSantriId ? updated : a))
         );
       } else {
-        const created = await registerSantriApplicant(santriForm, passwordInput || '2011');
+        const created = await registerSantriApplicant(santriForm, passwordInput || '2022');
         setApplicants((prev) => [created, ...prev]);
       }
       setShowSantriForm(false);
@@ -884,7 +906,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           templateName: waTemplate,
           customMessage: waCustomMessage
         },
-        passwordInput || '2011'
+        passwordInput || '2022'
       );
       setWaQueue(res.queue);
       setApplicants(res.applicants);
@@ -901,7 +923,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const handleProcessWaQueue = async (markManualSent = false) => {
     setWaBusy(true);
     try {
-      const res = await processWhatsAppQueue({ markManualSent }, passwordInput || '2011');
+      const res = await processWhatsAppQueue({ markManualSent }, passwordInput || '2022');
       setWaQueue(res.queue);
       setApplicants(res.applicants);
       setWaNotice(
@@ -926,7 +948,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           senderName: waConfig.senderName,
           apiToken: waTokenInput.trim() || undefined
         },
-        passwordInput || '2011'
+        passwordInput || '2022'
       );
       setWaConfig(saved);
       setWaTokenInput('');
@@ -948,7 +970,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       const res = await markApplicantWhatsAppSent(
         applicantId,
         { status, templateName: waTemplate, queueItemId },
-        passwordInput || '2011'
+        passwordInput || '2022'
       );
       setApplicants((prev) => prev.map((a) => (a.id === applicantId ? res.applicant : a)));
       if (res.queue.length > 0) setWaQueue(res.queue);
@@ -975,37 +997,20 @@ export const AdminModal: React.FC<AdminModalProps> = ({
         <div className="bg-[#06301E] text-white px-6 py-4 flex items-center justify-between border-b-2 border-[#C59B27]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#C59B27]/20 border border-[#C59B27] flex items-center justify-center text-[#E5C158]">
-              {isUnlocked && authRole === 'teacher' ? (
-                <GraduationCap className="w-5 h-5" />
-              ) : (
-                <ShieldCheck className="w-5 h-5" />
-              )}
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
               <span className="text-[11px] font-bold uppercase tracking-widest text-[#E5C158]">
                 {isUnlocked
-                  ? authRole === 'teacher'
-                    ? `Portal Akademik Guru · ${teacherProfile?.fullName || 'Ustadz/Ustadzah'}`
-                    : 'Administrator Panitia PSB (Akses Penuh)'
-                  : 'Portal Terintegrasi Panitia PSB & Guru Pondok Pesantren'}
+                  ? 'Administrator Panitia PSB (Akses Penuh)'
+                  : 'Akses Tersembunyi (Logo-Click Auth)'}
               </span>
               <h3 className="text-lg font-bold">
-                Panel Administrasi PSB & Akademik Trubus Iman
+                Panel Administrasi PSB Pondok Pesantren Trubus Iman
               </h3>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {isUnlocked && (
-              <button
-                type="button"
-                onClick={handleLogoutStaff}
-                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-red-500/80 text-white text-xs font-bold flex items-center gap-1.5 transition"
-                title="Keluar & Ganti Akun (Admin / Guru)"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Keluar Akun</span>
-              </button>
-            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition"
@@ -1015,65 +1020,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           </div>
         </div>
 
-        {/* Auth Gate: Dual Mode (Admin Panitia PSB & Login Khusus Guru) */}
+        {/* Auth Gate */}
         {!isUnlocked ? (
-          <div className="p-8 max-w-md mx-auto space-y-5">
-            <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('admin');
-                  setAuthError(null);
-                }}
-                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  authMode === 'admin'
-                    ? 'bg-[#0B4F32] text-white shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Admin Panitia PSB
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('teacher');
-                  setAuthError(null);
-                }}
-                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  authMode === 'teacher'
-                    ? 'bg-[#0B4F32] text-white shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <GraduationCap className="w-4 h-4" />
-                Login Khusus Guru
-              </button>
-            </div>
-
+          <div className="p-8 max-w-md mx-auto">
             <form onSubmit={handleUnlock} className="text-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-[#0B4F32]/10 border border-[#0B4F32]/20 flex items-center justify-center mx-auto text-[#0B4F32]">
-                {authMode === 'admin' ? (
-                  <Lock className="w-7 h-7" />
-                ) : (
-                  <GraduationCap className="w-7 h-7" />
-                )}
+                <Lock className="w-7 h-7" />
               </div>
 
               <div>
                 <h4 className="text-xl font-bold text-gray-900">
-                  {authMode === 'admin'
-                    ? 'Otorisasi Admin Panitia PSB'
-                    : !hasTeachers
-                    ? 'Aktivasi Akun Guru Pertama'
-                    : 'Login Khusus Guru / Ustadz'}
+                  Otorisasi Admin Panitia PSB
                 </h4>
                 <p className="text-xs text-gray-500 mt-1">
-                  {authMode === 'admin'
-                    ? 'Masukkan kode keamanan admin untuk mengelola seluruh fitur PSB, antrean WA, Data Induk & Guru.'
-                    : !hasTeachers
-                    ? 'Belum ada akun guru terdaftar. Daftarkan akun Guru / Musyrif pertama untuk mengelola Presensi, Jadwal, Rapor & Tahfizh.'
-                    : 'Masuk untuk mengakses Data Induk Santri Aktif, Presensi, Jadwal Mengajar, Rapor & Mutaba’ah Tahfizh.'}
+                  Masukkan kode keamanan admin untuk mengelola seluruh fitur PSB, jadwal hitung
+                  mundur, galeri, data santri, dan antrean WhatsApp resmi.
                 </p>
               </div>
 
@@ -1084,106 +1045,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 </div>
               )}
 
-              {authMode === 'admin' ? (
-                <div>
-                  <input
-                    type="password"
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="Masukkan Password Admin..."
-                    autoFocus
-                    className="w-full text-center tracking-widest text-lg font-bold px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-[#0B4F32] focus:border-[#0B4F32] outline-none"
-                  />
-                </div>
-              ) : (
-                <div className="space-y-2.5 text-left">
-                  {!hasTeachers && (
-                    <>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                          Nama Lengkap Ustadz / Guru *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={teacherLoginForm.fullName}
-                          onChange={(e) =>
-                            setTeacherLoginForm({ ...teacherLoginForm, fullName: e.target.value })
-                          }
-                          placeholder="Contoh: Ust. Ahmad Fauzi, Lc."
-                          className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-xs"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                            Bidang / Mapel
-                          </label>
-                          <input
-                            type="text"
-                            value={teacherLoginForm.subjectSpecialty}
-                            onChange={(e) =>
-                              setTeacherLoginForm({
-                                ...teacherLoginForm,
-                                subjectSpecialty: e.target.value
-                              })
-                            }
-                            className="w-full px-3 py-2 rounded-xl border border-gray-300 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                            Wali Kelas
-                          </label>
-                          <input
-                            type="text"
-                            value={teacherLoginForm.homeroomClass}
-                            onChange={(e) =>
-                              setTeacherLoginForm({
-                                ...teacherLoginForm,
-                                homeroomClass: e.target.value
-                              })
-                            }
-                            placeholder="VII-A SMP Putra"
-                            className="w-full px-3 py-2 rounded-xl border border-gray-300 text-xs"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Username Guru *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={teacherLoginForm.username}
-                      onChange={(e) =>
-                        setTeacherLoginForm({ ...teacherLoginForm, username: e.target.value })
-                      }
-                      placeholder="Contoh: ustadz.ahmad"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Password Guru *
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={teacherLoginForm.password}
-                      onChange={(e) =>
-                        setTeacherLoginForm({ ...teacherLoginForm, password: e.target.value })
-                      }
-                      placeholder="Minimal 6 karakter..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
-                    />
-                  </div>
-                </div>
-              )}
+              <div>
+                <input
+                  type="password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Masukkan Password Admin..."
+                  autoFocus
+                  className="w-full text-center tracking-widest text-lg font-bold px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-[#0B4F32] focus:border-[#0B4F32] outline-none"
+                />
+              </div>
 
               <button
                 type="submit"
@@ -1195,11 +1066,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 ) : (
                   <ShieldCheck className="w-4 h-4" />
                 )}
-                {authMode === 'admin'
-                  ? 'Buka Kunci Panel Admin'
-                  : !hasTeachers
-                  ? 'Aktivasi & Masuk Portal Guru'
-                  : 'Masuk Portal Guru'}
+                Buka Kunci Panel Admin
               </button>
             </form>
           </div>
@@ -1207,181 +1074,96 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           <div>
             {/* Navigation Tabs */}
             <div className="bg-gray-50 px-6 pt-3 border-b border-gray-200 flex flex-wrap gap-1.5">
-              {authRole === 'admin' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('identitas')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'identitas'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    1. Identitas & Alur PSB
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('galeri')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'galeri'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    Galeri ({currentGallery.length})
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('pengumuman')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'pengumuman'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <Megaphone className="w-3.5 h-3.5" />
-                    2. Pengumuman
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('formulir')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'formulir'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <ListChecks className="w-3.5 h-3.5" />
-                    3. Formulir
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('info_tautan')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'info_tautan'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                    4. Info Tautan
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('profil_maps')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'profil_maps'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <Globe className="w-3.5 h-3.5" />
-                    5. Profil & Maps
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('applicants')}
-                    className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                      activeTab === 'applicants'
-                        ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                        : 'text-gray-500 border-transparent hover:text-gray-800'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    6. Data Santri & WA ({applicants.length})
-                  </button>
-                </>
-              )}
-
-              {/* Modul Guru & Integrasi Data Induk Santri Aktif */}
               <button
                 type="button"
-                onClick={() => setActiveTab('guru_induk')}
+                onClick={() => setActiveTab('identitas')}
                 className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'guru_induk'
+                  activeTab === 'identitas'
                     ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-emerald-800/75 border-transparent hover:text-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
                 }`}
               >
-                <GraduationCap className="w-3.5 h-3.5" />
-                Data Induk Santri
+                <Calendar className="w-3.5 h-3.5" />
+                1. Identitas & Alur PSB
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveTab('guru_presensi')}
+                onClick={() => setActiveTab('galeri')}
                 className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'guru_presensi'
+                  activeTab === 'galeri'
                     ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-emerald-800/75 border-transparent hover:text-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
                 }`}
               >
-                <UserCheck className="w-3.5 h-3.5" />
-                Presensi
+                <ImageIcon className="w-3.5 h-3.5" />
+                Galeri ({currentGallery.length})
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveTab('guru_jadwal')}
+                onClick={() => setActiveTab('pengumuman')}
                 className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'guru_jadwal'
+                  activeTab === 'pengumuman'
                     ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-emerald-800/75 border-transparent hover:text-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
                 }`}
               >
-                <CalendarDays className="w-3.5 h-3.5" />
-                Jadwal Mengajar
+                <Megaphone className="w-3.5 h-3.5" />
+                2. Pengumuman
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveTab('guru_rapor')}
+                onClick={() => setActiveTab('formulir')}
                 className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'guru_rapor'
+                  activeTab === 'formulir'
                     ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-emerald-800/75 border-transparent hover:text-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" />
-                Rapor Akademik
+                <ListChecks className="w-3.5 h-3.5" />
+                3. Formulir
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveTab('guru_tahfizh')}
+                onClick={() => setActiveTab('info_tautan')}
                 className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'guru_tahfizh'
+                  activeTab === 'info_tautan'
                     ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-emerald-800/75 border-transparent hover:text-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
                 }`}
               >
-                <BookOpen className="w-3.5 h-3.5" />
-                Mutaba&apos;ah Tahfizh
+                <Link2 className="w-3.5 h-3.5" />
+                4. Info Tautan
               </button>
 
-              {authRole === 'admin' && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('guru_akun')}
-                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                    activeTab === 'guru_akun'
-                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                      : 'text-emerald-800/75 border-transparent hover:text-[#0B4F32]'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Akun Guru
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('profil_maps')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
+                  activeTab === 'profil_maps'
+                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                5. Profil & Maps
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('applicants')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
+                  activeTab === 'applicants'
+                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                6. Data Santri & WA ({applicants.length})
+              </button>
             </div>
 
             {/* Notification Banner */}
@@ -1393,7 +1175,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB 1: IDENTITAS, JADWAL & ALUR PSB */}
-            {authRole === 'admin' && activeTab === 'identitas' && (
+            {activeTab === 'identitas' && (
               <form
                 onSubmit={handleSaveConfig}
                 className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
@@ -1721,6 +1503,106 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   </div>
                 </div>
 
+                {/* KETAHANAN DATA & CADANGAN DATABASE (TETAP SAAT UPDATE APLIKASI) */}
+                <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Database className="w-4 h-4 text-[#0B4F32]" />
+                      <h5 className="text-xs font-extrabold text-[#0B4F32] uppercase tracking-wider">
+                        Ketahanan Data &amp; Cadangan Database (Tetap Saat Update Aplikasi)
+                      </h5>
+                    </div>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-emerald-300 text-[#0B4F32]">
+                      Skema v{backupMeta?.schemaVersion ?? 4} ·{' '}
+                      {backupMeta?.backupCount ?? 1} Snapshot Bergulir
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-stone-700 leading-relaxed">
+                    Seluruh data pendaftar, berkas, antrean WhatsApp, dan pengaturan disimpan dengan
+                    penulisan atomik server, pemulihan otomatis jika berkas rusak, migrasi aditif
+                    non-destruktif saat aplikasi diperbarui, serta sinkronisasi cadangan ke Supabase.
+                  </p>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="p-2 rounded-lg bg-white border border-emerald-200">
+                      <div className="text-stone-500">Total Santri Tersimpan</div>
+                      <div className="font-extrabold text-[#0B4F32]">
+                        {backupMeta?.totalApplicants ?? '-'} Data
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white border border-emerald-200">
+                      <div className="text-stone-500">Antrean WA Tersimpan</div>
+                      <div className="font-extrabold text-[#0B4F32]">
+                        {backupMeta?.totalWaQueue ?? 0} Pesan
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white border border-emerald-200">
+                      <div className="text-stone-500">Backup Cloud Supabase</div>
+                      <div className="font-extrabold text-[#0B4F32]">
+                        {backupMeta?.supabaseRemoteConfigured ? 'Aktif (Sinkron)' : 'Lokal & Bucket'}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-white border border-emerald-200">
+                      <div className="text-stone-500">Terakhir Disimpan</div>
+                      <div className="font-bold text-stone-700 truncate">
+                        {backupMeta?.lastSavedAt
+                          ? new Date(backupMeta.lastSavedAt).toLocaleString('id-ID')
+                          : 'Aktif'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {backupNotice && (
+                    <div className="p-2.5 rounded-lg bg-white border border-[#C59B27] text-xs font-semibold text-[#0B4F32] flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0" />
+                      <span>{backupNotice}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={handleExportDatabaseBackup}
+                      className="px-4 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      {backupBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5 text-[#E5C158]" />
+                      )}
+                      <span>Unduh Cadangan Database (.json)</span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={restoreMode}
+                        onChange={(e) =>
+                          setRestoreMode(e.target.value as 'merge' | 'replace')
+                        }
+                        className="px-2.5 py-2 rounded-xl border border-emerald-300 bg-white text-xs font-semibold text-stone-700"
+                        title="Pilih metode pemulihan file cadangan"
+                      >
+                        <option value="merge">Mode: Gabungkan Data Baru Saja</option>
+                        <option value="replace">Mode: Pulihkan Penuh Dari Backup</option>
+                      </select>
+
+                      <label className="px-4 py-2 rounded-xl bg-white hover:bg-emerald-100/60 text-[#0B4F32] border border-[#0B4F32]/50 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Pulihkan dari File (.json)</span>
+                        <input
+                          type="file"
+                          accept=".json,application/json"
+                          onChange={handleRestoreDatabaseFile}
+                          className="hidden"
+                          disabled={backupBusy}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="flex justify-end pt-3 border-t border-gray-200">
                   <button
                     type="submit"
@@ -1739,7 +1621,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB GALERI: KELOLA GALERI (INPUT GAMBAR & DESKRIPSI OPSIONAL) */}
-            {authRole === 'admin' && activeTab === 'galeri' && (
+            {activeTab === 'galeri' && (
               <form
                 onSubmit={handleSaveConfig}
                 className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
@@ -1875,7 +1757,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB 2: KELOLA PENGUMUMAN (ADD / EDIT / DELETE) */}
-            {authRole === 'admin' && activeTab === 'pengumuman' && (
+            {activeTab === 'pengumuman' && (
               <form
                 onSubmit={handleSaveConfig}
                 className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
@@ -2083,7 +1965,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB 3: KELOLA FORMULIR PENDAFTARAN SANTRI - SANTRIWATI BARU 2027-2028 */}
-            {authRole === 'admin' && activeTab === 'formulir' && (
+            {activeTab === 'formulir' && (
               <form
                 onSubmit={handleSaveConfig}
                 className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
@@ -2303,7 +2185,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB 4: KELOLA INFO TAUTAN (LINK/TAUTAN, DESKRIPSI, & GAMBAR KECIL THUMBNAIL) */}
-            {authRole === 'admin' && activeTab === 'info_tautan' && (
+            {activeTab === 'info_tautan' && (
               <form
                 onSubmit={handleSaveConfig}
                 className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
@@ -2465,7 +2347,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB 5: PROFIL APLIKASI, TOMBOL SOSIAL MEDIA & GOOGLE MAPS */}
-            {authRole === 'admin' && activeTab === 'profil_maps' && (
+            {activeTab === 'profil_maps' && (
               <form
                 onSubmit={handleSaveConfig}
                 className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
@@ -2904,7 +2786,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             )}
 
             {/* TAB 6: MANAJEMEN DATA CALON SANTRI - SANTRIWATI & STATUS KELULUSAN */}
-            {authRole === 'admin' && activeTab === 'applicants' && (
+            {activeTab === 'applicants' && (
               <div className="p-6 max-h-[72vh] overflow-y-auto space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -2912,8 +2794,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       Manajemen Data Calon Santri - Santriwati & Status Kelulusan
                     </h4>
                     <p className="text-xs text-gray-500">
-                      Pencarian, Filter, Paginasi, Ekspor Massal (Excel/PDF), Integrasi Data Induk
-                      Santri Lulus, serta Antrean WhatsApp Resmi & Status Kirim.
+                      Pencarian, Filter, Paginasi, Ekspor Massal (Excel/PDF), serta Antrean WhatsApp
+                      Resmi & Status Kirim.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -3287,7 +3169,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         onClick={async () => {
                           const remaining = await deleteWhatsAppQueueItem(
                             'clear-completed',
-                            passwordInput || '2011'
+                            passwordInput || '2022'
                           );
                           setWaQueue(remaining);
                         }}
@@ -4017,22 +3899,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   </div>
                 )}
               </div>
-            )}
-
-            {/* MODUL AKADEMIK GURU & INTEGRASI DATA INDUK SANTRI AKTIF */}
-            {(activeTab === 'guru_induk' ||
-              activeTab === 'guru_presensi' ||
-              activeTab === 'guru_jadwal' ||
-              activeTab === 'guru_rapor' ||
-              activeTab === 'guru_tahfizh' ||
-              activeTab === 'guru_akun') && (
-              <TeacherAcademicModules
-                activeSubTab={activeTab}
-                staffRole={authRole}
-                teacherProfile={teacherProfile}
-                adminPassword={passwordInput || '2011'}
-                config={draftConfig}
-              />
             )}
           </div>
         )}
