@@ -10,6 +10,7 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Loader2,
   ExternalLink,
   Plus,
@@ -58,7 +59,7 @@ import {
 import {
   verifyAdminPassword,
   fetchPSBConfigBundle,
-  updatePSBConfig,
+  updatePSBConfigWithStatus,
   fetchAllApplicants,
   updateSantriApplicant,
   removeSantriApplicant,
@@ -135,7 +136,10 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   const [draftConfig, setDraftConfig] = useState<PSBConfig>(config);
   const [savingConfig, setSavingConfig] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
 
   const [applicants, setApplicants] = useState<SantriApplicant[]>([]);
   const [loadingApplicants, setLoadingApplicants] = useState(false);
@@ -438,15 +442,41 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setSavingConfig(true);
     setSaveMessage(null);
     try {
-      const updated = await updatePSBConfig(draftConfig, passwordInput || DEFAULT_ADMIN_PIN);
-      onConfigUpdated(updated);
-      void loadWebVersions();
-      setSaveMessage(
-        'Seluruh perubahan konfigurasi & tampilan berhasil disimpan otomatis ke Supabase dan dicatat pada Versi Web!'
+      const result = await updatePSBConfigWithStatus(
+        draftConfig,
+        passwordInput || DEFAULT_ADMIN_PIN
       );
-      setTimeout(() => setSaveMessage(null), 4000);
+      onConfigUpdated(result.config);
+      void loadWebVersions();
+
+      if (result.cloudSaved) {
+        setSaveMessage({
+          type: 'success',
+          text: 'Perubahan konfigurasi & tampilan berhasil disimpan ke Cloud Supabase dan langsung aktif di seluruh perangkat online!'
+        });
+        setTimeout(() => setSaveMessage(null), 5000);
+      } else if (result.serverSaved) {
+        setSaveMessage({
+          type: 'success',
+          text: 'Perubahan konfigurasi berhasil disimpan di Server Aplikasi & dicatat pada Versi Web.'
+        });
+        setTimeout(() => setSaveMessage(null), 5000);
+      } else if (!result.cloudConfigured) {
+        setSaveMessage({
+          type: 'warning',
+          text: 'PERHATIAN: Perubahan HANYA tersimpan di browser perangkat ini (localStorage) dan BELUM tampil di perangkat orang lain! Penyebab: hosting statis (seperti Vercel) belum memiliki Environment Variable VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.'
+        });
+      } else {
+        setSaveMessage({
+          type: 'warning',
+          text: `PERHATIAN: Perubahan HANYA tersimpan di browser perangkat ini karena sinkronisasi ke Cloud Supabase gagal (${result.cloudError || 'periksa bucket / policy akses Supabase'}). Perangkat lain belum dapat melihat pembaruan ini.`
+        });
+      }
     } catch (err: any) {
-      setSaveMessage(`Gagal menyimpan: ${err.message}`);
+      setSaveMessage({
+        type: 'error',
+        text: `Gagal menyimpan: ${err.message}`
+      });
     } finally {
       setSavingConfig(false);
     }
@@ -502,29 +532,89 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
-  const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const compressImageFileForWeb = (
+    file: File,
+    maxDimension = 1280,
+    quality = 0.82
+  ): Promise<{ file: File; dataUrl: string }> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawDataUrl || file.type === 'image/svg+xml' || !file.type.startsWith('image/')) {
+          resolve({ file, dataUrl: rawDataUrl });
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          const width = img.naturalWidth || img.width;
+          const height = img.naturalHeight || img.height;
+          if (!width || !height) {
+            resolve({ file, dataUrl: rawDataUrl });
+            return;
+          }
+          const scale = Math.min(1, maxDimension / Math.max(width, height));
+          const targetW = Math.max(1, Math.round(width * scale));
+          const targetH = Math.max(1, Math.round(height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve({ file, dataUrl: rawDataUrl });
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const outputMime =
+            file.type === 'image/png' && file.size <= 300000 && scale === 1
+              ? 'image/png'
+              : 'image/jpeg';
+          const compressedDataUrl = canvas.toDataURL(outputMime, quality);
+          if (compressedDataUrl.length >= rawDataUrl.length && file.size <= 450000) {
+            resolve({ file, dataUrl: rawDataUrl });
+            return;
+          }
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                resolve({ file, dataUrl: compressedDataUrl });
+                return;
+              }
+              const ext = outputMime === 'image/png' ? '.png' : '.jpg';
+              const nextName = file.name.replace(/\.[^.]+$/, '') + ext;
+              const nextFile = new File([blob], nextName, { type: outputMime });
+              resolve({ file: nextFile, dataUrl: compressedDataUrl });
+            },
+            outputMime,
+            quality
+          );
+        };
+        img.onerror = () => resolve({ file, dataUrl: rawDataUrl });
+        img.src = rawDataUrl;
+      };
+      reader.onerror = () => resolve({ file, dataUrl: '' });
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const dataUrl = reader.result;
-        setDraftConfig((prev) => ({ ...prev, logoUrl: dataUrl }));
-        try {
-          const uploaded = await uploadFileToSupabase(
-            file,
-            draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
-            'Logo_Institusi'
-          );
-          if (uploaded.webViewLink) {
-            setDraftConfig((prev) => ({ ...prev, logoUrl: uploaded.webViewLink! }));
-          }
-        } catch {
-          // keep dataUrl fallback
-        }
+    const prepared = await compressImageFileForWeb(file, 512, 0.85);
+    if (!prepared.dataUrl) return;
+    setDraftConfig((prev) => ({ ...prev, logoUrl: prepared.dataUrl }));
+    try {
+      const uploaded = await uploadFileToSupabase(
+        prepared.file,
+        draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
+        'Logo_Institusi'
+      );
+      if (uploaded.webViewLink && !uploaded.webViewLink.startsWith('data:')) {
+        setDraftConfig((prev) => ({ ...prev, logoUrl: uploaded.webViewLink! }));
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      // keep compressed dataUrl fallback
+    }
   };
 
   // --- TAB 1: TIMELINE CRUD ---
@@ -591,32 +681,27 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     });
   };
 
-  const handleGalleryImageUpload = (
+  const handleGalleryImageUpload = async (
     idx: number,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const dataUrl = reader.result;
-        handleUpdateGalleryItem(idx, { imageUrl: dataUrl });
-        try {
-          const uploaded = await uploadFileToSupabase(
-            file,
-            draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
-            `Galeri_${idx + 1}_${file.name}`
-          );
-          if (uploaded.webViewLink) {
-            handleUpdateGalleryItem(idx, { imageUrl: uploaded.webViewLink });
-          }
-        } catch {
-          // keep dataUrl fallback
-        }
+    const prepared = await compressImageFileForWeb(file, 1280, 0.82);
+    if (!prepared.dataUrl) return;
+    handleUpdateGalleryItem(idx, { imageUrl: prepared.dataUrl });
+    try {
+      const uploaded = await uploadFileToSupabase(
+        prepared.file,
+        draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
+        `Galeri_${idx + 1}_${prepared.file.name}`
+      );
+      if (uploaded.webViewLink && !uploaded.webViewLink.startsWith('data:')) {
+        handleUpdateGalleryItem(idx, { imageUrl: uploaded.webViewLink });
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      // keep compressed dataUrl fallback
+    }
   };
 
   // --- TAB 2: PENGUMUMAN CRUD ---
@@ -778,32 +863,27 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     });
   };
 
-  const handleInfoLinkThumbnailUpload = (
+  const handleInfoLinkThumbnailUpload = async (
     idx: number,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const dataUrl = reader.result;
-        handleUpdateInfoLink(idx, { thumbnailUrl: dataUrl });
-        try {
-          const uploaded = await uploadFileToSupabase(
-            file,
-            draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
-            `Thumbnail_Tautan_${idx + 1}_${file.name}`
-          );
-          if (uploaded.webViewLink) {
-            handleUpdateInfoLink(idx, { thumbnailUrl: uploaded.webViewLink });
-          }
-        } catch {
-          // keep dataUrl fallback
-        }
+    const prepared = await compressImageFileForWeb(file, 600, 0.82);
+    if (!prepared.dataUrl) return;
+    handleUpdateInfoLink(idx, { thumbnailUrl: prepared.dataUrl });
+    try {
+      const uploaded = await uploadFileToSupabase(
+        prepared.file,
+        draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
+        `Thumbnail_Tautan_${idx + 1}_${prepared.file.name}`
+      );
+      if (uploaded.webViewLink && !uploaded.webViewLink.startsWith('data:')) {
+        handleUpdateInfoLink(idx, { thumbnailUrl: uploaded.webViewLink });
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      // keep compressed dataUrl fallback
+    }
   };
 
   // --- TAB 5: PROFIL, SOSIAL MEDIA & GOOGLE MAPS ---
@@ -1327,9 +1407,23 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
             {/* Notification Banner */}
             {saveMessage && (
-              <div className="mx-6 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                <span>{saveMessage}</span>
+              <div
+                className={`mx-6 mt-4 p-3.5 rounded-xl border text-xs font-semibold flex items-start gap-2.5 ${
+                  saveMessage.type === 'warning'
+                    ? 'bg-amber-50 border-amber-300 text-amber-900'
+                    : saveMessage.type === 'error'
+                    ? 'bg-red-50 border-red-200 text-red-800'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                {saveMessage.type === 'warning' ? (
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                ) : saveMessage.type === 'error' ? (
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                )}
+                <span className="leading-relaxed">{saveMessage.text}</span>
               </div>
             )}
 
@@ -1698,8 +1792,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     </div>
                     <div className="p-2 rounded-lg bg-white border border-emerald-200">
                       <div className="text-stone-500">Backup Cloud Supabase</div>
-                      <div className="font-extrabold text-[#0B4F32]">
-                        {backupMeta?.supabaseRemoteConfigured ? 'Aktif (Sinkron)' : 'Lokal & Bucket'}
+                      <div
+                        className={`font-extrabold ${
+                          backupMeta?.supabaseRemoteConfigured ? 'text-[#0B4F32]' : 'text-amber-700'
+                        }`}
+                      >
+                        {backupMeta?.supabaseRemoteConfigured
+                          ? 'Aktif (Sinkron Cloud)'
+                          : 'Belum Terhubung (Lokal)'}
                       </div>
                     </div>
                     <div className="p-2 rounded-lg bg-white border border-emerald-200">

@@ -346,13 +346,27 @@ export async function uploadBlobToSupabase(
     try {
       const isJsonSnap =
         safeFileName.endsWith('.json') || (mimeType || '').includes('application/json');
-      const { error } = await supabaseClient.storage
+      const uploadOpts = {
+        contentType: mimeType || blob.type || 'application/octet-stream',
+        cacheControl: isJsonSnap ? '0' : '3600',
+        upsert: true
+      };
+      let { error } = await supabaseClient.storage
         .from(cleanBucket)
-        .upload(safeFileName, blob, {
-          contentType: mimeType || blob.type || 'application/octet-stream',
-          cacheControl: isJsonSnap ? '0' : '3600',
-          upsert: true
-        });
+        .upload(safeFileName, blob, uploadOpts);
+
+      if (error && /bucket.*not.*found|not found/i.test(error.message || '')) {
+        try {
+          await supabaseClient.storage.createBucket(cleanBucket, { public: true });
+          const retry = await supabaseClient.storage
+            .from(cleanBucket)
+            .upload(safeFileName, blob, uploadOpts);
+          error = retry.error;
+        } catch {
+          // ignore bucket creation permission errors
+        }
+      }
+
       if (!error) {
         const { data: pubData } = supabaseClient.storage
           .from(cleanBucket)
@@ -647,20 +661,79 @@ function normalizeBucketName(bucketName?: string): string {
     .replace(/[^a-z0-9-_]/g, '-');
 }
 
-async function uploadCloudJsonObject(
+export interface CloudSyncResult {
+  ok: boolean;
+  error?: string;
+  method?: 'storage' | 'table' | 'both';
+}
+
+function extractSnapshotTimestampMs(obj: any, fallbackIso?: string): number {
+  const candidates = [
+    obj?.updatedAt,
+    obj?._meta?.configUpdatedAt,
+    obj?._meta?.lastSavedAt,
+    obj?.driveConfig?.lastSyncedAt,
+    fallbackIso
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string' && val) {
+      const ms = new Date(val).getTime();
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    }
+  }
+  return 0;
+}
+
+async function uploadCloudJsonObjectDetailed(
   fileName: string,
   payload: unknown,
   bucketName = DEFAULT_SUPABASE_BUCKET
-): Promise<boolean> {
-  if (!supabaseClient) return false;
+): Promise<CloudSyncResult> {
+  if (!supabaseClient) {
+    return {
+      ok: false,
+      error: 'Konfigurasi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum terpasang di hosting.'
+    };
+  }
   const cleanBucket = normalizeBucketName(bucketName);
   const jsonText = JSON.stringify(payload, null, 2);
   const blob = new Blob([jsonText], { type: 'application/json' });
 
-  // Attempt optional Postgres key-value mirror (if user created psb_sync_state table)
-  void (async () => {
+  const storageTask = (async (): Promise<{ ok: boolean; error?: string }> => {
     try {
-      await supabaseClient!
+      const uploadOpts = {
+        contentType: 'application/json',
+        cacheControl: '0',
+        upsert: true
+      };
+      let { error } = await supabaseClient!.storage
+        .from(cleanBucket)
+        .upload(fileName, blob, uploadOpts);
+
+      if (error && /bucket.*not.*found|not found/i.test(error.message || '')) {
+        try {
+          await supabaseClient!.storage.createBucket(cleanBucket, { public: true });
+          const retry = await supabaseClient!.storage
+            .from(cleanBucket)
+            .upload(fileName, blob, uploadOpts);
+          error = retry.error;
+        } catch {
+          // keep original error if anon cannot create bucket
+        }
+      }
+
+      if (error) {
+        return { ok: false, error: error.message || 'Storage upload gagal' };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Storage upload error' };
+    }
+  })();
+
+  const tableTask = (async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const { error } = await supabaseClient!
         .from('psb_sync_state')
         .upsert(
           {
@@ -670,23 +743,40 @@ async function uploadCloudJsonObject(
           },
           { onConflict: 'id' }
         );
-    } catch {
-      // Optional Postgres table may not exist; Storage bucket handles persistence directly
+      if (error) {
+        return { ok: false, error: error.message || 'Table upsert gagal' };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Table upsert error' };
     }
   })();
 
-  try {
-    const { error } = await supabaseClient.storage
-      .from(cleanBucket)
-      .upload(fileName, blob, {
-        contentType: 'application/json',
-        cacheControl: '0',
-        upsert: true
-      });
-    return !error;
-  } catch {
-    return false;
+  const [storageRes, tableRes] = await Promise.all([storageTask, tableTask]);
+
+  if (storageRes.ok && tableRes.ok) {
+    return { ok: true, method: 'both' };
   }
+  if (storageRes.ok) {
+    return { ok: true, method: 'storage' };
+  }
+  if (tableRes.ok) {
+    return { ok: true, method: 'table' };
+  }
+
+  return {
+    ok: false,
+    error: storageRes.error || tableRes.error || 'Gagal menulis snapshot ke Supabase.'
+  };
+}
+
+async function uploadCloudJsonObject(
+  fileName: string,
+  payload: unknown,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  const res = await uploadCloudJsonObjectDetailed(fileName, payload, bucketName);
+  return res.ok;
 }
 
 async function downloadCloudJsonObject<T = any>(
@@ -696,81 +786,112 @@ async function downloadCloudJsonObject<T = any>(
   if (!supabaseClient) return null;
   const cleanBucket = normalizeBucketName(bucketName);
 
-  // 1. Try cache-busted public URL fetch first (bypasses CDN edge caching cleanly)
-  try {
-    const { data: pubData } = supabaseClient.storage
-      .from(cleanBucket)
-      .getPublicUrl(fileName);
-    if (pubData?.publicUrl) {
-      const bustSep = pubData.publicUrl.includes('?') ? '&' : '?';
-      const resp = await fetch(`${pubData.publicUrl}${bustSep}t=${Date.now()}`, {
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' }
-      });
-      if (resp.ok) {
-        const parsed = (await resp.json()) as T;
+  const storageTask = (async (): Promise<T | null> => {
+    // 1. Try cache-busted public URL fetch first (bypasses CDN edge caching cleanly)
+    try {
+      const { data: pubData } = supabaseClient!.storage
+        .from(cleanBucket)
+        .getPublicUrl(fileName);
+      if (pubData?.publicUrl) {
+        const bustSep = pubData.publicUrl.includes('?') ? '&' : '?';
+        const resp = await fetch(`${pubData.publicUrl}${bustSep}t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (resp.ok) {
+          const parsed = (await resp.json()) as T;
+          if (parsed && typeof parsed === 'object') {
+            return parsed;
+          }
+        }
+      }
+    } catch {
+      // Fall through to SDK download
+    }
+
+    // 2. Try SDK authenticated Storage download
+    try {
+      const { data, error } = await supabaseClient!.storage
+        .from(cleanBucket)
+        .download(fileName);
+      if (!error && data) {
+        const text = await data.text();
+        const parsed = JSON.parse(text) as T;
         if (parsed && typeof parsed === 'object') {
           return parsed;
         }
       }
+    } catch {
+      // ignore
     }
-  } catch {
-    // Fall through to authenticated SDK download
-  }
+    return null;
+  })();
 
-  // 2. Try SDK authenticated Storage download (works even when bucket is private/authenticated)
-  try {
-    const { data, error } = await supabaseClient.storage
-      .from(cleanBucket)
-      .download(fileName);
-    if (!error && data) {
-      const text = await data.text();
-      return JSON.parse(text) as T;
+  const tableTask = (async (): Promise<{ data: T; updatedAt?: string } | null> => {
+    try {
+      const { data, error } = await supabaseClient!
+        .from('psb_sync_state')
+        .select('payload, updated_at')
+        .eq('id', fileName)
+        .maybeSingle();
+      if (!error && data?.payload && typeof data.payload === 'object') {
+        return { data: data.payload as T, updatedAt: data.updated_at };
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // Fall through to optional Postgres table lookup
-  }
+    return null;
+  })();
 
-  // 3. Try optional psb_sync_state Postgres table
-  try {
-    const { data, error } = await supabaseClient
-      .from('psb_sync_state')
-      .select('payload')
-      .eq('id', fileName)
-      .maybeSingle();
-    if (!error && data?.payload) {
-      return data.payload as T;
-    }
-  } catch {
-    // ignore
-  }
+  const [storagePayload, tableRow] = await Promise.all([storageTask, tableTask]);
 
+  if (storagePayload && tableRow?.data) {
+    const storageTs = extractSnapshotTimestampMs(storagePayload);
+    const tableTs = extractSnapshotTimestampMs(tableRow.data, tableRow.updatedAt);
+    return tableTs > storageTs ? tableRow.data : storagePayload;
+  }
+  if (storagePayload) return storagePayload;
+  if (tableRow?.data) return tableRow.data;
   return null;
+}
+
+export async function pushCloudConfigSnapshotDetailed(
+  config: PSBConfig,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<CloudSyncResult> {
+  if (!supabaseClient) {
+    return {
+      ok: false,
+      error: 'Konfigurasi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum terpasang di hosting.'
+    };
+  }
+  const nowIso = new Date().toISOString();
+  const stamped: PSBConfig = {
+    ...config,
+    updatedAt: config.updatedAt || nowIso,
+    driveConfig: {
+      ...config.driveConfig,
+      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT,
+      lastSyncedAt: nowIso
+    }
+  };
+  const res = await uploadCloudJsonObjectDetailed(
+    CLOUD_CONFIG_SNAPSHOT_FILE,
+    stamped,
+    config.driveConfig?.folderName || bucketName
+  );
+  if (res.ok) {
+    void broadcastCloudLiveSync('config');
+  }
+  return res;
 }
 
 export async function pushCloudConfigSnapshot(
   config: PSBConfig,
   bucketName = DEFAULT_SUPABASE_BUCKET
 ): Promise<boolean> {
-  if (!supabaseClient) return false;
-  const stamped: PSBConfig = {
-    ...config,
-    updatedAt: config.updatedAt || new Date().toISOString(),
-    driveConfig: {
-      ...config.driveConfig,
-      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT,
-      lastSyncedAt: new Date().toISOString()
-    }
-  };
-  const ok = await uploadCloudJsonObject(
-    CLOUD_CONFIG_SNAPSHOT_FILE,
-    stamped,
-    config.driveConfig?.folderName || bucketName
-  );
-  if (ok) {
-    void broadcastCloudLiveSync('config');
-  }
-  return ok;
+  const res = await pushCloudConfigSnapshotDetailed(config, bucketName);
+  return res.ok;
 }
 
 export async function fetchCloudConfigSnapshot(

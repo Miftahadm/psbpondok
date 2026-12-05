@@ -13,7 +13,9 @@ import {
   SUPABASE_ADMIN_ACCOUNT,
   syncApplicantAndDocumentsToSupabase,
   isCloudSupabaseConfigured,
+  CloudSyncResult,
   pushCloudConfigSnapshot,
+  pushCloudConfigSnapshotDetailed,
   fetchCloudConfigSnapshot,
   pushCloudApplicantsSnapshot,
   fetchCloudApplicantsSnapshot,
@@ -676,12 +678,12 @@ function computeNextRegistrationNumber(list: SantriApplicant[]): {
 /**
  * Automatically snapshots the latest PSB configuration & full store to Supabase Storage in the background.
  */
-async function autoBackupConfigToSupabase(config: PSBConfig) {
+async function autoBackupConfigToSupabase(config: PSBConfig): Promise<CloudSyncResult> {
   try {
     const bucketName = config.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-    await pushCloudConfigSnapshot(config, bucketName);
-  } catch {
-    // Silent background sync
+    return await pushCloudConfigSnapshotDetailed(config, bucketName);
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Gagal sinkron ke Supabase Cloud.' };
   }
 }
 
@@ -837,10 +839,18 @@ export async function fetchPSBConfig(): Promise<PSBConfig> {
   return config;
 }
 
-export async function updatePSBConfig(
+export interface SavePSBConfigResult {
+  config: PSBConfig;
+  serverSaved: boolean;
+  cloudSaved: boolean;
+  cloudConfigured: boolean;
+  cloudError?: string;
+}
+
+export async function updatePSBConfigWithStatus(
   newConfig: PSBConfig,
   password = DEFAULT_ADMIN_PIN
-): Promise<PSBConfig> {
+): Promise<SavePSBConfigResult> {
   const nowIso = new Date().toISOString();
   const normalized = normalizeConfig({
     ...newConfig,
@@ -859,8 +869,9 @@ export async function updatePSBConfig(
     body: JSON.stringify({ config: normalized })
   });
 
+  const serverSaved = Boolean(apiRes.isJson && apiRes.ok && apiRes.data?.config);
   let finalConfig = normalized;
-  if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
+  if (serverSaved && apiRes.data?.config) {
     finalConfig = normalizeConfig({
       ...apiRes.data.config,
       updatedAt: apiRes.data.config.updatedAt || nowIso
@@ -869,9 +880,24 @@ export async function updatePSBConfig(
   }
 
   // Push config + full snapshot directly to Supabase Cloud so any device online sees the update immediately
-  await autoBackupConfigToSupabase(finalConfig);
+  const cloudRes = await autoBackupConfigToSupabase(finalConfig);
   void syncFullStateToCloud(finalConfig);
-  return finalConfig;
+
+  return {
+    config: finalConfig,
+    serverSaved,
+    cloudSaved: cloudRes.ok,
+    cloudConfigured: isCloudSupabaseConfigured(),
+    cloudError: cloudRes.error
+  };
+}
+
+export async function updatePSBConfig(
+  newConfig: PSBConfig,
+  password = DEFAULT_ADMIN_PIN
+): Promise<PSBConfig> {
+  const result = await updatePSBConfigWithStatus(newConfig, password);
+  return result.config;
 }
 
 export async function syncApplicantsWithCloud(): Promise<SantriApplicant[]> {
@@ -1767,7 +1793,7 @@ export async function fetchPersistenceMeta(
     schemaVersion: bundle.schemaVersion,
     lastSavedAt: new Date().toISOString(),
     backupCount: 1,
-    supabaseRemoteConfigured: true,
+    supabaseRemoteConfigured: isCloudSupabaseConfigured(),
     totalApplicants: getLocalApplicants().length,
     totalWaQueue: getLocalWaQueue().length,
     appliedMigrationsCount: 5,
@@ -1918,7 +1944,7 @@ export async function restoreFullDatabaseBackup(
       schemaVersion: bundle.schemaVersion,
       lastSavedAt: new Date().toISOString(),
       backupCount: 1,
-      supabaseRemoteConfigured: true,
+      supabaseRemoteConfigured: isCloudSupabaseConfigured(),
       totalApplicants: mergedApplicants.length,
       totalWaQueue: getLocalWaQueue().length,
       appliedMigrationsCount: 5,
