@@ -94,6 +94,7 @@ export interface PSBConfig {
     phone: string;
     whatsapp: string;
     website: string;
+    contactPersons?: { name: string; phone: string }[];
     mapsEmbedUrl: string;
     mapsExternalUrl: string;
   };

@@ -89,6 +89,29 @@ import {
   subscribeToCloudLiveSync,
   uploadFileToSupabase
 } from '../services/supabaseStorageService';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  getPreferredAdminGoogleEmail,
+  isFirebaseConfigured,
+  isValidGoogleEmail,
+  normalizeGoogleEmail,
+  setPreferredAdminGoogleEmail,
+  signInWithGooglePopup,
+  signOutFirebase
+} from '../firebase';
+import {
+  addAuthorizedAdminEmail,
+  AuthorizedAdminEmail,
+  checkIsFirebaseAdmin,
+  clearAdminStatusCache,
+  diagnoseFirebaseCloudSync,
+  fetchAuthorizedAdminEmails,
+  FirebaseDiagnoseResult,
+  removeAuthorizedAdminEmail,
+  syncAllApplicantsToFirestore
+} from '../services/firebasePsbService';
 import {
   downloadGraduationLetterPdf,
   downloadAgreementStatementPdf,
@@ -214,6 +237,30 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [diagnosingSupabase, setDiagnosingSupabase] = useState(false);
   const [supabaseDiagnose, setSupabaseDiagnose] = useState<SupabaseDiagnoseSummary | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [isFirebaseAdmin, setIsFirebaseAdmin] = useState(false);
+  const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
+  const [diagnosingFirebase, setDiagnosingFirebase] = useState(false);
+  const [firebaseDiagnose, setFirebaseDiagnose] = useState<FirebaseDiagnoseResult | null>(null);
+  const [selectedGoogleEmail, setSelectedGoogleEmail] = useState<string>(() =>
+    config.driveConfig?.connectedAdminEmail?.trim() || getPreferredAdminGoogleEmail()
+  );
+  const [authorizedGoogleEmails, setAuthorizedGoogleEmails] = useState<AuthorizedAdminEmail[]>(() => [
+    {
+      email: BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase(),
+      label: 'Akun Google Utama (Pemilik Sistem)',
+      isPrimary: true,
+      isOwner: true
+    }
+  ]);
+  const [newAdminGoogleEmail, setNewAdminGoogleEmail] = useState('');
+  const [newAdminGoogleLabel, setNewAdminGoogleLabel] = useState('');
+  const [googleAdminManageBusy, setGoogleAdminManageBusy] = useState(false);
+  const [googleAdminManageNotice, setGoogleAdminManageNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [syncingApplicantsToCloud, setSyncingApplicantsToCloud] = useState(false);
 
   const lastAppliedConfigRef = useRef<PSBConfig>(config);
   const wasUnlockedOpenRef = useRef<boolean>(false);
@@ -239,6 +286,32 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   useEffect(() => {
     setBackupMeta(persistenceMeta);
   }, [persistenceMeta]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setFirebaseUser(u);
+      clearAdminStatusCache();
+      if (u && u.emailVerified) {
+        const ok = await checkIsFirebaseAdmin(u);
+        setIsFirebaseAdmin(ok);
+        if (ok) {
+          const list = await fetchAuthorizedAdminEmails();
+          setAuthorizedGoogleEmails(list);
+        }
+      } else {
+        setIsFirebaseAdmin(false);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const cfgEmail = config.driveConfig?.connectedAdminEmail?.trim();
+    if (cfgEmail && isValidGoogleEmail(cfgEmail)) {
+      setSelectedGoogleEmail(normalizeGoogleEmail(cfgEmail));
+      setPreferredAdminGoogleEmail(cfgEmail);
+    }
+  }, [config.driveConfig?.connectedAdminEmail]);
 
   useEffect(() => {
     const isNowUnlockedOpen = Boolean(isOpen && isUnlocked);
@@ -400,6 +473,194 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  const handleGoogleAdminSignIn = async (alsoUnlock = false, overrideEmail?: string) => {
+    setGoogleAuthBusy(true);
+    setAuthError(null);
+    setGoogleAdminManageNotice(null);
+    const targetHint = normalizeGoogleEmail(
+      overrideEmail || selectedGoogleEmail || getPreferredAdminGoogleEmail()
+    );
+    if (isValidGoogleEmail(targetHint)) {
+      setSelectedGoogleEmail(targetHint);
+      setPreferredAdminGoogleEmail(targetHint);
+    }
+    try {
+      const user = await signInWithGooglePopup(targetHint);
+      clearAdminStatusCache();
+      const adminOk = await checkIsFirebaseAdmin(user);
+      setFirebaseUser(user);
+      setIsFirebaseAdmin(adminOk);
+      if (adminOk) {
+        const activeEmail = normalizeGoogleEmail(user.email || targetHint);
+        if (isValidGoogleEmail(activeEmail)) {
+          setSelectedGoogleEmail(activeEmail);
+          setPreferredAdminGoogleEmail(activeEmail);
+          setDraftConfig((prev) => ({
+            ...prev,
+            driveConfig: {
+              ...prev.driveConfig,
+              connectedAdminEmail: activeEmail
+            }
+          }));
+        }
+        const list = await fetchAuthorizedAdminEmails();
+        setAuthorizedGoogleEmails(list);
+        if (alsoUnlock) {
+          setPasswordInput(DEFAULT_ADMIN_PIN);
+          setIsUnlocked(true);
+          setActiveTab('identitas');
+        }
+        setSaveMessage({
+          type: 'success',
+          text: `Terhubung ke Cloud sebagai Admin (${user.email}). Data pendaftaran & pembaruan portal kini tersimpan online di semua perangkat.`
+        });
+        setTimeout(() => setSaveMessage(null), 5000);
+      } else {
+        const msg = `Akun Google ${user.email || ''} belum terdaftar di daftar Akun Google Admin. Gunakan akun yang telah ditentukan (${targetHint || BOOTSTRAPPED_ADMIN_EMAIL}) atau daftarkan email tersebut di Panel Admin.`;
+        if (alsoUnlock) {
+          setAuthError(msg);
+        } else {
+          setSaveMessage({ type: 'warning', text: msg });
+        }
+      }
+    } catch (err: any) {
+      const code = err?.code || '';
+      const msg =
+        code === 'auth/popup-closed-by-user'
+          ? 'Login Google dibatalkan.'
+          : err?.message || 'Gagal menghubungkan akun Google Admin.';
+      if (alsoUnlock) {
+        setAuthError(msg);
+      } else {
+        setSaveMessage({ type: 'error', text: msg });
+      }
+    } finally {
+      setGoogleAuthBusy(false);
+    }
+  };
+
+  const handleGoogleAdminSignOut = async () => {
+    setGoogleAuthBusy(true);
+    try {
+      await signOutFirebase();
+      clearAdminStatusCache();
+      setFirebaseUser(null);
+      setIsFirebaseAdmin(false);
+      setFirebaseDiagnose(null);
+    } finally {
+      setGoogleAuthBusy(false);
+    }
+  };
+
+  const handleSelectDesignatedGoogleAccount = (email: string) => {
+    const clean = normalizeGoogleEmail(email);
+    if (!isValidGoogleEmail(clean)) {
+      setGoogleAdminManageNotice({
+        type: 'error',
+        text: 'Format email Google tidak valid. Contoh: panitia.psb@gmail.com'
+      });
+      return;
+    }
+    setSelectedGoogleEmail(clean);
+    setPreferredAdminGoogleEmail(clean);
+    setDraftConfig((prev) => ({
+      ...prev,
+      driveConfig: {
+        ...prev.driveConfig,
+        connectedAdminEmail: clean
+      }
+    }));
+    setGoogleAdminManageNotice({
+      type: 'success',
+      text: `Akun Google utama ditetapkan ke ${clean}. Klik "Masuk / Ganti Akun Google" untuk login dengan akun tersebut, atau klik "Simpan" agar tersimpan permanen.`
+    });
+  };
+
+  const handleAddAuthorizedGoogleEmail = async () => {
+    const cleanEmail = normalizeGoogleEmail(newAdminGoogleEmail);
+    if (!isValidGoogleEmail(cleanEmail)) {
+      setGoogleAdminManageNotice({
+        type: 'error',
+        text: 'Masukkan alamat email Google yang valid (contoh: admin.psb@gmail.com).'
+      });
+      return;
+    }
+    setGoogleAdminManageBusy(true);
+    setGoogleAdminManageNotice(null);
+    try {
+      const res = await addAuthorizedAdminEmail(
+        cleanEmail,
+        newAdminGoogleLabel.trim() || 'Admin Panitia PSB',
+        false
+      );
+      if (res.ok) {
+        const list = await fetchAuthorizedAdminEmails();
+        setAuthorizedGoogleEmails(list);
+        setNewAdminGoogleEmail('');
+        setNewAdminGoogleLabel('');
+        setGoogleAdminManageNotice({
+          type: 'success',
+          text: `Akun Google ${cleanEmail} berhasil ditambahkan & diizinkan mengelola Cloud dari perangkat mana pun.`
+        });
+      } else {
+        setGoogleAdminManageNotice({
+          type: 'error',
+          text: res.error || 'Gagal menambahkan akun Google Admin.'
+        });
+      }
+    } finally {
+      setGoogleAdminManageBusy(false);
+    }
+  };
+
+  const handleRemoveAuthorizedGoogleEmail = async (email: string) => {
+    setGoogleAdminManageBusy(true);
+    setGoogleAdminManageNotice(null);
+    try {
+      const res = await removeAuthorizedAdminEmail(email);
+      if (res.ok) {
+        const list = await fetchAuthorizedAdminEmails();
+        setAuthorizedGoogleEmails(list);
+        if (normalizeGoogleEmail(selectedGoogleEmail) === normalizeGoogleEmail(email)) {
+          handleSelectDesignatedGoogleAccount(BOOTSTRAPPED_ADMIN_EMAIL);
+        }
+        setGoogleAdminManageNotice({
+          type: 'success',
+          text: `Akun Google ${email} telah dihapus dari daftar akses Cloud Admin.`
+        });
+      } else {
+        setGoogleAdminManageNotice({
+          type: 'error',
+          text: res.error || 'Gagal menghapus akun Google Admin.'
+        });
+      }
+    } finally {
+      setGoogleAdminManageBusy(false);
+    }
+  };
+
+  const handleSyncApplicantsToCloud = async () => {
+    setSyncingApplicantsToCloud(true);
+    setGoogleAdminManageNotice(null);
+    try {
+      const latestList = applicants.length > 0 ? applicants : await fetchAllApplicants(passwordInput || DEFAULT_ADMIN_PIN);
+      const res = await syncAllApplicantsToFirestore(latestList);
+      if (res.ok) {
+        setGoogleAdminManageNotice({
+          type: 'success',
+          text: `${res.syncedCount} data pendaftaran santri berhasil disinkronkan ke Cloud & kini dapat diakses dari perangkat mana pun.`
+        });
+      } else {
+        setGoogleAdminManageNotice({
+          type: 'error',
+          text: res.error || 'Gagal menyinkronkan data pendaftaran ke Cloud.'
+        });
+      }
+    } finally {
+      setSyncingApplicantsToCloud(false);
+    }
+  };
+
   const loadWebVersions = async () => {
     setLoadingVersions(true);
     try {
@@ -478,27 +739,33 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       onConfigUpdated(result.config);
       void loadWebVersions();
 
-      if (result.cloudSaved) {
+      if (result.firebaseSaved) {
         setSaveMessage({
           type: 'success',
-          text: 'Perubahan konfigurasi & tampilan berhasil disimpan ke Cloud Supabase dan langsung aktif di seluruh perangkat online!'
+          text: 'Perubahan konfigurasi & tampilan berhasil disimpan ke Firebase Cloud Database dan langsung tampil real-time di seluruh browser & perangkat online (termasuk Vercel)!'
         });
         setTimeout(() => setSaveMessage(null), 5000);
+      } else if (result.cloudSaved) {
+        setSaveMessage({
+          type: 'success',
+          text: 'Perubahan konfigurasi & tampilan berhasil disimpan ke Cloud dan langsung aktif di seluruh perangkat online!'
+        });
+        setTimeout(() => setSaveMessage(null), 5000);
+      } else if (result.firebaseRequiresAdminSignIn) {
+        setSaveMessage({
+          type: 'warning',
+          text: `Perubahan tersimpan lokal, namun belum masuk Firebase Cloud. Klik tombol "Hubungkan Google Admin" di pojok kanan atas panel (${BOOTSTRAPPED_ADMIN_EMAIL}) lalu simpan lagi agar langsung tampil di semua perangkat & Vercel.`
+        });
       } else if (result.serverSaved) {
         setSaveMessage({
           type: 'success',
           text: 'Perubahan konfigurasi berhasil disimpan di Server Aplikasi & dicatat pada Versi Web.'
         });
         setTimeout(() => setSaveMessage(null), 5000);
-      } else if (!result.cloudConfigured) {
-        setSaveMessage({
-          type: 'warning',
-          text: 'PERHATIAN: Perubahan HANYA tersimpan lokal di browser ini dan BELUM sinkron lintas perangkat. Agar sinkron di semua perangkat (termasuk Vercel), hubungkan Supabase dengan menambahkan SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (atau VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY) pada Environment Variables hosting lalu Redeploy.'
-        });
       } else {
         setSaveMessage({
           type: 'warning',
-          text: `PERHATIAN: Perubahan HANYA tersimpan lokal karena penulisan ke Supabase gagal (${result.cloudError || 'periksa bucket / policy RLS Supabase'}). Jalankan SQL setup pada panel Ketahanan Data di Tab Identitas lalu simpan ulang.`
+          text: `PERHATIAN: Perubahan belum tersimpan ke cloud (${result.cloudError || 'hubungkan Google Admin di pojok kanan atas'}).`
         });
       }
     } catch (err: any) {
@@ -1263,6 +1530,39 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {isUnlocked && isFirebaseConfigured() && (
+              isFirebaseAdmin && firebaseUser ? (
+                <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-900/70 border border-emerald-400/50 text-[11px]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#E5C158] shrink-0" />
+                  <span className="font-bold text-emerald-100 max-w-[170px] truncate">
+                    Cloud Aktif · {firebaseUser.email}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={googleAuthBusy}
+                    onClick={handleGoogleAdminSignOut}
+                    className="text-[10px] underline text-amber-200 hover:text-white cursor-pointer"
+                  >
+                    Keluar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={googleAuthBusy}
+                  onClick={() => handleGoogleAdminSignIn(false)}
+                  className="px-3 py-1.5 rounded-xl bg-[#E5C158] hover:bg-[#d8b247] text-[#06301E] text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  title="Masuk Google Admin agar perubahan tersimpan otomatis ke Firebase Cloud di semua perangkat"
+                >
+                  {googleAuthBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Database className="w-3.5 h-3.5" />
+                  )}
+                  <span>Hubungkan Google Admin</span>
+                </button>
+              )
+            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition"
@@ -1320,6 +1620,39 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 )}
                 Buka Kunci Panel Admin
               </button>
+
+              {isFirebaseConfigured() && (
+                <div className="pt-3 border-t border-gray-200 space-y-2.5 text-left">
+                  <p className="text-[11px] text-gray-600 text-center leading-relaxed">
+                    Masuk Google agar data pendaftaran tersimpan ke Cloud &amp; dapat diakses dari perangkat mana pun (khusus Panel Admin).
+                  </p>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                      Akun Google yang Digunakan
+                    </label>
+                    <input
+                      type="email"
+                      value={selectedGoogleEmail}
+                      onChange={(e) => setSelectedGoogleEmail(e.target.value)}
+                      placeholder="Masukkan email akun Google Admin..."
+                      className="w-full px-3 py-2 rounded-xl border border-gray-300 text-xs font-medium text-gray-800 focus:ring-2 focus:ring-[#0B4F32] focus:border-[#0B4F32] outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={googleAuthBusy}
+                    onClick={() => handleGoogleAdminSignIn(true, selectedGoogleEmail)}
+                    className="w-full py-2.5 rounded-xl bg-[#FDF8E7] hover:bg-[#f7ecc6] text-[#06301E] border border-[#C59B27] font-bold text-xs shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {googleAuthBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Database className="w-4 h-4 text-[#0B4F32]" />
+                    )}
+                    <span>Masuk Google Admin (Sinkron Cloud)</span>
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         ) : (
@@ -1820,15 +2153,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       </div>
                     </div>
                     <div className="p-2 rounded-lg bg-white border border-emerald-200">
-                      <div className="text-stone-500">Backup Cloud Supabase</div>
+                      <div className="text-stone-500">Cloud Database Firebase</div>
                       <div
                         className={`font-extrabold ${
-                          backupMeta?.supabaseRemoteConfigured ? 'text-[#0B4F32]' : 'text-amber-700'
+                          isFirebaseAdmin ? 'text-[#0B4F32]' : 'text-amber-700'
                         }`}
                       >
-                        {backupMeta?.supabaseRemoteConfigured
-                          ? 'Aktif (Sinkron Cloud)'
-                          : 'Belum Terhubung (Lokal)'}
+                        {isFirebaseAdmin
+                          ? 'Aktif Penuh (Real-Time)'
+                          : isFirebaseConfigured()
+                          ? 'Siap (Login Google Admin)'
+                          : 'Belum Aktif'}
                       </div>
                     </div>
                     <div className="p-2 rounded-lg bg-white border border-emerald-200">
@@ -1841,127 +2176,315 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     </div>
                   </div>
 
+                  {/* FIREBASE CLOUD SYNC & DESIGNATED GOOGLE ACCOUNT PANEL (EXCLUSIVE TO PANEL ADMIN) */}
                   <div
-                    className={`p-3.5 rounded-xl border space-y-2.5 text-[11px] ${
-                      supabaseDiagnose?.overallReady ||
-                      backupMeta?.supabaseRemoteConfigured ||
-                      isCloudSupabaseConfigured()
+                    className={`p-4 rounded-xl border space-y-3 text-[11px] ${
+                      isFirebaseAdmin
                         ? 'bg-white border-emerald-300 text-stone-800'
                         : 'bg-amber-50 border-amber-300 text-amber-950'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-bold flex items-center gap-1.5 text-[#0B4F32]">
-                        {supabaseDiagnose?.overallReady || backupMeta?.supabaseRemoteConfigured ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        {isFirebaseAdmin ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                         ) : (
-                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                         )}
                         <span>
-                          Sinkronisasi Online Storage Supabase Lintas Perangkat (Semua Browser)
+                          Sinkronisasi Cloud Google (Khusus Panel Admin)
                         </span>
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          isCloudSupabaseConfigured()
+                          isFirebaseAdmin
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        Browser SDK: {isCloudSupabaseConfigured() ? 'Aktif' : 'Belum Aktif'}
+                        {isFirebaseAdmin && firebaseUser
+                          ? `Terhubung: ${firebaseUser.email}`
+                          : 'Belum Masuk Google Admin'}
                       </span>
                     </div>
 
                     <p className="leading-relaxed">
-                      Agar perubahan di Panel Admin dan data pendaftar tersimpan online ke Supabase dan langsung tampil di semua browser/HP orang lain:
-                      <br />
-                      <strong>1.</strong> Buat Bucket Publik &amp; Tabel <span className="font-mono font-semibold">psb_sync_state</span> dengan menyalin &amp; menjalankan SQL Setup di SQL Editor Supabase.
-                      <br />
-                      <strong>2.</strong> Pastikan 4 Environment Variables terpasang di Settings &rarr; Environment Variables pada Vercel/hosting Anda (<span className="font-mono font-semibold">SUPABASE_URL</span>, <span className="font-mono font-semibold">SUPABASE_SERVICE_ROLE_KEY</span>, <span className="font-mono font-semibold">VITE_SUPABASE_URL</span>, <span className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</span>) lalu klik <strong>Redeploy</strong>.
+                      <strong>Masuk Google agar data pendaftaran tersimpan ke Cloud &amp; dapat diakses dari perangkat mana pun.</strong> Fitur ini hanya tersedia di Panel Admin. Tentukan akun Google yang digunakan di bawah ini untuk mengotorisasi penyimpanan online lintas perangkat.
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={diagnosingSupabase}
-                        onClick={async () => {
-                          setDiagnosingSupabase(true);
-                          setBackupNotice(null);
-                          try {
-                            const diag = await diagnoseSupabaseCrossDeviceSync(
-                              passwordInput || DEFAULT_ADMIN_PIN
-                            );
-                            setSupabaseDiagnose(diag);
-                          } finally {
-                            setDiagnosingSupabase(false);
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                      >
-                        {diagnosingSupabase ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="w-3.5 h-3.5 text-[#E5C158]" />
-                        )}
-                        <span>Uji Koneksi &amp; Penulisan Supabase</span>
-                      </button>
+                    {/* Penentuan Akun Google yang Digunakan */}
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5">
+                      <div className="font-bold text-stone-800 text-[11px]">
+                        Tentukan Akun Google yang Digunakan untuk Cloud Sync
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="email"
+                          value={selectedGoogleEmail}
+                          onChange={(e) => setSelectedGoogleEmail(e.target.value)}
+                          placeholder="Contoh: kaizura01@gmail.com atau panitia.psb@gmail.com"
+                          className="flex-1 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-medium text-stone-800 focus:ring-2 focus:ring-[#0B4F32] outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSelectDesignatedGoogleAccount(selectedGoogleEmail)}
+                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-[#0B4F32] border border-[#0B4F32]/40 font-bold text-[11px] transition cursor-pointer shrink-0"
+                        >
+                          Tetapkan Akun Ini
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const sqlText = [
-                            '-- 1. Tabel sinkronisasi lintas perangkat PSB Trubus Iman',
-                            'create table if not exists public.psb_sync_state (',
-                            '  id text primary key,',
-                            '  payload jsonb not null,',
-                            '  updated_at timestamptz not null default now()',
-                            ');',
-                            'alter table public.psb_sync_state enable row level security;',
-                            'drop policy if exists "psb_sync_public_all" on public.psb_sync_state;',
-                            'create policy "psb_sync_public_all" on public.psb_sync_state for all to anon, authenticated using (true) with check (true);',
-                            '',
-                            '-- 2. Bucket Storage Publik PSB',
-                            "insert into storage.buckets (id, name, public) values ('psb-trubus-iman-2027-2028', 'psb-trubus-iman-2027-2028', true) on conflict (id) do update set public = true;",
-                            'drop policy if exists "psb_bucket_public_all" on storage.objects;',
-                            "create policy \"psb_bucket_public_all\" on storage.objects for all to anon, authenticated using (bucket_id = 'psb-trubus-iman-2027-2028') with check (bucket_id = 'psb-trubus-iman-2027-2028');"
-                          ].join('\n');
-                          try {
-                            await navigator.clipboard.writeText(sqlText);
-                            setBackupNotice(
-                              'Perintah SQL Setup Supabase berhasil disalin! Tempel & jalankan di SQL Editor Supabase Anda.'
-                            );
-                          } catch {
-                            setBackupNotice(
-                              'Salin SQL gagal otomatis; silakan buat tabel psb_sync_state & bucket publik psb-trubus-iman-2027-2028 di Supabase.'
-                            );
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer"
-                      >
-                        <Database className="w-3.5 h-3.5" />
-                        <span>Salin SQL Setup Tabel &amp; Bucket Supabase</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={googleAuthBusy}
+                          onClick={() => handleGoogleAdminSignIn(false, selectedGoogleEmail)}
+                          className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                        >
+                          {googleAuthBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="w-3.5 h-3.5 text-[#E5C158]" />
+                          )}
+                          <span>
+                            {isFirebaseAdmin
+                              ? 'Ganti Akun Google Admin'
+                              : `Masuk Google (${selectedGoogleEmail || BOOTSTRAPPED_ADMIN_EMAIL})`}
+                          </span>
+                        </button>
+
+                        {isFirebaseAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={syncingApplicantsToCloud}
+                              onClick={handleSyncApplicantsToCloud}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                            >
+                              {syncingApplicantsToCloud ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5 text-emerald-700" />
+                              )}
+                              <span>Sinkronkan Data Pendaftaran ke Cloud</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={googleAuthBusy}
+                              onClick={handleGoogleAdminSignOut}
+                              className="px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer"
+                            >
+                              <span>Keluar Akun Google</span>
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={diagnosingFirebase}
+                          onClick={async () => {
+                            setDiagnosingFirebase(true);
+                            setBackupNotice(null);
+                            try {
+                              const diag = await diagnoseFirebaseCloudSync();
+                              setFirebaseDiagnose(diag);
+                            } finally {
+                              setDiagnosingFirebase(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#FDF8E7] hover:bg-[#f7ecc6] text-[#06301E] border border-[#C59B27] font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                        >
+                          {diagnosingFirebase ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5 text-[#0B4F32]" />
+                          )}
+                          <span>Uji Koneksi Cloud</span>
+                        </button>
+
+                        {isCloudSupabaseConfigured() && (
+                          <button
+                            type="button"
+                            disabled={diagnosingSupabase}
+                            onClick={async () => {
+                              setDiagnosingSupabase(true);
+                              try {
+                                const diag = await diagnoseSupabaseCrossDeviceSync(
+                                  passwordInput || DEFAULT_ADMIN_PIN
+                                );
+                                setSupabaseDiagnose(diag);
+                              } finally {
+                                setDiagnosingSupabase(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-300 font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Database className="w-3.5 h-3.5" />
+                            <span>Cek Cadangan Supabase</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    {supabaseDiagnose && (
+                    {/* Daftar Akun Google Admin yang Diizinkan */}
+                    <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-stone-800 text-[11px]">
+                          Daftar Akun Google Admin yang Diizinkan ({authorizedGoogleEmails.length})
+                        </div>
+                        <span className="text-[10px] text-stone-500">
+                          Hanya akun di daftar ini yang dapat menyimpan data Cloud
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {authorizedGoogleEmails.map((item) => {
+                          const isSelected =
+                            normalizeGoogleEmail(selectedGoogleEmail) ===
+                            normalizeGoogleEmail(item.email);
+                          const isActiveSession =
+                            firebaseUser &&
+                            normalizeGoogleEmail(firebaseUser.email || '') ===
+                              normalizeGoogleEmail(item.email);
+                          return (
+                            <div
+                              key={item.email}
+                              className={`p-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                                isActiveSession
+                                  ? 'bg-emerald-50/70 border-emerald-300'
+                                  : isSelected
+                                  ? 'bg-[#FDF8E7]/70 border-[#C59B27]/60'
+                                  : 'bg-stone-50 border-stone-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-bold text-stone-900 text-[11px] break-all">
+                                    {item.email}
+                                  </span>
+                                  {item.isOwner && (
+                                    <span className="px-1.5 py-0.5 rounded bg-[#0B4F32] text-white text-[9px] font-bold">
+                                      Akun Utama
+                                    </span>
+                                  )}
+                                  {isActiveSession && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                                      Sedang Login
+                                    </span>
+                                  )}
+                                  {isSelected && !isActiveSession && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                      Target Login
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-stone-500">{item.label}</div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {!isSelected && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectDesignatedGoogleAccount(item.email)}
+                                    className="px-2 py-1 rounded bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 font-bold text-[10px] cursor-pointer"
+                                  >
+                                    Gunakan Akun Ini
+                                  </button>
+                                )}
+                                {!item.isOwner && isFirebaseAdmin && (
+                                  <button
+                                    type="button"
+                                    disabled={googleAdminManageBusy}
+                                    onClick={() => handleRemoveAuthorizedGoogleEmail(item.email)}
+                                    className="p-1 rounded text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer disabled:opacity-50"
+                                    title="Hapus akun Google dari daftar Admin"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {isFirebaseAdmin ? (
+                        <div className="pt-2 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <input
+                            type="email"
+                            value={newAdminGoogleEmail}
+                            onChange={(e) => setNewAdminGoogleEmail(e.target.value)}
+                            placeholder="Tambah email Google Admin baru..."
+                            className="sm:col-span-5 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs focus:ring-2 focus:ring-[#0B4F32] outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={newAdminGoogleLabel}
+                            onChange={(e) => setNewAdminGoogleLabel(e.target.value)}
+                            placeholder="Label (mis. Ustadz Miftah)"
+                            className="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs focus:ring-2 focus:ring-[#0B4F32] outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={googleAdminManageBusy || !newAdminGoogleEmail.trim()}
+                            onClick={handleAddAuthorizedGoogleEmail}
+                            className="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {googleAdminManageBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Plus className="w-3.5 h-3.5" />
+                            )}
+                            <span>Tambah Akun</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                          Masuk menggunakan akun Google Admin terlebih dahulu untuk menambah atau menghapus akun Google lainnya.
+                        </div>
+                      )}
+
+                      {googleAdminManageNotice && (
+                        <div
+                          className={`p-2 rounded-lg border text-[11px] font-medium ${
+                            googleAdminManageNotice.type === 'success'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-red-50 border-red-200 text-red-700'
+                          }`}
+                        >
+                          {googleAdminManageNotice.text}
+                        </div>
+                      )}
+                    </div>
+
+                    {firebaseDiagnose && (
                       <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200 space-y-1.5">
                         <div className="font-bold text-stone-800">
-                          {supabaseDiagnose.recommendation}
+                          {firebaseDiagnose.recommendation}
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px]">
                           <div className="p-1.5 rounded bg-white border border-stone-200">
-                            <span className="font-bold">Jalur Server API:</span>{' '}
-                            {supabaseDiagnose.server.serverEnvConfigured
-                              ? `Env Aktif · Storage ${supabaseDiagnose.server.storageOk ? 'OK' : 'Gagal'} · Tabel ${supabaseDiagnose.server.tableOk ? 'OK' : 'Gagal'}`
-                              : 'Belum terpasang di Environment Variables hosting'}
+                            <span className="font-bold">Koneksi Firestore:</span>{' '}
+                            {firebaseDiagnose.firestoreReachable ? 'Terhubung Online (OK)' : 'Offline'}
+                            {' · '}
+                            Config Cloud: {firebaseDiagnose.configExistsInCloud ? 'Tersedia' : 'Siap Disimpan'}
                           </div>
                           <div className="p-1.5 rounded bg-white border border-stone-200">
-                            <span className="font-bold">Jalur Browser Langsung:</span>{' '}
-                            {supabaseDiagnose.browser.clientEnvConfigured
-                              ? `Env Aktif · Storage ${supabaseDiagnose.browser.storageOk ? 'OK' : 'Gagal'} · Tabel ${supabaseDiagnose.browser.tableOk ? 'OK' : 'Gagal'}`
-                              : 'VITE_SUPABASE_URL / ANON_KEY belum aktif di build'}
+                            <span className="font-bold">Otorisasi Google Admin:</span>{' '}
+                            {firebaseDiagnose.isAdmin
+                              ? `Terverifikasi (${firebaseDiagnose.userEmail})`
+                              : firebaseDiagnose.signedIn
+                              ? `Belum Terdaftar Admin (${firebaseDiagnose.userEmail})`
+                              : 'Belum Login Google'}
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {supabaseDiagnose && (
+                      <div className="p-2 rounded-lg bg-stone-50 border border-stone-200 text-[10px] text-stone-700">
+                        <span className="font-bold">Cadangan Supabase:</span>{' '}
+                        {supabaseDiagnose.recommendation}
                       </div>
                     )}
                   </div>
@@ -2027,7 +2550,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    Simpan Perubahan ke Supabase
+                    Simpan &amp; Publikasikan ke Cloud
                   </button>
                 </div>
               </form>
@@ -2914,6 +3437,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       <input
                         type="text"
                         value={draftConfig.contact.email}
+                        placeholder="Kosongkan jika tidak ditampilkan"
                         onChange={(e) =>
                           setDraftConfig({
                             ...draftConfig,
@@ -2938,6 +3462,82 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         }
                         className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm"
                       />
+                    </div>
+
+                    {/* Daftar Informasi & Narahubung */}
+                    <div className="md:col-span-2 p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-bold text-[#0B4F32]">
+                          Informasi dan Narahubung Resmi
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = draftConfig.contact.contactPersons || [];
+                            setDraftConfig({
+                              ...draftConfig,
+                              contact: {
+                                ...draftConfig.contact,
+                                contactPersons: [...list, { name: 'Narahubung Baru', phone: '' }]
+                              }
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Tambah Narahubung</span>
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {(draftConfig.contact.contactPersons || []).map((cp, idx) => (
+                          <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              value={cp.name}
+                              onChange={(e) => {
+                                const next = [...(draftConfig.contact.contactPersons || [])];
+                                next[idx] = { ...next[idx], name: e.target.value };
+                                setDraftConfig({
+                                  ...draftConfig,
+                                  contact: { ...draftConfig.contact, contactPersons: next }
+                                });
+                              }}
+                              placeholder="Nama Narahubung (misal: Ustadz Miftah)"
+                              className="sm:col-span-6 px-3 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={cp.phone}
+                              onChange={(e) => {
+                                const next = [...(draftConfig.contact.contactPersons || [])];
+                                next[idx] = { ...next[idx], phone: e.target.value };
+                                setDraftConfig({
+                                  ...draftConfig,
+                                  contact: { ...draftConfig.contact, contactPersons: next }
+                                });
+                              }}
+                              placeholder="Nomor HP/WA (misal: 0815-3292-0683)"
+                              className="sm:col-span-5 px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-mono bg-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = (draftConfig.contact.contactPersons || []).filter(
+                                  (_, i) => i !== idx
+                                );
+                                setDraftConfig({
+                                  ...draftConfig,
+                                  contact: { ...draftConfig.contact, contactPersons: next }
+                                });
+                              }}
+                              className="sm:col-span-1 p-1.5 rounded-lg text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                              title="Hapus Narahubung"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3180,7 +3780,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         type="text"
                         value={currentSocialLinks.whatsappUrl}
                         onChange={(e) => updateSocialLinks({ whatsappUrl: e.target.value })}
-                        placeholder="https://wa.me/6285645375707"
+                        placeholder="https://wa.me/6281532920683"
                         className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-xs"
                       />
                     </div>

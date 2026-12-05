@@ -104,7 +104,7 @@ export function buildDynamicGuideChapters(
     activeSocials.push(`TikTok (${config.socialLinks?.tiktokLabel || '@ponpestrubusiman'})`);
   }
   if (config.socialLinks?.showWhatsapp ?? true) {
-    activeSocials.push(`WhatsApp (${config.contact.whatsapp || '085645375707'})`);
+    activeSocials.push(`WhatsApp (${config.contact.whatsapp || '081532920683'})`);
   }
 
   const admStage =

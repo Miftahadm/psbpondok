@@ -592,6 +592,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
         {/* Body Content */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
+
           {/* PUBLIC INPUT LOCK BANNER FOR 'pendaftaran' & 'edit' WHEN BEFORE START OR AFTER END */}
           {!canPublicInput && (mode === 'pendaftaran' || mode === 'edit') && scheduleState && (
             <div

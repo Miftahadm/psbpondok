@@ -232,18 +232,23 @@ const DEFAULT_STORE = {
     ],
     contact: {
       address:
-        'Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
-      email: 'psb@trubusiman.ponpes.id',
-      phone: '085645375707',
-      whatsapp: '085645375707',
-      website: 'trubusiman.ponpes.id',
+        'Jl. Salak Pondoh, Blok C, Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
+      email: '',
+      phone: '0815-3292-0683',
+      whatsapp: '081532920683',
+      website: 'trubusiman.sch.id',
+      contactPersons: [
+        { name: 'Ustadz Miftah', phone: '0815-3292-0683' },
+        { name: 'Ustadz Mujib', phone: '0813-4895-6616' },
+        { name: 'Ustadzah Nisa', phone: '0823-4525-1224' }
+      ],
       mapsEmbedUrl:
         'https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed',
       mapsExternalUrl:
         'https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur'
     },
     socialLinks: {
-      whatsappUrl: 'https://wa.me/6285645375707',
+      whatsappUrl: 'https://wa.me/6281532920683',
       facebookLabel: 'Pesantren Trubus Iman Paser',
       facebookUrl: 'https://www.facebook.com/ponpestrubusiman',
       instagramLabel: '@trubus.iman',
@@ -939,7 +944,7 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
       {
         id: 'link-3',
         title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
-        url: 'https://wa.me/6285645375707',
+        url: 'https://wa.me/6281532920683',
         description:
           'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
         thumbnailUrl:
@@ -1720,7 +1725,7 @@ function renderWaTemplateMessage(applicant: any, config: any, templateName: stri
     `• Status Kelulusan : *${String(applicant.graduationStatus || 'Belum Ditentukan').toUpperCase()}*`,
     `• Rekening BSI-VA : *${bsiVa}*`,
     ``,
-    `Silakan konfirmasi daftar ulang melalui Panitia PSB (${config?.contact?.whatsapp || '085645375707'}).`,
+    `Silakan konfirmasi daftar ulang melalui Panitia PSB (${config?.contact?.whatsapp || '081532920683'}).`,
     `Wassalamu'alaikum Warahmatullahi Wabarakatuh.`
   ].join('\n');
 }

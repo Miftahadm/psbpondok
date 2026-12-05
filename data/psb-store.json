@@ -95,16 +95,30 @@
       }
     ],
     "contact": {
-      "address": "Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251",
-      "email": "psb@trubusiman.ponpes.id",
-      "phone": "085645375707",
-      "whatsapp": "085645375707",
-      "website": "trubusiman.ponpes.id",
+      "address": "Jl. Salak Pondoh, Blok C, Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251",
+      "email": "",
+      "phone": "0815-3292-0683",
+      "whatsapp": "081532920683",
+      "website": "trubusiman.sch.id",
+      "contactPersons": [
+        {
+          "name": "Ustadz Miftah",
+          "phone": "0815-3292-0683"
+        },
+        {
+          "name": "Ustadz Mujib",
+          "phone": "0813-4895-6616"
+        },
+        {
+          "name": "Ustadzah Nisa",
+          "phone": "0823-4525-1224"
+        }
+      ],
       "mapsEmbedUrl": "https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed",
       "mapsExternalUrl": "https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur"
     },
     "socialLinks": {
-      "whatsappUrl": "https://wa.me/6285645375707",
+      "whatsappUrl": "https://wa.me/6281532920683",
       "facebookLabel": "Pesantren Trubus Iman Paser",
       "facebookUrl": "https://www.facebook.com/ponpestrubusiman",
       "instagramLabel": "@trubus.iman",
@@ -189,7 +203,7 @@
       {
         "id": "link-3",
         "title": "Konsultasi Panitia PSB via WhatsApp Resmi",
-        "url": "https://wa.me/6285645375707",
+        "url": "https://wa.me/6281532920683",
         "description": "Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.",
         "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
       }
@@ -317,8 +331,8 @@
       "m6_surat_sehat_and_agreement_2027"
     ],
     "createdAt": "2026-12-05T03:29:12.514Z",
-    "lastSavedAt": "2026-12-05T05:02:21.275Z",
-    "lastBuildFingerprint": "c3335fff78",
+    "lastSavedAt": "2026-12-05T06:50:18.144Z",
+    "lastBuildFingerprint": "1c39ffb36a",
     "deletedApplicantIds": {
       "santri-1796441963404": "2026-12-05T03:39:23.414Z"
     }
@@ -332,6 +346,21 @@
   },
   "waQueue": [],
   "versionHistory": [
+    {
+      "id": "build-1796453418143",
+      "versionTag": "v2027.9.3",
+      "title": "Pembaruan Kode / Build Aplikasi (1c39ffb36a)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari c3335fff78 ke 1c39ffb36a.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "1c39ffb36a",
+      "recordedAt": "2026-12-05T06:50:18.143Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
     {
       "id": "rel-2027-12",
       "versionTag": "v2027.9.2",

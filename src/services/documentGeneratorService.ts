@@ -230,10 +230,11 @@ async function drawOfficialLetterhead(
     config?.institutionSubtitle || "Berfikir Modern, Berakhlak Al-Qur'an";
   const address =
     config?.contact?.address ||
-    'Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251';
-  const contactLine = `Telp/WA: ${config?.contact?.whatsapp || '085645375707'}  |  Email: ${
-    config?.contact?.email || 'psb@trubusiman.ponpes.id'
-  }  |  Website: ${config?.contact?.website || 'trubusiman.sch.id'}`;
+    'Jl. Salak Pondoh, Blok C, Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251';
+  const emailPart = config?.contact?.email?.trim()
+    ? `  |  Email: ${config.contact.email.trim()}`
+    : '';
+  const contactLine = `Telp/WA: ${config?.contact?.whatsapp || '081532920683'}${emailPart}  |  Website: ${config?.contact?.website || 'trubusiman.sch.id'}`;
 
   // Top dark green banner
   ctx.fillStyle = '#06301E';
@@ -1024,7 +1025,7 @@ export async function downloadGraduationLetterPdf(
     bsiY + 144
   );
   ctx.fillText(
-    `  di nomor ${config?.contact?.whatsapp || '085645375707'} dengan menyertakan Surat Keputusan Kelulusan ini.`,
+    `  di nomor ${config?.contact?.whatsapp || '081532920683'} dengan menyertakan Surat Keputusan Kelulusan ini.`,
     98,
     bsiY + 168
   );

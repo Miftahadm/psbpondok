@@ -31,6 +31,7 @@ import {
   initSupabaseConnection,
   subscribeToCloudLiveSync
 } from './services/supabaseStorageService';
+import { subscribeFirestorePSBConfig } from './services/firebasePsbService';
 import { fetchPSBConfigBundle, DEFAULT_PSB_CONFIG } from './services/psbApiService';
 import { getRegistrationCountdownState } from './utils/registrationSchedule';
 import {
@@ -80,24 +81,37 @@ export default function App() {
     window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
+    const unsubscribeFirebase = subscribeFirestorePSBConfig(
+      (cloudCfg, currentWebVersion) => {
+        setConfig((prev) => {
+          const prevTs = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
+          const nextTs = cloudCfg.updatedAt ? new Date(cloudCfg.updatedAt).getTime() : 0;
+          if (nextTs >= prevTs) {
+            return { ...prev, ...cloudCfg };
+          }
+          return prev;
+        });
+        if (currentWebVersion) {
+          setPersistenceMeta((prev) => ({
+            ...(prev || {}),
+            currentWebVersion
+          }));
+        }
+      }
+    );
+
     const unsubscribeRealtime = subscribeToCloudLiveSync((eventType) => {
       if (eventType === 'config' || eventType === 'versions') {
         void syncLiveConfig();
       }
     });
 
-    const pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void syncLiveConfig();
-      }
-    }, 20000);
-
     return () => {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('online', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      unsubscribeFirebase();
       unsubscribeRealtime();
-      clearInterval(pollTimer);
     };
   }, [syncLiveConfig]);
 
@@ -790,28 +804,65 @@ export default function App() {
                   <MapPin className="w-4 h-4 text-[#E5C158] shrink-0 mt-0.5" />
                   <span>{config.contact.address}</span>
                 </li>
-                <li className="flex items-center gap-3">
-                  <Mail className="w-4 h-4 text-[#E5C158] shrink-0" />
-                  <a
-                    href={`mailto:${config.contact.email}`}
-                    className="hover:text-[#E5C158] transition-colors"
-                  >
-                    {config.contact.email}
-                  </a>
-                </li>
-                <li className="flex items-center gap-3">
-                  <Phone className="w-4 h-4 text-[#E5C158] shrink-0" />
-                  <a
-                    href={`tel:${config.contact.phone}`}
-                    className="font-mono-tabular hover:text-[#E5C158] transition-colors"
-                  >
-                    {config.contact.phone}
-                  </a>
-                </li>
+                {Boolean(config.contact.email && config.contact.email.trim()) && (
+                  <li className="flex items-center gap-3">
+                    <Mail className="w-4 h-4 text-[#E5C158] shrink-0" />
+                    <a
+                      href={`mailto:${config.contact.email}`}
+                      className="hover:text-[#E5C158] transition-colors"
+                    >
+                      {config.contact.email}
+                    </a>
+                  </li>
+                )}
+                {Array.isArray(config.contact.contactPersons) &&
+                config.contact.contactPersons.length > 0 ? (
+                  <li className="flex items-start gap-3">
+                    <Phone className="w-4 h-4 text-[#E5C158] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div className="font-bold text-white">Informasi dan narahubung:</div>
+                      <ul className="space-y-0.5 text-emerald-50/90">
+                        {config.contact.contactPersons.map((cp, idx) => {
+                          const digits = String(cp.phone || '').replace(/\D/g, '');
+                          const waDigits = digits.startsWith('0')
+                            ? `62${digits.slice(1)}`
+                            : digits.startsWith('62')
+                            ? digits
+                            : `62${digits}`;
+                          return (
+                            <li key={`${cp.name}-${idx}`}>
+                              <a
+                                href={`https://wa.me/${waDigits}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="hover:text-[#E5C158] transition-colors"
+                              >
+                                - {cp.name}:{' '}
+                                <span className="font-mono-tabular font-semibold">{cp.phone}</span>
+                              </a>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  </li>
+                ) : (
+                  Boolean(config.contact.phone && config.contact.phone.trim()) && (
+                    <li className="flex items-center gap-3">
+                      <Phone className="w-4 h-4 text-[#E5C158] shrink-0" />
+                      <a
+                        href={`tel:${config.contact.phone}`}
+                        className="font-mono-tabular hover:text-[#E5C158] transition-colors"
+                      >
+                        {config.contact.phone}
+                      </a>
+                    </li>
+                  )
+                )}
                 <li className="flex items-center gap-3">
                   <MessageCircle className="w-4 h-4 text-[#E5C158] shrink-0" />
                   <a
-                    href={`https://wa.me/62${config.contact.whatsapp.replace(/^0/, '')}`}
+                    href={`https://wa.me/62${config.contact.whatsapp.replace(/\D/g, '').replace(/^0/, '')}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[#E5C158] font-medium hover:underline"
