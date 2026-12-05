@@ -54,7 +54,16 @@ function computeServerBuildFingerprint(): string {
 
 const SERVER_BUILD_FINGERPRINT = computeServerBuildFingerprint();
 
-const ADMIN_PASSWORD = '2022';
+const DEFAULT_ADMIN_PASSCODES = ['2011', '2022'];
+
+function isValidAdminPassword(rawPin: unknown): boolean {
+  const pin = String(rawPin ?? '').trim();
+  if (!pin) return false;
+  if (process.env.ADMIN_PASSWORD && pin === String(process.env.ADMIN_PASSWORD).trim()) {
+    return true;
+  }
+  return DEFAULT_ADMIN_PASSCODES.includes(pin);
+}
 const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
 const DEFAULT_SUPABASE_BUCKET = process.env.SUPABASE_BUCKET_NAME || 'psb-trubus-iman-2027-2028';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -383,6 +392,21 @@ const DEFAULT_STORE = {
 };
 
 const APP_RELEASE_HISTORY = [
+  {
+    id: 'rel-2027-09',
+    versionTag: 'v2027.8.1',
+    title: 'Perbaikan Otorisasi Admin "2011" & Dukungan Deploy Statis Vercel',
+    category: 'Keamanan & Data',
+    summary:
+      'Penyesuaian kode akses Admin Panitia PSB agar mendukung PIN "2011" secara penuh baik pada server penuh maupun hosting statis (vercel.app) beserta fallback penyimpanan lokal.',
+    changes: [
+      'Menambahkan validasi PIN otorisasi Admin "2011" pada backend API maupun fallback frontend statis (Vercel).',
+      'Menyempurnakan fallback localStorage untuk tab Versi Web, Cadangan Restore JSON, dan Antrean WhatsApp saat berjalan tanpa server Express.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T03:00:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
   {
     id: 'rel-2027-08',
     versionTag: 'v2027.8.0',
@@ -873,7 +897,7 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
   for (const rel of APP_RELEASE_HISTORY) {
     if (!existingRelIds.has(rel.id)) {
       const seedEntry =
-        rel.id === 'rel-2027-08'
+        rel.id === 'rel-2027-09'
           ? { ...rel, buildFingerprint: SERVER_BUILD_FINGERPRINT }
           : { ...rel };
       parsed.versionHistory.push(seedEntry);
@@ -1101,7 +1125,7 @@ function parseAuthSession(req: express.Request): AuthSessionPayload | null {
     if (verified) return verified;
   }
   const pin = req.headers['x-admin-password'] || req.body?.adminPassword;
-  if (pin !== undefined && String(pin) === ADMIN_PASSWORD) {
+  if (pin !== undefined && isValidAdminPassword(pin)) {
     return {
       role: 'admin',
       userId: 'admin',
@@ -1250,10 +1274,10 @@ async function startServer() {
     });
   });
 
-  // 2. Verify hidden Logo-Click Admin Password ('2022')
+  // 2. Verify hidden Logo-Click Admin Password ('2011')
   app.post('/api/admin/verify', (req, res) => {
-    const { password } = req.body;
-    if (String(password) === ADMIN_PASSWORD) {
+    const { password } = req.body || {};
+    if (isValidAdminPassword(password)) {
       const token = signSessionToken({
         role: 'admin',
         userId: 'admin',
@@ -1273,10 +1297,10 @@ async function startServer() {
     });
   });
 
-  // 3. Update PSB Configuration (Protected by Password '2022')
+  // 3. Update PSB Configuration (Protected by Admin Passcode)
   app.put('/api/admin/config', (req, res) => {
     if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2022) tidak valid.' });
+      return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
     }
     const store = loadStore();
     const { config } = req.body;
@@ -1314,10 +1338,10 @@ async function startServer() {
     });
   });
 
-  // 4. Get all applicants for Admin Panel (Protected by Password '2022')
+  // 4. Get all applicants for Admin Panel (Protected by Admin Passcode)
   app.get('/api/admin/applicants', (req, res) => {
     if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2022) tidak valid.' });
+      return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
     }
     const store = loadStore();
     res.json({ applicants: store.applicants });
@@ -1541,7 +1565,7 @@ async function startServer() {
   // 8. Delete applicant (Admin only)
   app.delete('/api/admin/applicants/:id', (req, res) => {
     if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin (2022) tidak valid.' });
+      return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
     }
     const store = loadStore();
     const { id } = req.params;

@@ -62,6 +62,7 @@ import {
   updateSantriApplicant,
   removeSantriApplicant,
   registerSantriApplicant,
+  DEFAULT_ADMIN_PIN,
   DEFAULT_PSB_CONFIG,
   fetchWhatsAppConfig,
   saveWhatsAppConfig,
@@ -254,7 +255,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   useEffect(() => {
     if (isUnlocked && activeTab === 'identitas') {
-      fetchPersistenceMeta(passwordInput || '2022').then((meta) => {
+      fetchPersistenceMeta(passwordInput || DEFAULT_ADMIN_PIN).then((meta) => {
         if (meta) {
           setBackupMeta(meta);
           if (meta.currentWebVersion) setCurrentWebVersion(meta.currentWebVersion);
@@ -295,7 +296,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const loadApplicants = async () => {
     setLoadingApplicants(true);
     try {
-      const list = await fetchAllApplicants(passwordInput || '2022');
+      const list = await fetchAllApplicants(passwordInput || DEFAULT_ADMIN_PIN);
       setApplicants(list);
     } catch {
       // ignore
@@ -307,8 +308,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const loadWhatsAppState = async () => {
     try {
       const [cfgRes, queueRes] = await Promise.all([
-        fetchWhatsAppConfig(passwordInput || '2022'),
-        fetchWhatsAppQueue(passwordInput || '2022')
+        fetchWhatsAppConfig(passwordInput || DEFAULT_ADMIN_PIN),
+        fetchWhatsAppQueue(passwordInput || DEFAULT_ADMIN_PIN)
       ]);
       setWaConfig(cfgRes);
       setWaQueue(queueRes);
@@ -339,7 +340,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const loadWebVersions = async () => {
     setLoadingVersions(true);
     try {
-      const bundle = await fetchWebVersions(passwordInput || '2022');
+      const bundle = await fetchWebVersions(passwordInput || DEFAULT_ADMIN_PIN);
       setWebVersions(bundle.versions);
       setCurrentWebVersion(bundle.currentVersion);
       setServerBuildFp(bundle.buildFingerprint);
@@ -368,7 +369,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           summary: newVerSummary.trim() || newVerTitle.trim(),
           changes: changesList.length > 0 ? changesList : [newVerTitle.trim()]
         },
-        passwordInput || '2022'
+        passwordInput || DEFAULT_ADMIN_PIN
       );
       setWebVersions(res.versions);
       setCurrentWebVersion(res.currentVersion);
@@ -391,7 +392,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   const handleDeleteWebVersion = async (id: string) => {
     try {
-      const res = await deleteWebVersionEntry(id, passwordInput || '2022');
+      const res = await deleteWebVersionEntry(id, passwordInput || DEFAULT_ADMIN_PIN);
       setWebVersions(res.versions);
       setCurrentWebVersion(res.currentVersion);
       setVersionNotice('Catatan versi berhasil dihapus.');
@@ -405,7 +406,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setSavingConfig(true);
     setSaveMessage(null);
     try {
-      const updated = await updatePSBConfig(draftConfig, passwordInput || '2022');
+      const updated = await updatePSBConfig(draftConfig, passwordInput || DEFAULT_ADMIN_PIN);
       onConfigUpdated(updated);
       void loadWebVersions();
       setSaveMessage(
@@ -423,8 +424,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setBackupBusy(true);
     setBackupNotice(null);
     try {
-      const res = await exportFullDatabaseBackup(passwordInput || '2022');
-      const freshMeta = await fetchPersistenceMeta(passwordInput || '2022');
+      const res = await exportFullDatabaseBackup(passwordInput || DEFAULT_ADMIN_PIN);
+      const freshMeta = await fetchPersistenceMeta(passwordInput || DEFAULT_ADMIN_PIN);
       if (freshMeta) {
         setBackupMeta(freshMeta);
         onPersistenceMetaUpdated?.(freshMeta);
@@ -448,7 +449,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     try {
       const rawText = await file.text();
       const parsed = JSON.parse(rawText);
-      const res = await restoreFullDatabaseBackup(parsed, restoreMode, passwordInput || '2022');
+      const res = await restoreFullDatabaseBackup(parsed, restoreMode, passwordInput || DEFAULT_ADMIN_PIN);
       setDraftConfig(res.config);
       onConfigUpdated(res.config);
       setApplicants(res.applicants);
@@ -805,7 +806,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     updates: Partial<SantriApplicant>
   ) => {
     try {
-      const updated = await updateSantriApplicant(id, updates, passwordInput || '2022');
+      const updated = await updateSantriApplicant(id, updates, passwordInput || DEFAULT_ADMIN_PIN);
       setApplicants((prev) => prev.map((a) => (a.id === id ? updated : a)));
     } catch {
       // ignore
@@ -814,7 +815,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   const handleDeleteApplicant = async (id: string) => {
     try {
-      await removeSantriApplicant(id, passwordInput || '2022');
+      await removeSantriApplicant(id, passwordInput || DEFAULT_ADMIN_PIN);
       setApplicants((prev) => prev.filter((a) => a.id !== id));
       setConfirmDeleteId(null);
     } catch {
@@ -872,13 +873,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
         const updated = await updateSantriApplicant(
           editingSantriId,
           santriForm,
-          passwordInput || '2022'
+          passwordInput || DEFAULT_ADMIN_PIN
         );
         setApplicants((prev) =>
           prev.map((a) => (a.id === editingSantriId ? updated : a))
         );
       } else {
-        const created = await registerSantriApplicant(santriForm, passwordInput || '2022');
+        const created = await registerSantriApplicant(santriForm, passwordInput || DEFAULT_ADMIN_PIN);
         setApplicants((prev) => [created, ...prev]);
       }
       setShowSantriForm(false);
@@ -1007,7 +1008,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           templateName: waTemplate,
           customMessage: waCustomMessage
         },
-        passwordInput || '2022'
+        passwordInput || DEFAULT_ADMIN_PIN
       );
       setWaQueue(res.queue);
       setApplicants(res.applicants);
@@ -1024,7 +1025,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const handleProcessWaQueue = async (markManualSent = false) => {
     setWaBusy(true);
     try {
-      const res = await processWhatsAppQueue({ markManualSent }, passwordInput || '2022');
+      const res = await processWhatsAppQueue({ markManualSent }, passwordInput || DEFAULT_ADMIN_PIN);
       setWaQueue(res.queue);
       setApplicants(res.applicants);
       setWaNotice(
@@ -1049,7 +1050,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           senderName: waConfig.senderName,
           apiToken: waTokenInput.trim() || undefined
         },
-        passwordInput || '2022'
+        passwordInput || DEFAULT_ADMIN_PIN
       );
       setWaConfig(saved);
       setWaTokenInput('');
@@ -1071,7 +1072,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       const res = await markApplicantWhatsAppSent(
         applicantId,
         { status, templateName: waTemplate, queueItemId },
-        passwordInput || '2022'
+        passwordInput || DEFAULT_ADMIN_PIN
       );
       setApplicants((prev) => prev.map((a) => (a.id === applicantId ? res.applicant : a)));
       if (res.queue.length > 0) setWaQueue(res.queue);
@@ -3286,7 +3287,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         onClick={async () => {
                           const remaining = await deleteWhatsAppQueueItem(
                             'clear-completed',
-                            passwordInput || '2022'
+                            passwordInput || DEFAULT_ADMIN_PIN
                           );
                           setWaQueue(remaining);
                         }}

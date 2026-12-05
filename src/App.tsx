@@ -154,7 +154,7 @@ export default function App() {
       {/* 1. DYNAMIC HEADER (Adopting Al-Muqoddasah layout with Trubus Iman Green & Gold identity) */}
       <header className="sticky top-0 z-30 bg-white border-b border-stone-200/90 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
-          {/* Left Brand Zone: Secret Logo-Click Admin Trigger (Password: 2022) */}
+          {/* Left Brand Zone: Secret Logo-Click Admin Trigger (Password: 2011) */}
           <div className="flex items-center gap-3.5">
             <button
               type="button"
