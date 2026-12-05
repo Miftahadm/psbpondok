@@ -60,10 +60,86 @@ export interface SocialLinksConfig {
   showTiktok?: boolean;
 }
 
-export interface GalleryItem {
+export interface ExamScoreBreakdown {
+  quran?: number;
+  academic?: number;
+  studentInterview?: number;
+  parentInterview?: number;
+  quranTahfizh?: number;
+  akademik?: number;
+  wawancaraSantri?: number;
+  wawancaraWali?: number;
+  finalScore?: number;
+  recommendation?: 'Lulus Seleksi' | 'Cadangan' | 'Tidak Lulus' | 'Belum Ditentukan';
+  notes?: string;
+  gradedBy?: string;
+  gradedAt?: string;
+}
+
+export interface InterviewAssignment {
+  room?: string;
+  sessionTime?: string;
+  interviewDate?: string;
+  examinerName?: string;
+  attended?: boolean;
+  attendedAt?: string;
+  attendedBy?: string;
+}
+
+export interface UniformSizes {
+  seragamHarian?: string;
+  olahraga?: string;
+  rompiSholat?: string;
+  peciOrKerudung?: string;
+  peciAtauKerudung?: string;
+}
+
+export interface ReRegistrationInfo {
+  status: 'Belum Bayar' | 'Cicilan' | 'Lunas';
+  totalFee: number;
+  paidAmount: number;
+  proofUrl?: string;
+  verifiedByBendahara?: boolean;
+  verifiedAt?: string;
+  verifiedByName?: string;
+  asramaRoom?: string;
+  uniformSizes?: UniformSizes;
+  submittedAt?: string;
+  notes?: string;
+}
+
+export type StaffRole =
+  | 'admin_utama'
+  | 'verifikator'
+  | 'bendahara'
+  | 'penguji'
+  | 'pimpinan';
+
+export interface StaffAccountPublic {
   id: string;
-  imageUrl: string;
-  description?: string;
+  username: string;
+  fullName: string;
+  role: StaffRole;
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+export interface StaffSessionInfo {
+  role: StaffRole;
+  userId: string;
+  username: string;
+  fullName: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorName: string;
+  actorRole: StaffRole | 'public' | 'system';
+  action: string;
+  target?: string;
+  details?: string;
+  createdAt: string;
 }
 
 export interface PSBConfig {
@@ -76,7 +152,6 @@ export interface PSBConfig {
   registrationOpenDate: string; // ISO string
   registrationCloseDate: string; // ISO string
   isRegistrationOpen: boolean;
-  gallery?: GalleryItem[];
   announcements: AnnouncementCardData[];
   timeline: TimelineStage[];
   contact: {
@@ -141,6 +216,9 @@ export interface SantriApplicant {
   currentStage: 1 | 2 | 3 | 4 | 5 | 6;
   verificationStatus: 'Menunggu Verifikasi' | 'Terverifikasi' | 'Perlu Perbaikan';
   examScore?: number;
+  examScores?: ExamScoreBreakdown;
+  interview?: InterviewAssignment;
+  reRegistration?: ReRegistrationInfo;
   graduationStatus: 'Belum Ditentukan' | 'Lulus Seleksi' | 'Cadangan' | 'Tidak Lulus';
   documents: UploadedDocumentMeta[];
   driveDossierFileId?: string;
@@ -151,12 +229,21 @@ export interface SantriApplicant {
 
 export type WhatsAppProviderMode = 'manual_wa_me' | 'meta_cloud_api' | 'custom_gateway';
 
+export interface WhatsAppAutoEventsConfig {
+  onRegister: boolean;
+  onDocRevision: boolean;
+  onAdm300Verified: boolean;
+  onGraduated: boolean;
+  onReRegVerified: boolean;
+}
+
 export interface WhatsAppApiPublicConfig {
   providerMode: WhatsAppProviderMode;
   apiUrl: string;
   phoneNumberId: string;
   senderName: string;
   hasApiToken: boolean;
+  autoEvents?: WhatsAppAutoEventsConfig;
 }
 
 export interface WhatsAppQueueItem {
@@ -210,5 +297,3 @@ export interface WebVersionEntry {
   recordedAt: string;
   recordedBy: string;
 }
-
-

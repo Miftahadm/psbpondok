@@ -294,8 +294,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
     config.formConfig?.availableLevels && config.formConfig.availableLevels.length > 0
       ? config.formConfig.availableLevels
       : ['MTs', 'MA', 'SD / MI'];
-  const galleryCount = (config.gallery || []).filter((g) => Boolean(g.imageUrl)).length;
-  const requiredDocsCount = config.formConfig?.requiredDocuments?.length || 5;
+  const requiredDocsCount = config.formConfig?.requiredDocuments?.length || 6;
   const timelineStages = config.timeline || [];
 
   return (
@@ -537,7 +536,7 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
 
               {/* ANIMATED VISUAL DEMONSTRATION CANVAS FOR EACH CHAPTER */}
               <div className="relative rounded-2xl bg-gradient-to-br from-[#06301E] via-[#0B4F32] to-[#083B25] text-white p-5 sm:p-6 border-2 border-[#C59B27] shadow-lg overflow-hidden min-h-[235px] flex flex-col justify-center">
-                {/* Step 1 Visual: WITA Clock, 3-Phase Countdown & Galeri */}
+                {/* Step 1 Visual: WITA Clock, 3-Phase Countdown & Pengumuman */}
                 {currentChapter.stepNumber === 1 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                     <div className="space-y-2.5">
@@ -599,8 +598,8 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                         {scheduleState.countdownText}
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px] font-bold">
-                        <div className="p-1.5 rounded bg-white/10 text-emerald-100">
-                          🖼️ {galleryCount} Galeri di atas Pengumuman
+                        <div className="p-1.5 rounded bg-white/10 text-emerald-100 truncate">
+                          📢 Brosur &amp; Pengumuman Resmi
                         </div>
                         <div className="p-1.5 rounded bg-white/10 text-emerald-100">
                           📱 FB · IG · YT · TikTok · WA
@@ -948,10 +947,10 @@ export const AudioVisualGuideModal: React.FC<AudioVisualGuideModalProps> = ({
                           Paginasi Tabel (10 / 25 / 50 baris)
                         </div>
                         <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          ⏱️ Hitung Mundur WITA, Galeri, Tautan & Maps
+                          📊 Analitik Pimpinan &amp; Audit Log Panitia
                         </div>
                         <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                          🏦 Input BSI-VA & Ceklis Adm. PSB 300
+                          🪪 Scanner QR, Nilai 4-Aspek &amp; Daftar Ulang
                         </div>
                       </div>
                     </div>

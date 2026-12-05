@@ -36,26 +36,35 @@ import {
   Download,
   RefreshCw,
   History,
-  GitBranch
+  GitBranch,
+  BarChart3,
+  Award,
+  Shirt,
+  LogOut,
+  UserCheck
 } from 'lucide-react';
 import {
   AnnouncementCardData,
   FormConfig,
-  GalleryItem,
   PersistenceMetaSummary,
   PSBConfig,
   RequiredDocumentConfig,
   SantriApplicant,
   SocialLinksConfig,
+  StaffRole,
+  StaffSessionInfo,
   TimelineStage,
   WebVersionCategory,
   WebVersionEntry,
   WhatsAppApiPublicConfig,
+  WhatsAppAutoEventsConfig,
   WhatsAppProviderMode,
   WhatsAppQueueItem
 } from '../types';
 import {
-  verifyAdminPassword,
+  verifyStaffLogin,
+  getAdminSessionInfo,
+  clearAdminSession,
   fetchPSBConfigBundle,
   updatePSBConfigWithStatus,
   fetchAllApplicants,
@@ -101,6 +110,10 @@ import {
   fromWitaDateTimeLocal,
   getRegistrationCountdownState
 } from '../utils/registrationSchedule';
+import { AdminAnalyticsTab } from './admin/AdminAnalyticsTab';
+import { AdminSelectionTab } from './admin/AdminSelectionTab';
+import { AdminReRegistrationTab } from './admin/AdminReRegistrationTab';
+import { AdminStaffAuditTab } from './admin/AdminStaffAuditTab';
 
 interface AdminModalProps {
   isOpen: boolean;
@@ -120,20 +133,28 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   onPersistenceMetaUpdated
 }) => {
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [authMode, setAuthMode] = useState<'pin' | 'staff'>('pin');
+  const [staffUsername, setStaffUsername] = useState('');
+  const [sessionInfo, setSessionInfo] = useState<StaffSessionInfo | null>(() =>
+    getAdminSessionInfo()
+  );
 
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
+    | 'analytics'
     | 'identitas'
-    | 'galeri'
     | 'pengumuman'
     | 'formulir'
     | 'profil_maps'
     | 'applicants'
+    | 'selection'
+    | 'reregistration'
+    | 'staff_audit'
     | 'versi_web'
-  >('identitas');
+  >('analytics');
 
   const [draftConfig, setDraftConfig] = useState<PSBConfig>(config);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -155,6 +176,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [filterGraduation, setFilterGraduation] = useState('ALL');
   const [filterAdm300, setFilterAdm300] = useState('ALL');
   const [filterWaStatus, setFilterWaStatus] = useState('ALL');
+  const [filterDocCompleteness, setFilterDocCompleteness] = useState<
+    'ALL' | 'INCOMPLETE' | 'COMPLETE'
+  >('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedApplicantIds, setSelectedApplicantIds] = useState<string[]>([]);
@@ -168,7 +192,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     apiUrl: '',
     phoneNumberId: '',
     senderName: 'Panitia PSB Trubus Iman',
-    hasApiToken: false
+    hasApiToken: false,
+    autoEvents: {
+      onRegister: true,
+      onDocRevision: true,
+      onAdm300Verified: true,
+      onGraduated: true,
+      onReRegVerified: true
+    }
   });
   const [waTokenInput, setWaTokenInput] = useState('');
   const [waQueue, setWaQueue] = useState<WhatsAppQueueItem[]>([]);
@@ -259,9 +290,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
     const normalizedIncoming: PSBConfig = {
       ...config,
-      gallery: Array.isArray(config.gallery)
-        ? config.gallery
-        : DEFAULT_PSB_CONFIG.gallery || [],
       socialLinks: {
         ...DEFAULT_PSB_CONFIG.socialLinks!,
         ...(config.socialLinks || {})
@@ -285,7 +313,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [config, isOpen, isUnlocked]);
 
   useEffect(() => {
-    if (isUnlocked && activeTab === 'identitas') {
+    if (!isUnlocked) return;
+    if (activeTab === 'identitas') {
       fetchPersistenceMeta(passwordInput || DEFAULT_ADMIN_PIN).then((meta) => {
         if (meta) {
           setBackupMeta(meta);
@@ -294,11 +323,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
         }
       });
     }
-    if (isUnlocked && activeTab === 'applicants') {
+    if (
+      ['analytics', 'applicants', 'selection', 'reregistration'].includes(activeTab)
+    ) {
       loadApplicants();
+    }
+    if (activeTab === 'applicants') {
       loadWhatsAppState();
     }
-    if (isUnlocked && activeTab === 'versi_web') {
+    if (activeTab === 'versi_web') {
       loadWebVersions();
     }
   }, [isUnlocked, activeTab]);
@@ -347,6 +380,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     filterGraduation,
     filterAdm300,
     filterWaStatus,
+    filterDocCompleteness,
     pageSize
   ]);
 
@@ -377,23 +411,45 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  const getDefaultTabForRole = (role: StaffRole) => {
+    if (role === 'penguji') return 'selection' as const;
+    if (role === 'bendahara') return 'reregistration' as const;
+    if (role === 'verifikator') return 'applicants' as const;
+    return 'analytics' as const;
+  };
+
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     setVerifying(true);
     setAuthError(null);
     try {
-      const ok = await verifyAdminPassword(passwordInput);
-      if (ok) {
+      const res = await verifyStaffLogin(
+        passwordInput,
+        authMode === 'staff' ? staffUsername : undefined
+      );
+      if (res.authenticated && res.session) {
+        setSessionInfo(res.session);
         setIsUnlocked(true);
-        setActiveTab('identitas');
+        setActiveTab(getDefaultTabForRole(res.session.role));
       } else {
-        setAuthError('Kode akses admin tidak valid. Masukkan kode otorisasi yang benar.');
+        setAuthError(
+          res.error || 'Kode otorisasi atau akun staf tidak valid. Silakan periksa kembali.'
+        );
       }
     } catch (err: any) {
       setAuthError(err.message || 'Gagal memverifikasi otorisasi masuk.');
     } finally {
       setVerifying(false);
     }
+  };
+
+  const handleLogout = () => {
+    clearAdminSession();
+    setSessionInfo(null);
+    setIsUnlocked(false);
+    setPasswordInput('');
+    setStaffUsername('');
+    setAuthError(null);
   };
 
   const handleSyncCloudNow = async () => {
@@ -685,64 +741,6 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setDraftConfig({ ...draftConfig, timeline: next });
   };
 
-  // --- GALERI CRUD (Gambar & Deskripsi Opsional) ---
-  const currentGallery: GalleryItem[] =
-    draftConfig.gallery || DEFAULT_PSB_CONFIG.gallery || [];
-
-  const handleAddGalleryItem = () => {
-    const newItem: GalleryItem = {
-      id: `galeri-${Date.now()}`,
-      imageUrl:
-        draftConfig.logoUrl ||
-        'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png',
-      description: ''
-    };
-    setDraftConfig({
-      ...draftConfig,
-      gallery: [...currentGallery, newItem]
-    });
-  };
-
-  const handleUpdateGalleryItem = (idx: number, patch: Partial<GalleryItem>) => {
-    const next = [...currentGallery];
-    next[idx] = { ...next[idx], ...patch };
-    setDraftConfig({
-      ...draftConfig,
-      gallery: next
-    });
-  };
-
-  const handleDeleteGalleryItem = (idx: number) => {
-    const next = currentGallery.filter((_, i) => i !== idx);
-    setDraftConfig({
-      ...draftConfig,
-      gallery: next
-    });
-  };
-
-  const handleGalleryImageUpload = async (
-    idx: number,
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const prepared = await compressImageFileForWeb(file, 1280, 0.82);
-    if (!prepared.dataUrl) return;
-    handleUpdateGalleryItem(idx, { imageUrl: prepared.dataUrl });
-    try {
-      const uploaded = await uploadFileToSupabase(
-        prepared.file,
-        draftConfig.driveConfig.folderName || DEFAULT_SUPABASE_BUCKET,
-        `Galeri_${idx + 1}_${prepared.file.name}`
-      );
-      if (uploaded.webViewLink && !uploaded.webViewLink.startsWith('data:')) {
-        handleUpdateGalleryItem(idx, { imageUrl: uploaded.webViewLink });
-      }
-    } catch {
-      // keep compressed dataUrl fallback
-    }
-  };
-
   // --- TAB 2: PENGUMUMAN CRUD ---
   const handleAddAnnouncement = () => {
     const newItem: AnnouncementCardData = {
@@ -1009,6 +1007,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  const getMissingDocsForApplicant = (a: SantriApplicant): RequiredDocumentConfig[] => {
+    const reqs = currentFormConfig.requiredDocuments || [];
+    const uploadedTypes = new Set((a.documents || []).map((d) => d.docType));
+    return reqs.filter((r) => !uploadedTypes.has(r.docType));
+  };
+
+  const incompleteDocApplicantsCount = applicants.filter(
+    (a) => getMissingDocsForApplicant(a).length > 0
+  ).length;
+
   // --- TAB 6 COMPUTED FILTER, SEARCH & PAGINATION ---
   const filteredApplicants = applicants.filter((a) => {
     const q = searchQuery.trim().toLowerCase();
@@ -1038,6 +1046,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
     const currentWa = a.waSentStatus || 'Belum Dikirim';
     if (filterWaStatus !== 'ALL' && currentWa !== filterWaStatus) return false;
+
+    if (filterDocCompleteness !== 'ALL') {
+      const missingCount = getMissingDocsForApplicant(a).length;
+      if (filterDocCompleteness === 'INCOMPLETE' && missingCount === 0) return false;
+      if (filterDocCompleteness === 'COMPLETE' && missingCount > 0) return false;
+    }
     return true;
   });
 
@@ -1047,6 +1061,28 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     (safePage - 1) * pageSize,
     safePage * pageSize
   );
+
+  const staffRole: StaffRole = sessionInfo?.role || 'admin_utama';
+  const isMainAdmin = staffRole === 'admin_utama';
+  const isReadOnlyRole = staffRole === 'pimpinan';
+  const canEditBiodata = staffRole === 'admin_utama' || staffRole === 'verifikator';
+  const canEditPayment = staffRole === 'admin_utama' || staffRole === 'bendahara';
+  const canEditVerification =
+    staffRole === 'admin_utama' || staffRole === 'verifikator' || staffRole === 'bendahara';
+  const canEditExam = staffRole === 'admin_utama' || staffRole === 'penguji';
+  const canEditWa =
+    staffRole === 'admin_utama' || staffRole === 'verifikator' || staffRole === 'bendahara';
+  const canDeleteApplicant = staffRole === 'admin_utama';
+
+  const canViewTab = (tab: typeof activeTab): boolean => {
+    if (isMainAdmin) return true;
+    if (tab === 'analytics') return true;
+    if (tab === 'applicants') return ['verifikator', 'bendahara', 'pimpinan'].includes(staffRole);
+    if (tab === 'selection') return ['verifikator', 'penguji'].includes(staffRole);
+    if (tab === 'reregistration') return staffRole === 'bendahara';
+    if (tab === 'staff_audit') return staffRole === 'pimpinan';
+    return false;
+  };
 
   const toggleSelectApplicant = (id: string) => {
     setSelectedApplicantIds((prev) =>
@@ -1148,14 +1184,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           apiUrl: waConfig.apiUrl,
           phoneNumberId: waConfig.phoneNumberId,
           senderName: waConfig.senderName,
-          apiToken: waTokenInput.trim() || undefined
+          apiToken: waTokenInput.trim() || undefined,
+          autoEvents: waConfig.autoEvents
         },
         passwordInput || DEFAULT_ADMIN_PIN
       );
       setWaConfig(saved);
       setWaTokenInput('');
       setShowWaConfigForm(false);
-      setWaNotice('Konfigurasi WhatsApp API Resmi berhasil disimpan di server.');
+      setWaNotice('Konfigurasi WhatsApp API Resmi & Auto-Event berhasil disimpan di server.');
     } catch (err: any) {
       setWaNotice(err?.message || 'Gagal menyimpan pengaturan WhatsApp API.');
     } finally {
@@ -1204,8 +1241,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             <div>
               <span className="text-[11px] font-bold uppercase tracking-widest text-[#E5C158]">
                 {isUnlocked
-                  ? 'Administrator Panitia PSB (Akses Penuh)'
-                  : 'Akses Tersembunyi (Logo-Click Auth)'}
+                  ? `${sessionInfo?.fullName || 'Panitia PSB'} · Peran: ${staffRole.replace('_', ' ').toUpperCase()}`
+                  : 'Akses Tersembunyi Panitia PSB'}
               </span>
               <h3 className="text-lg font-bold">
                 Panel Administrasi PSB Pondok Pesantren Trubus Iman
@@ -1213,6 +1250,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {isUnlocked && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-[#E5C158] inline-flex items-center gap-1.5 transition cursor-pointer"
+                title="Keluar sesi panitia"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Keluar</span>
+              </button>
+            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition"
@@ -1232,11 +1280,43 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
               <div>
                 <h4 className="text-xl font-bold text-gray-900">
-                  Otorisasi Admin Panitia PSB
+                  Otorisasi Panitia &amp; Staf PSB
                 </h4>
                 <p className="text-xs text-gray-500 mt-1">
-                  Masukkan PIN Admin untuk mengelola identitas, galeri, formulir, data santri, dan antrean WhatsApp.
+                  Masuk sebagai Admin Utama (PIN) atau menggunakan Akun Staf Panitia (Verifikator, Bendahara, Penguji, Pimpinan).
                 </p>
+              </div>
+
+              {/* Login Mode Switcher */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 border border-stone-200 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('pin');
+                    setAuthError(null);
+                  }}
+                  className={`py-2 rounded-lg transition cursor-pointer ${
+                    authMode === 'pin'
+                      ? 'bg-[#0B4F32] text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  PIN Admin Utama
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('staff');
+                    setAuthError(null);
+                  }}
+                  className={`py-2 rounded-lg transition cursor-pointer ${
+                    authMode === 'staff'
+                      ? 'bg-[#0B4F32] text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  Akun Staf Panitia
+                </button>
               </div>
 
               {authError && (
@@ -1246,12 +1326,25 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 </div>
               )}
 
+              {authMode === 'staff' && (
+                <div>
+                  <input
+                    type="text"
+                    required
+                    value={staffUsername}
+                    onChange={(e) => setStaffUsername(e.target.value)}
+                    placeholder="Username Staf (mis. bendahara1)"
+                    className="w-full text-center font-semibold text-sm px-4 py-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-[#0B4F32] focus:border-[#0B4F32] outline-none"
+                  />
+                </div>
+              )}
+
               <div>
                 <input
                   type="password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="Masukkan PIN Admin..."
+                  placeholder={authMode === 'staff' ? 'Masukkan PIN Staf...' : 'Masukkan PIN Admin...'}
                   autoFocus
                   className="w-full text-center tracking-widest text-lg font-bold px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-[#0B4F32] focus:border-[#0B4F32] outline-none"
                 />
@@ -1267,107 +1360,166 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 ) : (
                   <ShieldCheck className="w-4 h-4" />
                 )}
-                Buka Panel Admin
+                Buka Panel Administrasi
               </button>
             </form>
           </div>
         ) : (
           <div>
-            {/* Navigation Tabs */}
+            {/* Navigation Tabs (Role-Gated) */}
             <div className="bg-gray-50 px-6 pt-3 border-b border-gray-200 flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setActiveTab('identitas')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'identitas'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                1. Identitas &amp; Alur
-              </button>
+              {canViewTab('analytics') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('analytics')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'analytics'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  Analitik
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('galeri')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'galeri'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                2. Galeri ({currentGallery.length})
-              </button>
+              {canViewTab('applicants') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('applicants')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'applicants'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  Data Santri &amp; WA ({applicants.length})
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('pengumuman')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'pengumuman'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <Megaphone className="w-3.5 h-3.5" />
-                3. Pengumuman
-              </button>
+              {canViewTab('selection') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('selection')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'selection'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  Ujian, Ruang &amp; QR
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('formulir')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'formulir'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <ListChecks className="w-3.5 h-3.5" />
-                4. Formulir
-              </button>
+              {canViewTab('reregistration') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('reregistration')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'reregistration'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <Shirt className="w-3.5 h-3.5" />
+                  Daftar Ulang &amp; Seragam
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('profil_maps')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'profil_maps'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                5. Profil &amp; Maps
-              </button>
+              {canViewTab('identitas') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('identitas')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'identitas'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  Identitas &amp; Alur
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('applicants')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'applicants'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                6. Data Santri &amp; WA ({applicants.length})
-              </button>
+              {canViewTab('pengumuman') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pengumuman')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'pengumuman'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <Megaphone className="w-3.5 h-3.5" />
+                  Pengumuman
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('versi_web')}
-                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
-                  activeTab === 'versi_web'
-                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
-                    : 'text-gray-500 border-transparent hover:text-gray-800'
-                }`}
-              >
-                <History className="w-3.5 h-3.5" />
-                <span>7. Versi Web</span>
-                <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-[#0B4F32] text-[10px] font-extrabold">
-                  {currentWebVersion}
-                </span>
-              </button>
+              {canViewTab('formulir') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('formulir')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'formulir'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <ListChecks className="w-3.5 h-3.5" />
+                  Formulir
+                </button>
+              )}
+
+              {canViewTab('profil_maps') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('profil_maps')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'profil_maps'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  Profil &amp; Maps
+                </button>
+              )}
+
+              {canViewTab('staff_audit') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('staff_audit')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'staff_audit'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  {isMainAdmin ? 'Staf & Audit Log' : 'Audit Log'}
+                </button>
+              )}
+
+              {canViewTab('versi_web') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('versi_web')}
+                  className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'versi_web'
+                      ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                      : 'text-gray-500 border-transparent hover:text-gray-800'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>Versi Web</span>
+                  <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-[#0B4F32] text-[10px] font-extrabold">
+                    {currentWebVersion}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Notification Banner */}
@@ -1390,6 +1542,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                 )}
                 <span className="leading-relaxed">{saveMessage.text}</span>
               </div>
+            )}
+
+            {/* TAB ANALYTICS */}
+            {activeTab === 'analytics' && (
+              <AdminAnalyticsTab
+                applicants={applicants}
+                config={draftConfig}
+              />
             )}
 
             {/* TAB 1: IDENTITAS, JADWAL & ALUR PSB */}
@@ -1877,140 +2037,38 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </form>
             )}
 
-            {/* TAB GALERI: KELOLA GALERI (INPUT GAMBAR & DESKRIPSI OPSIONAL) */}
-            {activeTab === 'galeri' && (
-              <form
-                onSubmit={handleSaveConfig}
-                className="p-6 max-h-[72vh] overflow-y-auto space-y-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4">
-                  <div>
-                    <h4 className="text-base font-bold text-[#0B4F32]">
-                      Pengaturan Galeri Pondok Pesantren Trubus Iman
-                    </h4>
-                    <p className="text-xs text-gray-500">
-                      Tambah, edit, atau hapus foto/gambar galeri beserta deskripsinya (opsional).
-                      Galeri ini ditampilkan di dashboard utama tepat di atas bagian Pengumuman.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddGalleryItem}
-                    className="px-4 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Tambah Gambar Galeri
-                  </button>
-                </div>
+            {/* TAB UJIAN, PEMBAGIAN RUANG & QR */}
+            {activeTab === 'selection' && canViewTab('selection') && (
+              <AdminSelectionTab
+                applicants={applicants}
+                config={draftConfig}
+                adminPassword={passwordInput || DEFAULT_ADMIN_PIN}
+                onApplicantsChanged={(next) => setApplicants(next)}
+                canManageRooms={['admin_utama', 'penguji', 'verifikator'].includes(staffRole)}
+                canGrade={canEditExam}
+                canDecideGraduation={canEditExam}
+                canScanQr={['admin_utama', 'penguji', 'verifikator'].includes(staffRole)}
+              />
+            )}
 
-                {currentGallery.length === 0 ? (
-                  <div className="p-8 text-center rounded-2xl border border-dashed border-gray-300 text-gray-500 text-sm">
-                    Belum ada foto pada Galeri. Klik tombol &ldquo;Tambah Gambar Galeri&rdquo; di
-                    atas untuk menambahkan gambar.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {currentGallery.map((item, idx) => (
-                      <div
-                        key={item.id}
-                        className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3 flex flex-col justify-between"
-                      >
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold text-[#0B4F32] uppercase tracking-wider">
-                              Galeri #{idx + 1}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteGalleryItem(idx)}
-                              className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold flex items-center gap-1 transition"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Hapus
-                            </button>
-                          </div>
+            {/* TAB DAFTAR ULANG, CICILAN & SERAGAM */}
+            {activeTab === 'reregistration' && canViewTab('reregistration') && (
+              <AdminReRegistrationTab
+                applicants={applicants}
+                adminPassword={passwordInput || DEFAULT_ADMIN_PIN}
+                onApplicantUpdated={(updated) =>
+                  setApplicants((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+                }
+                canVerifyFinance={canEditPayment}
+              />
+            )}
 
-                          {/* Image Preview */}
-                          <div className="w-full h-40 rounded-xl border border-gray-200 bg-stone-100 overflow-hidden flex items-center justify-center">
-                            {item.imageUrl ? (
-                              <img
-                                src={item.imageUrl}
-                                alt={item.description || `Galeri ${idx + 1}`}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="text-center text-gray-400 space-y-1">
-                                <ImageIcon className="w-8 h-8 mx-auto" />
-                                <span className="text-[11px] block">Belum ada gambar</span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Input Gambar (URL atau Upload File) */}
-                          <div className="space-y-1.5">
-                            <label className="block text-[11px] font-bold text-gray-700">
-                              Input Gambar (URL Gambar atau Upload File) *
-                            </label>
-                            <div className="flex gap-1.5">
-                              <input
-                                type="text"
-                                value={item.imageUrl}
-                                onChange={(e) =>
-                                  handleUpdateGalleryItem(idx, { imageUrl: e.target.value })
-                                }
-                                placeholder="https://... atau klik Upload"
-                                className="flex-1 px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
-                              />
-                              <label className="px-2.5 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white text-[11px] font-bold cursor-pointer flex items-center gap-1 shrink-0">
-                                <Upload className="w-3 h-3 text-[#E5C158]" />
-                                Upload
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  onChange={(e) => handleGalleryImageUpload(idx, e)}
-                                  className="hidden"
-                                />
-                              </label>
-                            </div>
-                          </div>
-
-                          {/* Input Deskripsi (Opsional) */}
-                          <div>
-                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                              Deskripsi Gambar <span className="text-gray-400 font-normal">(Opsional)</span>
-                            </label>
-                            <textarea
-                              rows={2}
-                              value={item.description || ''}
-                              onChange={(e) =>
-                                handleUpdateGalleryItem(idx, { description: e.target.value })
-                              }
-                              placeholder="Tulis keterangan/deskripsi gambar (boleh dikosongkan)..."
-                              className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex justify-end pt-3 border-t border-gray-200">
-                  <button
-                    type="submit"
-                    disabled={savingConfig}
-                    className="px-6 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white font-bold text-sm shadow-md transition flex items-center gap-2"
-                  >
-                    {savingConfig ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Save className="w-4 h-4" />
-                    )}
-                    Simpan Galeri ke Supabase
-                  </button>
-                </div>
-              </form>
+            {/* TAB MANAJEMEN STAF & AUDIT LOG */}
+            {activeTab === 'staff_audit' && canViewTab('staff_audit') && (
+              <AdminStaffAuditTab
+                sessionRole={staffRole}
+                adminPassword={passwordInput || DEFAULT_ADMIN_PIN}
+              />
             )}
 
             {/* TAB 2: KELOLA PENGUMUMAN (ADD / EDIT / DELETE) */}
@@ -3050,23 +3108,26 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       Manajemen Data Calon Santri - Santriwati & Status Kelulusan
                     </h4>
                     <p className="text-xs text-gray-500">
-                      Pencarian, Filter, Paginasi, Ekspor Massal (Excel/PDF), serta Antrean WhatsApp
-                      Resmi & Status Kirim.
+                      {isReadOnlyRole
+                        ? 'Mode Pimpinan (Hanya-Baca): Anda dapat memantau, memfilter, dan mengekspor rekap data pendaftar.'
+                        : 'Pencarian, Filter Berkas Belum Lengkap, Ekspor Massal (Excel/PDF), serta Antrean WhatsApp Resmi.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowWaQueuePanel((prev) => !prev)}
-                      className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer ${
-                        showWaQueuePanel
-                          ? 'bg-[#25D366] text-white border-[#1ebe5a]'
-                          : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
-                      }`}
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      Antrean WA Massal ({waQueue.filter((q) => q.status === 'Antrean').length})
-                    </button>
+                    {canEditWa && (
+                      <button
+                        type="button"
+                        onClick={() => setShowWaQueuePanel((prev) => !prev)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer ${
+                          showWaQueuePanel
+                            ? 'bg-[#25D366] text-white border-[#1ebe5a]'
+                            : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Antrean WA Massal ({waQueue.filter((q) => q.status === 'Antrean').length})
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleExportExcel}
@@ -3091,14 +3152,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       )}
                       Ekspor PDF Massal
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleOpenAddSantri}
-                      className="px-3 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Tambah Santri
-                    </button>
+                    {canEditBiodata && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAddSantri}
+                        className="px-3 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Tambah Santri
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -3196,6 +3259,37 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       <option value="Sudah Dikirim">✓ WA Sudah Dikirim</option>
                       <option value="Gagal">WA Gagal</option>
                     </select>
+                    <select
+                      value={filterDocCompleteness}
+                      onChange={(e) =>
+                        setFilterDocCompleteness(
+                          e.target.value as 'ALL' | 'INCOMPLETE' | 'COMPLETE'
+                        )
+                      }
+                      className="px-2.5 py-2 rounded-xl border border-gray-300 text-xs bg-white font-semibold"
+                    >
+                      <option value="ALL">Semua Kelengkapan Berkas</option>
+                      <option value="INCOMPLETE">
+                        Berkas Belum Lengkap ({incompleteDocApplicantsCount})
+                      </option>
+                      <option value="COMPLETE">✓ Berkas Wajib Lengkap</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFilterDocCompleteness((prev) =>
+                          prev === 'INCOMPLETE' ? 'ALL' : 'INCOMPLETE'
+                        )
+                      }
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                        filterDocCompleteness === 'INCOMPLETE'
+                          ? 'bg-amber-600 text-white border-amber-700'
+                          : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Berkas Belum Lengkap ({incompleteDocApplicantsCount})</span>
+                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
@@ -3216,7 +3310,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         }
                       </span>
                     </div>
-                    {selectedApplicantIds.length > 0 && (
+                    {selectedApplicantIds.length > 0 && canEditWa && (
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-[#0B4F32]">
                           {selectedApplicantIds.length} santri dipilih
@@ -3286,85 +3380,136 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       </div>
                     )}
 
-                    {showWaConfigForm && (
+                    {showWaConfigForm && isMainAdmin && (
                       <form
                         onSubmit={handleSaveWaGatewayConfig}
-                        className="p-3.5 rounded-xl bg-white border border-gray-200 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+                        className="p-3.5 rounded-xl bg-white border border-gray-200 space-y-3"
                       >
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                            Provider WhatsApp
-                          </label>
-                          <select
-                            value={waConfig.providerMode}
-                            onChange={(e) =>
-                              setWaConfig({
-                                ...waConfig,
-                                providerMode: e.target.value as WhatsAppProviderMode
-                              })
-                            }
-                            className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-semibold"
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Provider WhatsApp
+                            </label>
+                            <select
+                              value={waConfig.providerMode}
+                              onChange={(e) =>
+                                setWaConfig({
+                                  ...waConfig,
+                                  providerMode: e.target.value as WhatsAppProviderMode
+                                })
+                              }
+                              className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-semibold"
+                            >
+                              <option value="manual_wa_me">Semi-Otomatis (Antrean & wa.me)</option>
+                              <option value="meta_cloud_api">Meta WhatsApp Cloud API Resmi</option>
+                              <option value="custom_gateway">Gateway WhatsApp HTTPS Resmi</option>
+                            </select>
+                          </div>
+                          {waConfig.providerMode === 'meta_cloud_api' && (
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                                Meta Phone Number ID
+                              </label>
+                              <input
+                                type="text"
+                                value={waConfig.phoneNumberId}
+                                onChange={(e) =>
+                                  setWaConfig({ ...waConfig, phoneNumberId: e.target.value })
+                                }
+                                placeholder="123456789012345"
+                                className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-mono"
+                              />
+                            </div>
+                          )}
+                          {waConfig.providerMode === 'custom_gateway' && (
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                                Endpoint Gateway HTTPS
+                              </label>
+                              <input
+                                type="url"
+                                value={waConfig.apiUrl}
+                                onChange={(e) =>
+                                  setWaConfig({ ...waConfig, apiUrl: e.target.value })
+                                }
+                                placeholder="https://api.gateway-wa.id/send"
+                                className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-mono"
+                              />
+                            </div>
+                          )}
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Bearer Token API {waConfig.hasApiToken ? '(Tersimpan)' : ''}
+                            </label>
+                            <input
+                              type="password"
+                              value={waTokenInput}
+                              onChange={(e) => setWaTokenInput(e.target.value)}
+                              placeholder={
+                                waConfig.hasApiToken
+                                  ? '•••••••• (isi untuk ganti token)'
+                                  : 'Masukkan Token API Resmi...'
+                              }
+                              className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={waBusy}
+                            className="px-3.5 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-bold hover:bg-[#083B25] cursor-pointer"
                           >
-                            <option value="manual_wa_me">Semi-Otomatis (Antrean & wa.me)</option>
-                            <option value="meta_cloud_api">Meta WhatsApp Cloud API Resmi</option>
-                            <option value="custom_gateway">Gateway WhatsApp HTTPS Resmi</option>
-                          </select>
+                            Simpan Pengaturan API
+                          </button>
                         </div>
-                        {waConfig.providerMode === 'meta_cloud_api' && (
-                          <div>
-                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                              Meta Phone Number ID
-                            </label>
-                            <input
-                              type="text"
-                              value={waConfig.phoneNumberId}
-                              onChange={(e) =>
-                                setWaConfig({ ...waConfig, phoneNumberId: e.target.value })
-                              }
-                              placeholder="123456789012345"
-                              className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-mono"
-                            />
+
+                        {/* Auto-Event Triggers */}
+                        <div className="pt-2.5 border-t border-gray-100 space-y-1.5">
+                          <div className="text-[11px] font-bold text-[#0B4F32]">
+                            Pemicu Notifikasi WhatsApp Otomatis (Event-Based Auto Queue / Send):
                           </div>
-                        )}
-                        {waConfig.providerMode === 'custom_gateway' && (
-                          <div>
-                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                              Endpoint Gateway HTTPS
-                            </label>
-                            <input
-                              type="url"
-                              value={waConfig.apiUrl}
-                              onChange={(e) =>
-                                setWaConfig({ ...waConfig, apiUrl: e.target.value })
-                              }
-                              placeholder="https://api.gateway-wa.id/send"
-                              className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs font-mono"
-                            />
+                          <div className="flex flex-wrap gap-3 text-[11px] text-gray-700">
+                            {(
+                              [
+                                ['onRegister', 'Saat Pendaftaran Baru'],
+                                ['onDocRevision', 'Saat Status Berkas Perlu Perbaikan'],
+                                ['onAdm300Verified', 'Saat Adm. 300 Terverifikasi'],
+                                ['onGraduated', 'Saat Keputusan Kelulusan Ditetapkan'],
+                                ['onReRegVerified', 'Saat Daftar Ulang Disahkan Bendahara']
+                              ] as Array<[keyof WhatsAppAutoEventsConfig, string]>
+                            ).map(([eventKey, eventLabel]) => {
+                              const currentEvents: WhatsAppAutoEventsConfig = {
+                                onRegister: true,
+                                onDocRevision: true,
+                                onAdm300Verified: true,
+                                onGraduated: true,
+                                onReRegVerified: true,
+                                ...(waConfig.autoEvents || {})
+                              };
+                              return (
+                                <label
+                                  key={eventKey}
+                                  className="inline-flex items-center gap-1.5 font-semibold cursor-pointer"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(currentEvents[eventKey])}
+                                    onChange={(e) =>
+                                      setWaConfig({
+                                        ...waConfig,
+                                        autoEvents: {
+                                          ...currentEvents,
+                                          [eventKey]: e.target.checked
+                                        }
+                                      })
+                                    }
+                                    className="accent-[#0B4F32]"
+                                  />
+                                  <span>{eventLabel}</span>
+                                </label>
+                              );
+                            })}
                           </div>
-                        )}
-                        <div>
-                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                            Bearer Token API {waConfig.hasApiToken ? '(Tersimpan)' : ''}
-                          </label>
-                          <input
-                            type="password"
-                            value={waTokenInput}
-                            onChange={(e) => setWaTokenInput(e.target.value)}
-                            placeholder={
-                              waConfig.hasApiToken
-                                ? '•••••••• (isi untuk ganti token)'
-                                : 'Masukkan Token API Resmi...'
-                            }
-                            className="w-full px-2.5 py-2 rounded-lg border border-gray-300 text-xs"
-                          />
                         </div>
-                        <button
-                          type="submit"
-                          disabled={waBusy}
-                          className="px-3.5 py-2 rounded-lg bg-[#0B4F32] text-white text-xs font-bold hover:bg-[#083B25] cursor-pointer"
-                        >
-                          Simpan Pengaturan API
-                        </button>
                       </form>
                     )}
 
@@ -3771,6 +3916,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                             <td className="p-3">
                               <input
                                 type="text"
+                                disabled={!canEditBiodata && !canEditPayment}
                                 value={applicant.bsiVaNumber ?? ''}
                                 placeholder="90012027xxxx"
                                 onChange={(e) => {
@@ -3786,7 +3932,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                     bsiVaNumber: e.target.value
                                   })
                                 }
-                                className="w-32 px-2.5 py-1.5 rounded-lg border border-gray-300 font-mono text-xs font-bold text-[#0B4F32] bg-white focus:border-[#0B4F32] outline-none"
+                                className="w-32 px-2.5 py-1.5 rounded-lg border border-gray-300 font-mono text-xs font-bold text-[#0B4F32] bg-white focus:border-[#0B4F32] outline-none disabled:bg-gray-100"
                               />
                             </td>
                             <td className="p-3">
@@ -3795,6 +3941,21 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                   <FileText className="w-3.5 h-3.5 text-[#0B4F32]" />
                                   {applicant.documents?.length || 0} Berkas
                                 </span>
+                                {(() => {
+                                  const missingDocs = getMissingDocsForApplicant(applicant);
+                                  return missingDocs.length > 0 ? (
+                                    <span
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold w-fit"
+                                      title={missingDocs.map((m) => m.label).join(', ')}
+                                    >
+                                      Kurang {missingDocs.length}: {missingDocs.map((m) => m.docType).join(', ')}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold w-fit">
+                                      ✓ Berkas Wajib Lengkap
+                                    </span>
+                                  );
+                                })()}
                                 {(() => {
                                   const transferDoc = applicant.documents?.find(
                                     (d) => d.docType === 'bukti_transfer_adm'
@@ -3850,6 +4011,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                             <td className="p-3">
                               <div className="flex flex-col gap-1.5">
                                 <select
+                                  disabled={isReadOnlyRole}
                                   value={applicant.currentStage}
                                   onChange={(e) => {
                                     const nextStage = Number(e.target.value) as
@@ -3865,7 +4027,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                         nextStage >= 4 ? true : applicant.isPaymentVerified
                                     });
                                   }}
-                                  className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold"
+                                  className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold disabled:bg-gray-100"
                                 >
                                   <option value={1}>1. Data Masuk</option>
                                   <option value={2}>2. Verifikasi</option>
@@ -3878,6 +4040,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                 {/* Tombol Ceklis Verifikasi Bukti Transfer Adm. PSB 300 & Pelaksanaan Ujian */}
                                 <button
                                   type="button"
+                                  disabled={!canEditPayment}
                                   onClick={() => {
                                     const nextVerified = !applicant.isPaymentVerified;
                                     const nextStage: 1 | 2 | 3 | 4 | 5 | 6 = nextVerified
@@ -3900,7 +4063,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                     });
                                   }}
                                   title="Klik untuk memverifikasi bukti transfer Adm. PSB 300.000 dengan tanda ceklis selesai pada tahap '3. Upload adm. PSB 300' dan '4. Ujian — Pelaksanaan ujian seleksi santri baru'"
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 transition cursor-pointer border ${
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 transition cursor-pointer border disabled:opacity-60 ${
                                     applicant.isPaymentVerified || applicant.currentStage >= 4
                                       ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs'
                                       : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
@@ -3923,6 +4086,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                             </td>
                             <td className="p-3">
                               <select
+                                disabled={!canEditVerification}
                                 value={applicant.verificationStatus}
                                 onChange={(e) => {
                                   const nextVerif = e.target
@@ -3935,7 +4099,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                         : applicant.currentStage
                                   });
                                 }}
-                                className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold"
+                                className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold disabled:bg-gray-100"
                               >
                                 <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
                                 <option value="Terverifikasi">Terverifikasi</option>
@@ -3947,6 +4111,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                 type="number"
                                 min={0}
                                 max={100}
+                                disabled={!canEditExam}
                                 value={applicant.examScore ?? ''}
                                 placeholder="0-100"
                                 onChange={(e) => {
@@ -3960,11 +4125,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                         : applicant.currentStage
                                   });
                                 }}
-                                className="w-16 px-2 py-1.5 rounded-lg border border-gray-300 text-center font-bold"
+                                className="w-16 px-2 py-1.5 rounded-lg border border-gray-300 text-center font-bold disabled:bg-gray-100"
                               />
                             </td>
                             <td className="p-3">
                               <select
+                                disabled={!canEditExam}
                                 value={applicant.graduationStatus}
                                 onChange={(e) => {
                                   const gradVal = e.target
@@ -3975,7 +4141,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                       gradVal !== 'Belum Ditentukan' ? 6 : applicant.currentStage
                                   });
                                 }}
-                                className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-bold"
+                                className="px-2 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:bg-gray-100"
                               >
                                 <option value="Belum Ditentukan">Belum Ditentukan</option>
                                 <option value="Lulus Seleksi">Lulus Seleksi</option>
@@ -3987,6 +4153,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                 <div className="flex flex-col gap-1 min-w-[115px]">
                                   <button
                                     type="button"
+                                    disabled={!canEditWa}
                                     onClick={() =>
                                       handleMarkRowWaStatus(
                                         applicant.id,
@@ -3996,7 +4163,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                       )
                                     }
                                     title="Klik untuk menandai Sudah Dikirim / Belum Dikirim"
-                                    className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border text-left transition cursor-pointer ${
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border text-left transition cursor-pointer disabled:opacity-60 ${
                                       applicant.waSentStatus === 'Sudah Dikirim'
                                         ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                                         : applicant.waSentStatus === 'Antrean'
@@ -4083,9 +4250,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                       href={buildGraduationWhatsAppUrl(applicant, draftConfig)}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      onClick={() =>
-                                        handleMarkRowWaStatus(applicant.id, 'Sudah Dikirim')
-                                      }
+                                      onClick={() => {
+                                        if (canEditWa) {
+                                          void handleMarkRowWaStatus(applicant.id, 'Sudah Dikirim');
+                                        }
+                                      }}
                                       title="Kirim Pesan WhatsApp & Tandai Status 'Sudah Dikirim'"
                                       className="px-2 py-1 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] text-white text-[10px] font-extrabold flex items-center gap-1 shadow-2xs transition"
                                     >
@@ -4109,23 +4278,27 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                       <span>JPEG</span>
                                     </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenEditSantri(applicant)}
-                                      className="p-1.5 rounded-lg text-[#0B4F32] hover:bg-emerald-50 transition"
-                                      title="Edit Biodata Santri"
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
+                                    {canEditBiodata && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditSantri(applicant)}
+                                        className="p-1.5 rounded-lg text-[#0B4F32] hover:bg-emerald-50 transition"
+                                        title="Edit Biodata Santri"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
 
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteId(applicant.id)}
-                                      className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition"
-                                      title="Hapus Data Santri"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+                                    {canDeleteApplicant && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteId(applicant.id)}
+                                        className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition"
+                                        title="Hapus Data Santri"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                   </div>
                                 )}
                               </td>
@@ -4325,7 +4498,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           required
                           value={newVerTitle}
                           onChange={(e) => setNewVerTitle(e.target.value)}
-                          placeholder="Contoh: Pembukaan Gelombang 1 PSB 2027"
+                          placeholder="Contoh: Pembukaan Pendaftaran PSB 2027"
                           className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
                         />
                       </div>
@@ -4352,7 +4525,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         rows={3}
                         value={newVerChangesText}
                         onChange={(e) => setNewVerChangesText(e.target.value)}
-                        placeholder={'Pembaruan jadwal seleksi gelombang 1\nPenambahan informasi biaya daftar ulang di pengumuman'}
+                        placeholder={'Pembaruan jadwal seleksi PSB\nPenambahan informasi biaya daftar ulang di pengumuman'}
                         className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
                       />
                     </div>

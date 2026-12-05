@@ -23,7 +23,7 @@ import {
   X,
   PlayCircle
 } from 'lucide-react';
-import { GalleryItem, PersistenceMetaSummary, PSBConfig, TimelineStage } from './types';
+import { PersistenceMetaSummary, PSBConfig, TimelineStage } from './types';
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
 import { AudioVisualGuideModal } from './components/AudioVisualGuideModal';
@@ -53,7 +53,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastRegisteredNumber, setLastRegisteredNumber] = useState<string | null>(null);
   const [logoImgError, setLogoImgError] = useState(false);
-  const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
+  const [isBrosurLightboxOpen, setIsBrosurLightboxOpen] = useState(false);
   const [seenGuideTick, setSeenGuideTick] = useState(0);
 
   // Real-Time WITA Clock & Countdown State
@@ -84,7 +84,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     const unsubscribeRealtime = subscribeToCloudLiveSync((eventType) => {
-      if (eventType === 'config' || eventType === 'versions') {
+      if (eventType === 'config' || eventType === 'applicants' || eventType === 'versions') {
         void syncLiveConfig();
       }
     });
@@ -350,8 +350,7 @@ export default function App() {
             {/* Button 4: Petunjuk Penggunaan Aplikasi (Audio-Visual Animatif) */}
             <div className="relative pt-1.5">
               {guideHasUpdate && (
-                <span className="absolute -top-1 right-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#0B4F32] text-[#E5C158] border border-[#E5C158] shadow-2xs">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" />
+                <span className="absolute -top-1 right-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-extrabold bg-[#0B4F32] text-[#E5C158] border border-[#E5C158] shadow-2xs">
                   Diperbarui
                 </span>
               )}
@@ -481,63 +480,8 @@ export default function App() {
         </div>
       </section>
 
-      {/* 3. MAIN CONTENT: GALERI, PENGUMUMAN & ALUR PENDAFTARAN */}
+      {/* 3. MAIN CONTENT: PENGUMUMAN & ALUR PENDAFTARAN */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
-        {/* SECTION: GALERI (DI ATAS PENGUMUMAN) */}
-        {config.gallery && config.gallery.filter((g) => Boolean(g.imageUrl)).length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-block w-3.5 h-3.5 rotate-45 bg-[#C59B27] rounded-[2px]" />
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B4F32]">Galeri</h3>
-              </div>
-              <span className="text-xs font-semibold text-stone-500">
-                Dokumentasi & Kegiatan {config.institutionName}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {config.gallery
-                .filter((g) => Boolean(g.imageUrl))
-                .map((item, idx) => {
-                  const hasDescription = Boolean(item.description && item.description.trim());
-                  return (
-                    <div
-                      key={item.id || idx}
-                      onClick={() => setSelectedGalleryItem(item)}
-                      className="group rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-[#0B4F32] hover:shadow-md transition-all overflow-hidden flex flex-col cursor-pointer"
-                    >
-                      <div className="relative w-full h-52 sm:h-56 bg-stone-100 overflow-hidden">
-                        <img
-                          src={item.imageUrl}
-                          alt={
-                            hasDescription
-                              ? item.description
-                              : `Galeri ${config.institutionName} #${idx + 1}`
-                          }
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-black/55 backdrop-blur-2xs text-white text-[10px] font-bold flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <ImageIcon className="w-3 h-3 text-[#E5C158]" />
-                          <span>Perbesar</span>
-                        </div>
-                      </div>
-
-                      {hasDescription && (
-                        <div className="p-4 border-t border-stone-100 bg-white flex-1 flex items-center">
-                          <p className="text-xs sm:text-sm font-medium text-stone-700 leading-relaxed">
-                            {item.description}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-          </section>
-        )}
-
         {/* SECTION: PENGUMUMAN */}
         <section className="space-y-4">
           <div className="flex items-center gap-2.5">
@@ -821,14 +765,7 @@ export default function App() {
             {/* Clickable Brosur Resmi Preview Card */}
             <div className="lg:col-span-4">
               <div
-                onClick={() =>
-                  setSelectedGalleryItem({
-                    id: 'brosur-resmi-2027-2028',
-                    imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
-                    description:
-                      'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
-                  })
-                }
+                onClick={() => setIsBrosurLightboxOpen(true)}
                 className="group h-full rounded-2xl bg-white border-2 border-[#C59B27]/80 hover:border-[#0B4F32] shadow-xs hover:shadow-md transition-all overflow-hidden flex flex-col cursor-pointer"
               >
                 <div className="relative h-56 sm:h-64 bg-stone-100 overflow-hidden">
@@ -1287,10 +1224,10 @@ export default function App() {
         )}
       </div>
 
-      {/* LIGHTBOX PREVIEW FOR GALERI */}
-      {selectedGalleryItem && (
+      {/* LIGHTBOX PREVIEW FOR BROSUR RESMI PSB 2027-2028 */}
+      {isBrosurLightboxOpen && (
         <div
-          onClick={() => setSelectedGalleryItem(null)}
+          onClick={() => setIsBrosurLightboxOpen(false)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
         >
           <div
@@ -1299,26 +1236,25 @@ export default function App() {
           >
             <button
               type="button"
-              onClick={() => setSelectedGalleryItem(null)}
+              onClick={() => setIsBrosurLightboxOpen(false)}
               className="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/60 hover:bg-black/80 text-white transition cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
             <div className="bg-stone-950 max-h-[75vh] flex items-center justify-center overflow-hidden">
               <img
-                src={selectedGalleryItem.imageUrl}
-                alt={selectedGalleryItem.description || 'Galeri Pondok Pesantren Trubus Iman'}
+                src="/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg"
+                alt="Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028"
                 referrerPolicy="no-referrer"
                 className="max-h-[75vh] w-auto object-contain"
               />
             </div>
-            {selectedGalleryItem.description && selectedGalleryItem.description.trim() && (
-              <div className="p-4 sm:p-5 bg-white border-t border-stone-200">
-                <p className="text-sm font-medium text-stone-800 leading-relaxed">
-                  {selectedGalleryItem.description}
-                </p>
-              </div>
-            )}
+            <div className="p-4 sm:p-5 bg-white border-t border-stone-200">
+              <p className="text-sm font-medium text-stone-800 leading-relaxed">
+                Brosur Resmi Penerimaan Santri &amp; Santriwati Baru Pondok Pesantren Trubus Iman
+                TA 2027–2028 (Syarat, Mekanisme &amp; Biaya MTs / MA)
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -1338,7 +1274,8 @@ export default function App() {
         }}
         onApplicantSaved={(app) => {
           setLastRegisteredNumber(app.registrationNumber);
-          showToast(`Data pendaftaran ${app.registrationNumber} berhasil disimpan otomatis ke Supabase.`);
+          void syncLiveConfig();
+          showToast(`Data pendaftaran ${app.registrationNumber} berhasil disimpan otomatis.`);
         }}
       />
 

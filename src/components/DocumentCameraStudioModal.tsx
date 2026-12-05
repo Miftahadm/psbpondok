@@ -462,7 +462,7 @@ export const DocumentCameraStudioModal: React.FC<DocumentCameraStudioModalProps>
                 <div className="flex items-center gap-2">
                   <label className="cursor-pointer px-3.5 py-2 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100 flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5" />
-                    <span>Dari Galeri</span>
+                    <span>Pilih File Foto</span>
                     <input
                       type="file"
                       accept="image/*"

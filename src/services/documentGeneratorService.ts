@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import {
   PSBConfig,
   SantriApplicant
@@ -60,6 +61,23 @@ function loadSafeImage(src?: string): Promise<HTMLImageElement | null> {
     img.onerror = () => resolve(null);
     img.src = src;
   });
+}
+
+async function generateQrImageElement(
+  payload: string,
+  sizePx = 180
+): Promise<HTMLImageElement | null> {
+  try {
+    const dataUrl = await QRCode.toDataURL(payload, {
+      width: sizePx,
+      margin: 1,
+      color: { dark: '#06301E', light: '#FFFFFF' },
+      errorCorrectionLevel: 'M'
+    });
+    return await loadSafeImage(dataUrl);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -642,6 +660,10 @@ export async function downloadEntranceTestCardJpeg(
   // Right: Participant Details & Exam Schedule
   ctx.textAlign = 'left';
   const infoX = 355;
+  const roomText = applicant.interview?.room
+    ? `${applicant.interview.room}${applicant.interview.sessionTime ? ` · ${applicant.interview.sessionTime}` : ''}`
+    : 'Akan dijadwalkan Panitia (27 Maret 2027)';
+
   const rows: Array<[string, string]> = [
     ['Nomor Urut Tes Masuk', applicant.examQueueNumber || 'Menunggu Upload Bukti Adm. PSB 300'],
     ['Nomor Pendaftaran PSB', applicant.registrationNumber],
@@ -649,6 +671,7 @@ export async function downloadEntranceTestCardJpeg(
     ['NIK / NISN', `${applicant.nik} / ${applicant.nisn || '-'}`],
     ['Jenjang & Kategori', `${applicant.level} (${applicant.gender})`],
     ['Asal Sekolah', applicant.previousSchool || '-'],
+    ['Ruang & Sesi Tes', roomText],
     [
       '3. Upload adm. PSB 300 (BSI)',
       applicant.isPaymentVerified || applicant.currentStage >= 4
@@ -660,18 +683,18 @@ export async function downloadEntranceTestCardJpeg(
   ];
 
   rows.forEach(([label, val], idx) => {
-    const y = 330 + idx * 42;
+    const y = 318 + idx * 36;
     if (idx % 2 === 0) {
       ctx.fillStyle = '#F2EFE6';
-      ctx.fillRect(infoX, y - 26, 825, 36);
+      ctx.fillRect(infoX, y - 24, 825, 32);
     }
     ctx.fillStyle = '#374151';
-    ctx.font = 'bold 16px sans-serif';
+    ctx.font = 'bold 15px sans-serif';
     ctx.fillText(label, infoX + 14, y);
 
     ctx.fillStyle = '#06301E';
-    ctx.font = idx === 0 || idx === 1 ? 'bold 18px monospace' : 'bold 17px sans-serif';
-    ctx.fillText(`:  ${val}`.slice(0, 52), infoX + 255, y);
+    ctx.font = idx === 0 || idx === 1 ? 'bold 17px monospace' : 'bold 15px sans-serif';
+    ctx.fillText(`:  ${val}`.slice(0, 56), infoX + 250, y);
   });
 
   // Exam Schedule & Materials Box
@@ -679,8 +702,8 @@ export async function downloadEntranceTestCardJpeg(
   ctx.fillStyle = '#ECFDF5';
   ctx.strokeStyle = '#0B4F32';
   ctx.lineWidth = 2;
-  ctx.fillRect(infoX, schedY, 540, 190);
-  ctx.strokeRect(infoX, schedY, 540, 190);
+  ctx.fillRect(infoX, schedY, 520, 190);
+  ctx.strokeRect(infoX, schedY, 520, 190);
 
   ctx.fillStyle = '#0B4F32';
   ctx.font = 'bold 17px sans-serif';
@@ -694,32 +717,41 @@ export async function downloadEntranceTestCardJpeg(
   ctx.fillText('                  2. Tes Akademik Dasar & Psikotes', infoX + 18, schedY + 144);
   ctx.fillText('                  3. Wawancara Calon Santri & Wali Santri', infoX + 18, schedY + 168);
 
-  // Examiner Stamp & Signature Box
+  // QR Verification + Examiner Stamp Box
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = '#C59B27';
   ctx.lineWidth = 2;
-  ctx.fillRect(915, schedY, 265, 190);
-  ctx.strokeRect(915, schedY, 265, 190);
+  ctx.fillRect(895, schedY, 285, 190);
+  ctx.strokeRect(895, schedY, 285, 190);
 
   ctx.fillStyle = '#06301E';
-  ctx.font = 'bold 14px sans-serif';
+  ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('LEGALISASI PANITIA PSB', 1047, schedY + 30);
+  ctx.fillText('QR ABSENSI & LEGALISASI PANITIA', 1037, schedY + 24);
 
-  // Stamp circle
+  const testQrPayload = `PSBQR|TEST|${applicant.registrationNumber}|${applicant.examQueueNumber || 'PENDING'}|${(applicant.nik || '').slice(-4)}`;
+  const qrImg = await generateQrImageElement(testQrPayload, 160);
+  if (qrImg) {
+    ctx.drawImage(qrImg, 912, schedY + 38, 118, 118);
+    ctx.strokeStyle = '#E5E7EB';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(912, schedY + 38, 118, 118);
+  }
+
+  // Stamp circle on right side of QR
   ctx.strokeStyle = 'rgba(11, 79, 50, 0.8)';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(1047, schedY + 95, 38, 0, Math.PI * 2);
+  ctx.arc(1108, schedY + 96, 38, 0, Math.PI * 2);
   ctx.stroke();
   ctx.fillStyle = 'rgba(11, 79, 50, 0.8)';
   ctx.font = 'bold 10px sans-serif';
-  ctx.fillText('TERVERIFIKASI', 1047, schedY + 92);
-  ctx.fillText('PANITIA PSB', 1047, schedY + 106);
+  ctx.fillText('TERVERIFIKASI', 1108, schedY + 93);
+  ctx.fillText('PANITIA PSB', 1108, schedY + 107);
 
   ctx.fillStyle = '#111827';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.fillText('Panitia Ujian PSB Trubus Iman', 1047, schedY + 170);
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText(applicant.registrationNumber, 1037, schedY + 176);
 
   const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
   const safeName = applicant.fullName.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1047,6 +1079,32 @@ export async function downloadGraduationLetterPdf(
     signY
   );
 
+  // QR Verification Box (Bottom-Left)
+  const gradQrPayload = `PSBQR|GRAD|${applicant.registrationNumber}|${applicant.graduationStatus}|${applicant.bsiVaNumber || ''}`;
+  const gradQrImg = await generateQrImageElement(gradQrPayload, 160);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.strokeStyle = '#D1D5DB';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(75, signY + 42, 460, 175);
+  ctx.strokeRect(75, signY + 42, 460, 175);
+  if (gradQrImg) {
+    ctx.drawImage(gradQrImg, 92, signY + 60, 138, 138);
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#06301E';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('VERIFIKASI KEASLIAN SURAT (QR)', 248, signY + 78);
+  ctx.fillStyle = '#374151';
+  ctx.font = '13px sans-serif';
+  ctx.fillText('Pindai QR ini melalui Panel Panitia', 248, signY + 106);
+  ctx.fillText('PSB Trubus Iman untuk memastikan', 248, signY + 128);
+  ctx.fillText('keaslian SK & status daftar ulang.', 248, signY + 150);
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText(`ID: ${applicant.registrationNumber}`, 248, signY + 184);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#1F2937';
   ctx.font = 'bold 16px sans-serif';
   ctx.fillText(`Ditetapkan di : Tanah Grogot, Kab. Paser`, 780, signY + 55);
   ctx.fillText(`Pada Tanggal  : ${witaDate} WITA`, 780, signY + 82);
@@ -1066,6 +1124,7 @@ export async function downloadGraduationLetterPdf(
   ctx.fillText('TRUBUS IMAN', 850, signY + 198);
   ctx.restore();
 
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#06301E';
   ctx.font = 'bold 18px sans-serif';
   ctx.fillText('( Ust. Ketua Panitia PSB, Lc., M.Pd. )', 780, signY + 255);
@@ -1721,5 +1780,124 @@ export async function downloadAgreementStatementPdf(
     `Surat_Pernyataan_Kesediaan_Santri_${applicant.registrationNumber}_${safeName}.pdf`
   );
 }
+
+/**
+ * 7. PDF DAFTAR HADIR PESERTA UJIAN & WAWANCARA PER RUANGAN (PANITIA & PENGUJI)
+ */
+export async function downloadInterviewAttendancePdf(
+  applicants: SantriApplicant[],
+  roomName: string,
+  config?: PSBConfig
+): Promise<void> {
+  const rowsPerPage = 18;
+  const totalPages = Math.max(1, Math.ceil(applicants.length / rowsPerPage));
+  const pages: Array<{ jpegDataUrl: string; width: number; height: number }> = [];
+  const sampleInterview = applicants.find((a) => a.interview?.examinerName)?.interview;
+
+  for (let p = 0; p < totalPages; p++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1240;
+    canvas.height = 1754;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#0B4F32';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+
+    await drawOfficialLetterhead(ctx, canvas.width, config);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#06301E';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('DAFTAR HADIR PESERTA UJIAN & WAWANCARA PSB', 56, 236);
+    ctx.fillStyle = '#374151';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(
+      `Ruang: ${roomName || 'Semua Ruang'}   |   Penguji: ${sampleInterview?.examinerName || 'Dewan Penguji PSB'}   |   Halaman ${p + 1}/${totalPages}`,
+      56,
+      268
+    );
+
+    const startX = 56;
+    const tableW = canvas.width - 112;
+    const headerY = 296;
+    ctx.fillStyle = '#0B4F32';
+    ctx.fillRect(startX, headerY, tableW, 44);
+    ctx.fillStyle = '#E5C158';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText('NO', 68, headerY + 27);
+    ctx.fillText('NO. TES / PSB', 118, headerY + 27);
+    ctx.fillText('NAMA LENGKAP SANTRI', 325, headerY + 27);
+    ctx.fillText('L/P · JENJANG', 655, headerY + 27);
+    ctx.fillText('SESI & STATUS', 805, headerY + 27);
+    ctx.fillText('TANDA TANGAN', 1020, headerY + 27);
+
+    const slice = applicants.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
+    slice.forEach((a, i) => {
+      const globalIdx = p * rowsPerPage + i + 1;
+      const y = headerY + 46 + i * 64;
+      ctx.fillStyle = i % 2 === 0 ? '#F9FAFB' : '#FFFFFF';
+      ctx.fillRect(startX, y, tableW, 62);
+      ctx.strokeStyle = '#D1D5DB';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(startX, y, tableW, 62);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(String(globalIdx), 72, y + 36);
+
+      ctx.fillStyle = '#0B4F32';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(a.examQueueNumber || '-', 118, y + 26);
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '12px monospace';
+      ctx.fillText(a.registrationNumber, 118, y + 46);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(a.fullName.slice(0, 30), 325, y + 26);
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '12px sans-serif';
+      ctx.fillText((a.previousSchool || '-').slice(0, 30), 325, y + 46);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(`${a.gender} · ${a.level}`, 655, y + 36);
+
+      ctx.fillStyle = a.interview?.attended ? '#047857' : '#4B5563';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(
+        (a.interview?.sessionTime || 'Sesi 1').slice(0, 22),
+        805,
+        y + 26
+      );
+      ctx.fillText(a.interview?.attended ? '✓ Hadir (QR)' : 'Belum Scan', 805, y + 46);
+
+      ctx.fillStyle = '#9CA3AF';
+      ctx.font = '12px sans-serif';
+      ctx.fillText(`${globalIdx}. ......................`, 1020, y + 42);
+    });
+
+    const signFootY = 1560;
+    ctx.fillStyle = '#1F2937';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`Penguji / Pengawas Ruang (${roomName || 'PSB'}),`, 780, signFootY);
+    ctx.fillText(`( ${sampleInterview?.examinerName || '_______________________'} )`, 780, signFootY + 95);
+
+    pages.push({
+      jpegDataUrl: canvas.toDataURL('image/jpeg', 0.92),
+      width: canvas.width,
+      height: canvas.height
+    });
+  }
+
+  const pdfBlob = buildMultiPagePdfBlobFromJpegs(pages, 'portrait');
+  const safeRoom = (roomName || 'Semua_Ruang').replace(/[^a-zA-Z0-9_-]/g, '_');
+  triggerDownload(pdfBlob, `Daftar_Hadir_Wawancara_${safeRoom}.pdf`);
+}
+
 
 

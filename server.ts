@@ -55,6 +55,15 @@ const SERVER_BUILD_FINGERPRINT = computeServerBuildFingerprint();
 
 const DEFAULT_ADMIN_PASSCODES = ['2011', '2022'];
 
+type StaffRole = 'admin_utama' | 'verifikator' | 'bendahara' | 'penguji' | 'pimpinan';
+const ALL_STAFF_ROLES: StaffRole[] = [
+  'admin_utama',
+  'verifikator',
+  'bendahara',
+  'penguji',
+  'pimpinan'
+];
+
 function isValidAdminPassword(rawPin: unknown): boolean {
   const pin = String(rawPin ?? '').trim();
   if (!pin) return false;
@@ -62,6 +71,22 @@ function isValidAdminPassword(rawPin: unknown): boolean {
     return true;
   }
   return DEFAULT_ADMIN_PASSCODES.includes(pin);
+}
+
+function hashStaffPin(pin: string, existingSalt?: string): { salt: string; pinHash: string } {
+  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
+  const pinHash = crypto.scryptSync(String(pin), salt, 32).toString('hex');
+  return { salt, pinHash };
+}
+
+function verifyStaffPin(pin: string, salt: string, expectedHash: string): boolean {
+  try {
+    const derived = crypto.scryptSync(String(pin), salt, 32);
+    const expected = Buffer.from(expectedHash, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
 const rawBucketEnv = (
@@ -118,14 +143,6 @@ const DEFAULT_STORE = {
     registrationOpenDate: '2027-01-04T00:00:00+08:00',
     registrationCloseDate: '2027-02-28T23:59:59+08:00',
     isRegistrationOpen: true,
-    gallery: [
-      {
-        id: 'galeri-brosur',
-        imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
-        description:
-          'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
-      }
-    ],
     announcements: [
       {
         id: 'open-announcement',
@@ -419,10 +436,19 @@ const DEFAULT_STORE = {
     apiUrl: process.env.WHATSAPP_API_URL || '',
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
     senderName: 'Panitia PSB Trubus Iman',
-    apiToken: ''
+    apiToken: '',
+    autoEvents: {
+      onRegister: true,
+      onDocRevision: true,
+      onAdm300Verified: true,
+      onGraduated: true,
+      onReRegVerified: true
+    }
   },
   waQueue: [] as any[],
-  versionHistory: [] as any[]
+  versionHistory: [] as any[],
+  staffAccounts: [] as any[],
+  auditLogs: [] as any[]
 };
 
 const APP_RELEASE_HISTORY = [
@@ -656,9 +682,6 @@ function describeConfigChanges(prevCfg: any, nextCfg: any): string[] {
   ) {
     diffs.push('Jadwal Hitung Mundur Pendaftaran (Mulai / Berakhir WITA / Status) diperbarui');
   }
-  if (JSON.stringify(prevCfg.gallery || []) !== JSON.stringify(nextCfg.gallery || [])) {
-    diffs.push(`Galeri diperbarui (${Array.isArray(nextCfg.gallery) ? nextCfg.gallery.length : 0} foto)`);
-  }
   if (JSON.stringify(prevCfg.announcements || []) !== JSON.stringify(nextCfg.announcements || [])) {
     diffs.push(`Kartu Pengumuman diperbarui (${Array.isArray(nextCfg.announcements) ? nextCfg.announcements.length : 0} kartu)`);
   }
@@ -687,6 +710,40 @@ function appendVersionEntry(store: any, entry: any) {
   }
 }
 
+function appendAuditLog(
+  store: any,
+  entry: {
+    actorName: string;
+    actorRole: StaffRole | 'public' | 'system';
+    action: string;
+    target?: string;
+    details?: string;
+  }
+) {
+  if (!Array.isArray(store.auditLogs)) {
+    store.auditLogs = [];
+  }
+  store.auditLogs.unshift({
+    id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    actorName: entry.actorName,
+    actorRole: entry.actorRole,
+    action: entry.action,
+    target: entry.target || '',
+    details: entry.details || '',
+    createdAt: new Date().toISOString()
+  });
+  if (store.auditLogs.length > 500) {
+    store.auditLogs = store.auditLogs.slice(0, 500);
+  }
+}
+
+function computeDefaultTotalFee(level: string): number {
+  const lvl = String(level || '').toUpperCase();
+  if (lvl.includes('MA')) return 9500000;
+  if (lvl.includes('MTS')) return 9000000;
+  return 8500000;
+}
+
 let lastRollingBackupAt = 0;
 
 function sanitizeStoreForRemoteSnapshot(store: any) {
@@ -696,6 +753,12 @@ function sanitizeStoreForRemoteSnapshot(store: any) {
       ...clone.whatsappConfig,
       apiToken: '' // Never expose private gateway bearer token in public storage snapshot
     };
+  }
+  if ('staffAccounts' in clone) {
+    delete clone.staffAccounts; // Never expose salted PIN hashes to remote public storage
+  }
+  if (clone.config && 'gallery' in clone.config) {
+    delete clone.config.gallery;
   }
   return clone;
 }
@@ -910,10 +973,6 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
     delete parsed.config.infoLinks;
     changed = true;
   }
-  if (!Array.isArray(parsed.config.gallery)) {
-    parsed.config.gallery = structuredClone(DEFAULT_STORE.config.gallery);
-    changed = true;
-  }
   if (!Array.isArray(parsed.applicants)) {
     parsed.applicants = [];
     changed = true;
@@ -1049,70 +1108,7 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
       changed = true;
     }
 
-    const galList = Array.isArray(parsed.config.gallery) ? parsed.config.gallery : [];
-    const hasBrochureGal = galList.some(
-      (g: any) =>
-        g?.id === 'galeri-brosur' || String(g?.imageUrl || '').includes('IMG-20261121-WA0033')
-    );
-    if (!hasBrochureGal) {
-      parsed.config.gallery = [DEFAULT_STORE.config.gallery[0], ...galList];
-      changed = true;
-    }
-
-    const curLevels = parsed.config.formConfig?.availableLevels;
-    if (
-      !Array.isArray(curLevels) ||
-      JSON.stringify(curLevels) === JSON.stringify(['SD / MI', 'SMP / MTs', 'SMA / MA'])
-    ) {
-      parsed.config.formConfig = {
-        ...structuredClone(DEFAULT_STORE.config.formConfig),
-        ...(parsed.config.formConfig || {}),
-        formTitle: DEFAULT_STORE.config.formConfig.formTitle,
-        availableLevels: structuredClone(DEFAULT_STORE.config.formConfig.availableLevels),
-        requiredDocuments: structuredClone(DEFAULT_STORE.config.formConfig.requiredDocuments)
-      };
-      changed = true;
-    }
-
-    parsed.config.driveConfig = {
-      ...(parsed.config.driveConfig || {}),
-      folderId: parsed.config.driveConfig?.folderId || DEFAULT_SUPABASE_BUCKET,
-      folderName: parsed.config.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET,
-      connectedAdminEmail: SUPABASE_ADMIN_EMAIL
-    };
-
-    if (Array.isArray(parsed.applicants)) {
-      parsed.applicants = parsed.applicants.map((a: any) =>
-        (a?.id === 'santri-001' || a?.id === 'santri-002') && a?.level === 'SMP / MTs'
-          ? { ...a, level: 'MTs' }
-          : a
-      );
-    }
-
     applied.add('m7_brochure_2027_2028_defaults');
-    changed = true;
-  }
-
-  // Migration 8: Hapus galeri ke-2, 3, 4 bawaan (galeri-1, galeri-2, galeri-3)
-  if (!applied.has('m8_remove_legacy_gallery_2_3_4')) {
-    const legacyUrls = [
-      'photo-1584551246679-0daf3d275d0f',
-      'photo-1577896851231-70ef18881754',
-      'photo-1523050854058-8df90110c9f1'
-    ];
-    if (Array.isArray(parsed.config.gallery)) {
-      parsed.config.gallery = parsed.config.gallery.filter((g: any) => {
-        const id = String(g?.id || '');
-        const url = String(g?.imageUrl || '');
-        const isLegacy =
-          (id === 'galeri-1' || id === 'galeri-2' || id === 'galeri-3') &&
-          legacyUrls.some((u) => url.includes(u));
-        return !isLegacy;
-      });
-    } else {
-      parsed.config.gallery = structuredClone(DEFAULT_STORE.config.gallery);
-    }
-    applied.add('m8_remove_legacy_gallery_2_3_4');
     changed = true;
   }
 
@@ -1134,6 +1130,49 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
       parsed.config.heroSubheading = cleaned || DEFAULT_STORE.config.heroSubheading;
     }
     applied.add('m10_hide_supabase_hero_subheading_2027');
+    changed = true;
+  }
+
+  // Migration 11: Hapus seluruh fitur Galeri, Kuota/Gelombang & inisialisasi Auto-Event WA, Multi-Role Staf & Audit Log
+  if (!applied.has('m11_remove_gallery_and_init_enterprise_features_2027')) {
+    if (parsed.config && 'gallery' in parsed.config) {
+      delete parsed.config.gallery;
+    }
+    if (parsed.config && 'quotaConfig' in parsed.config) {
+      delete parsed.config.quotaConfig;
+    }
+    if (!parsed.whatsappConfig?.autoEvents) {
+      parsed.whatsappConfig = {
+        ...DEFAULT_STORE.whatsappConfig,
+        ...(parsed.whatsappConfig || {}),
+        autoEvents: structuredClone(DEFAULT_STORE.whatsappConfig.autoEvents)
+      };
+    }
+    if (!Array.isArray(parsed.staffAccounts)) {
+      parsed.staffAccounts = [];
+    }
+    if (!Array.isArray(parsed.auditLogs)) {
+      parsed.auditLogs = [];
+    }
+    applied.add('m8_remove_legacy_gallery_2_3_4');
+    applied.add('m11_remove_gallery_and_init_enterprise_features_2027');
+    changed = true;
+  }
+
+  if (parsed.config && 'gallery' in parsed.config) {
+    delete parsed.config.gallery;
+    changed = true;
+  }
+  if (parsed.config && 'quotaConfig' in parsed.config) {
+    delete parsed.config.quotaConfig;
+    changed = true;
+  }
+  if (!Array.isArray(parsed.staffAccounts)) {
+    parsed.staffAccounts = [];
+    changed = true;
+  }
+  if (!Array.isArray(parsed.auditLogs)) {
+    parsed.auditLogs = [];
     changed = true;
   }
 
@@ -1704,7 +1743,7 @@ function saveStore(store: any, options: { forceSnapshot?: boolean } = {}) {
 }
 
 interface AuthSessionPayload {
-  role: 'admin';
+  role: StaffRole;
   userId: string;
   username: string;
   fullName: string;
@@ -1745,24 +1784,43 @@ function parseAuthSession(req: express.Request): AuthSessionPayload | null {
   if (authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
     const verified = verifySessionToken(token);
-    if (verified) return verified;
+    if (verified && ALL_STAFF_ROLES.includes(verified.role)) return verified;
   }
   const pin = req.headers['x-admin-password'] || req.body?.adminPassword;
   if (pin !== undefined && isValidAdminPassword(pin)) {
     return {
-      role: 'admin',
-      userId: 'admin',
+      role: 'admin_utama',
+      userId: 'admin_utama',
       username: 'admin',
-      fullName: 'Administrator PSB',
+      fullName: 'Administrator Utama PSB',
       exp: Date.now() + 3600_000
     };
   }
   return null;
 }
 
-function verifyAdminHeader(req: express.Request): boolean {
+function verifyAdminHeader(req: express.Request, allowedRoles: StaffRole[] = ALL_STAFF_ROLES): boolean {
   const session = parseAuthSession(req);
-  return session?.role === 'admin';
+  return Boolean(session && allowedRoles.includes(session.role));
+}
+
+function requireStaffRole(
+  req: express.Request,
+  res: express.Response,
+  allowedRoles: StaffRole[] = ALL_STAFF_ROLES
+): AuthSessionPayload | null {
+  const session = parseAuthSession(req);
+  if (!session) {
+    res.status(403).json({ error: 'Akses ditolak: Silakan login Panitia PSB terlebih dahulu.' });
+    return null;
+  }
+  if (!allowedRoles.includes(session.role)) {
+    res.status(403).json({
+      error: `Akses ditolak: Peran "${session.role}" tidak memiliki izin untuk aksi ini.`
+    });
+    return null;
+  }
+  return session;
 }
 
 function isSafeExternalGatewayUrl(rawUrl: string): boolean {
@@ -1829,6 +1887,68 @@ function renderWaTemplateMessage(applicant: any, config: any, templateName: stri
     ].join('\n');
   }
 
+  if (templateName === 'Konfirmasi Pendaftaran PSB') {
+    return [
+      `*KONFIRMASI PENDAFTARAN PSB ${acadYear}*`,
+      `*${instName.toUpperCase()}*`,
+      ``,
+      `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${applicant.parentName || 'Wali Santri'}*,`,
+      `Data pendaftaran ananda *${applicant.fullName}* telah kami terima dengan rincian:`,
+      `• No. Pendaftaran : *${applicant.registrationNumber}*`,
+      `• Jenjang & Kategori : ${applicant.level} (${applicant.gender})`,
+      `• Rekening BSI-VA : *${bsiVa}*`,
+      ``,
+      `Silakan melakukan transfer biaya pendaftaran Rp 300.000 ke BSI 7177124359 a.n. Pondok Pesantren Trubus Iman jika belum diunggah, lalu cek status berkas melalui tombol *Cek PSB*.`,
+      `Wassalamu'alaikum Wr. Wb.`
+    ].join('\n');
+  }
+
+  if (templateName === 'Perbaikan Berkas PSB') {
+    return [
+      `*PEMBERITAHUAN PERBAIKAN BERKAS PSB ${acadYear}*`,
+      `*${instName.toUpperCase()}*`,
+      ``,
+      `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${applicant.parentName || 'Wali Santri'}*,`,
+      `Tim Verifikator PSB menandai berkas ananda *${applicant.fullName}* (${applicant.registrationNumber}) berstatus *PERLU PERBAIKAN*.`,
+      `Silakan gunakan menu *Edit Formulir* pada portal PSB untuk melengkapi atau mengunggah ulang berkas persyaratan yang masih kurang.`
+    ].join('\n');
+  }
+
+  if (templateName === 'Verifikasi Adm. 300 & Nomor Tes') {
+    return [
+      `*VERIFIKASI ADM. PSB 300 & KARTU TES MASUK*`,
+      `*${instName.toUpperCase()}* _(${acadYear})_`,
+      ``,
+      `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${applicant.parentName || 'Wali Santri'}*,`,
+      `Pembayaran biaya pendaftaran Rp 300.000 atas nama *${applicant.fullName}* (${applicant.registrationNumber}) telah *TERVERIFIKASI*.`,
+      `• Nomor Urut Tes : *${applicant.examQueueNumber || '-'}*`,
+      applicant.interview?.room
+        ? `• Ruang & Sesi Wawancara : *${applicant.interview.room}* (${applicant.interview.sessionTime || '08.00 WITA'})`
+        : `• Jadwal Sosialisasi & Wawancara : Sabtu, 27 Maret 2027`,
+      `Mohon unduh & bawa Kartu Tes Masuk (JPEG ber-QR) saat hadir seleksi.`
+    ].join('\n');
+  }
+
+  if (templateName === 'Konfirmasi Daftar Ulang') {
+    const paid = Number(applicant.reRegistration?.paidAmount || 0).toLocaleString('id-ID');
+    const total = Number(
+      applicant.reRegistration?.totalFee || computeDefaultTotalFee(applicant.level)
+    ).toLocaleString('id-ID');
+    return [
+      `*KONFIRMASI DAFTAR ULANG & PENEMPATAN ASRAMA*`,
+      `*${instName.toUpperCase()}* _(${acadYear})_`,
+      ``,
+      `Assalamu'alaikum Wr. Wb. Bapak/Ibu *${applicant.parentName || 'Wali Santri'}*,`,
+      `Pembayaran daftar ulang ananda *${applicant.fullName}* (${applicant.registrationNumber}) telah diverifikasi Bendahara:`,
+      `• Status Pelunasan : *${applicant.reRegistration?.status || 'Cicilan'}*`,
+      `• Total Terbayar : Rp ${paid} / Rp ${total}`,
+      applicant.reRegistration?.asramaRoom
+        ? `• Penempatan Asrama/Kamar : *${applicant.reRegistration.asramaRoom}*`
+        : `• Penempatan Kamar Asrama : Akan diinformasikan panitia kesantrian`,
+      `• Awal Masuk Ajaran Baru : Ahad, 11 Juli 2027`
+    ].join('\n');
+  }
+
   if (templateName === 'Pesan Khusus' && customBody) {
     return customBody
       .replace(/\{\{nama\}\}/gi, applicant.fullName || '')
@@ -1855,9 +1975,136 @@ function renderWaTemplateMessage(applicant: any, config: any, templateName: stri
     `• Status Kelulusan : *${String(applicant.graduationStatus || 'Belum Ditentukan').toUpperCase()}*`,
     `• Rekening BSI-VA : *${bsiVa}*`,
     ``,
-    `Silakan konfirmasi daftar ulang melalui Panitia PSB (${config?.contact?.whatsapp || '081532920683'}).`,
+    `Silakan konfirmasi daftar ulang melalui menu *Cek PSB* (27 Maret – 10 April 2027) atau hubungi Panitia PSB (${config?.contact?.whatsapp || '081532920683'}).`,
     `Wassalamu'alaikum Warahmatullahi Wabarakatuh.`
   ].join('\n');
+}
+
+async function dispatchSingleWaItem(item: any, cfg: any): Promise<{ ok: boolean; error?: string }> {
+  const token = process.env.WHATSAPP_API_TOKEN || cfg?.apiToken || '';
+  const mode = cfg?.providerMode || 'manual_wa_me';
+  const phone62 = formatWaPhone62(item.whatsapp);
+  if (!phone62) {
+    return { ok: false, error: 'Nomor WhatsApp penerima kosong/tidak valid.' };
+  }
+  if (mode === 'manual_wa_me' || !token) {
+    return { ok: false, error: 'MANUAL_QUEUE_ONLY' };
+  }
+
+  if (mode === 'meta_cloud_api') {
+    const phoneId = String(cfg.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || '').replace(
+      /[^a-zA-Z0-9_-]/g,
+      ''
+    );
+    if (!phoneId) {
+      return { ok: false, error: 'Phone Number ID Meta WhatsApp Cloud API belum diatur.' };
+    }
+    try {
+      const resp = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: phone62,
+          type: 'text',
+          text: { preview_url: false, body: item.message }
+        })
+      });
+      if (resp.ok) return { ok: true };
+      const errBody = await resp.text();
+      return { ok: false, error: `Meta API HTTP ${resp.status}: ${errBody.slice(0, 140)}` };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Koneksi ke Meta Cloud API gagal.' };
+    }
+  }
+
+  if (mode === 'custom_gateway') {
+    const gwUrl = String(cfg.apiUrl || process.env.WHATSAPP_API_URL || '').trim();
+    if (!gwUrl || !isSafeExternalGatewayUrl(gwUrl)) {
+      return { ok: false, error: 'URL Custom Gateway tidak valid atau tidak menggunakan HTTPS publik.' };
+    }
+    try {
+      const resp = await fetch(gwUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          target: phone62,
+          phone: phone62,
+          message: item.message,
+          sender: cfg.senderName || 'Panitia PSB Trubus Iman'
+        })
+      });
+      if (resp.ok) return { ok: true };
+      const errBody = await resp.text();
+      return { ok: false, error: `Gateway HTTP ${resp.status}: ${errBody.slice(0, 140)}` };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Koneksi ke Gateway WhatsApp gagal.' };
+    }
+  }
+
+  return { ok: false, error: 'MANUAL_QUEUE_ONLY' };
+}
+
+async function triggerAutoWaEvent(
+  store: any,
+  applicant: any,
+  eventKey: 'onRegister' | 'onDocRevision' | 'onAdm300Verified' | 'onGraduated' | 'onReRegVerified',
+  templateName: string
+) {
+  const cfg = store.whatsappConfig || DEFAULT_STORE.whatsappConfig;
+  const autoEvents = cfg.autoEvents || DEFAULT_STORE.whatsappConfig.autoEvents;
+  if (!autoEvents || autoEvents[eventKey] === false) return;
+  if (!applicant?.whatsapp) return;
+
+  const now = new Date();
+  const nowMs = now.getTime();
+  const duplicateRecent = (store.waQueue || []).some(
+    (q: any) =>
+      q.applicantId === applicant.id &&
+      q.templateName === templateName &&
+      Math.abs(nowMs - new Date(q.queuedAt || 0).getTime()) < 60_000
+  );
+  if (duplicateRecent) return;
+
+  const msg = renderWaTemplateMessage(applicant, store.config, templateName);
+  const qItem: any = {
+    id: `waq-auto-${nowMs}-${applicant.id}`,
+    applicantId: applicant.id,
+    registrationNumber: applicant.registrationNumber,
+    recipientName: applicant.fullName,
+    whatsapp: applicant.whatsapp,
+    templateName,
+    message: msg,
+    status: 'Antrean',
+    queuedAt: now.toISOString()
+  };
+
+  const dispatchResult = await dispatchSingleWaItem(qItem, cfg);
+  if (dispatchResult.ok) {
+    qItem.status = 'Sudah Dikirim';
+    qItem.sentAt = now.toISOString();
+    applicant.waSentStatus = 'Sudah Dikirim';
+    applicant.waSentAt = qItem.sentAt;
+    applicant.waLastTemplate = templateName;
+    applicant.waLastError = undefined;
+  } else if (dispatchResult.error !== 'MANUAL_QUEUE_ONLY') {
+    qItem.status = 'Gagal';
+    qItem.error = dispatchResult.error;
+    applicant.waSentStatus = 'Gagal';
+    applicant.waLastTemplate = templateName;
+    applicant.waLastError = dispatchResult.error;
+  } else {
+    applicant.waSentStatus = 'Antrean';
+    applicant.waLastTemplate = templateName;
+  }
+
+  store.waQueue = [qItem, ...(store.waQueue || [])];
 }
 
 function getPublicRegistrationWindowError(config: any): string | null {
@@ -1897,42 +2144,130 @@ async function startServer() {
   app.get('/api/config', async (_req, res) => {
     await pullRemoteSupabaseIfNewer();
     const store = loadStore();
+    const { gallery: _omitGallery, ...cleanCfg } = (store.config || {}) as any;
     res.json({
-      config: store.config,
+      config: cleanCfg,
       serverTime: new Date().toISOString(),
       totalApplicants: store.applicants.length,
       persistenceMeta: getPersistenceMeta(store)
     });
   });
 
-  // 2. Verify hidden Logo-Click Admin Password ('2011')
-  app.post('/api/admin/verify', (req, res) => {
-    const { password } = req.body || {};
-    if (isValidAdminPassword(password)) {
-      const token = signSessionToken({
-        role: 'admin',
-        userId: 'admin',
-        username: 'admin',
-        fullName: 'Administrator Panitia PSB'
-      });
-      return res.json({
-        authenticated: true,
-        role: 'admin',
-        token,
-        message: 'Akses Administrator PSB Trubus Iman berhasil dibuka.'
-      });
+  // 1C. Public Duplicate NIK Pre-Check
+  app.get('/api/applicants/check-nik', async (req, res) => {
+    const rawNik = String(req.query.nik || '').replace(/\D/g, '');
+    if (rawNik.length < 16) {
+      return res.json({ exists: false });
     }
-    return res.status(401).json({
-      authenticated: false,
-      error: 'Kode otorisasi salah. Akses ditolak.'
+    await pullRemoteSupabaseIfNewer();
+    const store = loadStore();
+    const found = (store.applicants || []).find(
+      (a: any) => String(a?.nik || '').replace(/\D/g, '') === rawNik
+    );
+    if (!found) {
+      return res.json({ exists: false });
+    }
+    const maskedName = String(found.fullName || '')
+      .split(/\s+/)
+      .map((part: string) =>
+        part.length <= 2 ? `${part[0] || ''}*` : `${part.slice(0, 2)}${'*'.repeat(Math.min(part.length - 2, 4))}`
+      )
+      .join(' ');
+    res.json({
+      exists: true,
+      applicantSummary: {
+        registrationNumber: found.registrationNumber,
+        fullNameMasked: maskedName,
+        level: found.level,
+        gender: found.gender,
+        createdAt: found.createdAt
+      }
     });
   });
 
-  // 3. Update PSB Configuration (Protected by Admin Passcode)
-  app.put('/api/admin/config', async (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
+  // 2. Verify hidden Logo-Click Admin / Multi-Role Staff Login
+  app.post('/api/admin/verify', (req, res) => {
+    const { password, username } = req.body || {};
+    const cleanPin = String(password ?? '').trim();
+    const cleanUser = String(username ?? '').trim().toLowerCase();
+    const store = loadStore();
+
+    // A. Explicit staff username login (other than master 'admin')
+    if (cleanUser && cleanUser !== 'admin' && cleanUser !== 'admin_utama') {
+      const account = (store.staffAccounts || []).find(
+        (s: any) => s.isActive !== false && String(s.username || '').toLowerCase() === cleanUser
+      );
+      if (account && verifyStaffPin(cleanPin, account.salt, account.pinHash)) {
+        account.lastLoginAt = new Date().toISOString();
+        appendAuditLog(store, {
+          actorName: account.fullName,
+          actorRole: account.role,
+          action: 'LOGIN_PANITIA',
+          target: account.username,
+          details: `Login berhasil dengan peran ${account.role}`
+        });
+        saveStore(store);
+
+        const token = signSessionToken({
+          role: account.role,
+          userId: account.id,
+          username: account.username,
+          fullName: account.fullName
+        });
+        return res.json({
+          authenticated: true,
+          role: account.role,
+          userId: account.id,
+          username: account.username,
+          fullName: account.fullName,
+          token,
+          message: `Akses ${account.fullName} (${account.role}) berhasil dibuka.`
+        });
+      }
+      return res.status(401).json({
+        authenticated: false,
+        error: 'Username staf atau PIN salah / akun nonaktif.'
+      });
     }
+
+    // B. Master Admin PIN ('2011', '2022', or ADMIN_PASSWORD env)
+    if (isValidAdminPassword(cleanPin)) {
+      appendAuditLog(store, {
+        actorName: 'Administrator Utama PSB',
+        actorRole: 'admin_utama',
+        action: 'LOGIN_PANITIA',
+        target: 'admin_utama',
+        details: 'Login Administrator Utama menggunakan PIN Otorisasi'
+      });
+      saveStore(store);
+
+      const token = signSessionToken({
+        role: 'admin_utama',
+        userId: 'admin_utama',
+        username: 'admin',
+        fullName: 'Administrator Utama PSB'
+      });
+      return res.json({
+        authenticated: true,
+        role: 'admin_utama',
+        userId: 'admin_utama',
+        username: 'admin',
+        fullName: 'Administrator Utama PSB',
+        token,
+        message: 'Akses Administrator Utama PSB Trubus Iman berhasil dibuka.'
+      });
+    }
+
+    return res.status(401).json({
+      authenticated: false,
+      error: 'Kode otorisasi atau kredensial staf salah. Akses ditolak.'
+    });
+  });
+
+  // 3. Update PSB Configuration (Protected: Admin Utama only)
+  app.put('/api/admin/config', async (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
     await pullRemoteSupabaseIfNewer(true);
     const store = loadStore();
     const { config } = req.body;
@@ -1941,8 +2276,18 @@ async function startServer() {
     }
     const prevConfig = structuredClone(store.config);
     const nowIso = new Date().toISOString();
-    const { infoLinks: _ignoredInfoLinks, ...cleanIncomingConfig } = config as any;
-    const { infoLinks: _ignoredExistingInfoLinks, ...cleanExistingConfig } = (store.config || {}) as any;
+    const {
+      infoLinks: _ignoredInfoLinks,
+      gallery: _ignoredGallery,
+      quotaConfig: _ignoredQuotaConfig,
+      ...cleanIncomingConfig
+    } = config as any;
+    const {
+      infoLinks: _ignoredExistingInfoLinks,
+      gallery: _ignoredExistingGallery,
+      quotaConfig: _ignoredExistingQuotaConfig,
+      ...cleanExistingConfig
+    } = (store.config || {}) as any;
     const nextConfig = {
       ...cleanExistingConfig,
       ...cleanIncomingConfig,
@@ -1961,12 +2306,19 @@ async function startServer() {
         versionTag: computeNextPatchVersionTag(store.versionHistory),
         title: 'Pembaruan Pengaturan & Konten Web oleh Admin',
         category: 'Konfigurasi Admin',
-        summary: `Admin Panitia PSB memperbarui ${detectedDiffs.length} bagian pengaturan web aplikasi.`,
+        summary: `${actor.fullName} memperbarui ${detectedDiffs.length} bagian pengaturan web aplikasi.`,
         changes: detectedDiffs,
         source: 'auto_config',
         buildFingerprint: SERVER_BUILD_FINGERPRINT,
         recordedAt: nowIso,
-        recordedBy: 'Panitia PSB (Admin)'
+        recordedBy: actor.fullName
+      });
+      appendAuditLog(store, {
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        action: 'UPDATE_CONFIG',
+        target: 'PSBConfig',
+        details: detectedDiffs.join('; ')
       });
     }
 
@@ -1982,11 +2334,10 @@ async function startServer() {
     });
   });
 
-  // 4. Get all applicants for Admin Panel (Protected by Admin Passcode)
+  // 4. Get all applicants for Admin/Staff Panel (All authenticated panitia roles)
   app.get('/api/admin/applicants', async (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
-    }
+    const actor = requireStaffRole(req, res, ALL_STAFF_ROLES);
+    if (!actor) return;
     await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     res.json({ applicants: store.applicants });
@@ -2022,17 +2373,37 @@ async function startServer() {
   app.post('/api/applicants', async (req, res) => {
     await pullRemoteSupabaseIfNewer(true);
     const store = loadStore();
-    const isAdmin = verifyAdminHeader(req);
-    if (!isAdmin) {
+    const staffActor = parseAuthSession(req);
+    const canBypassLock = Boolean(
+      staffActor && (staffActor.role === 'admin_utama' || staffActor.role === 'verifikator')
+    );
+    if (!canBypassLock) {
       const windowError = getPublicRegistrationWindowError(store.config);
       if (windowError) {
         return res.status(403).json({ error: windowError });
       }
     }
-    const payload = req.body;
+
+    const payload = req.body || {};
     if (!payload.fullName || !payload.nik || !payload.whatsapp) {
       return res.status(400).json({ error: 'Nama Lengkap, NIK, dan Nomor WhatsApp wajib diisi.' });
     }
+
+    const cleanNik = String(payload.nik).replace(/\D/g, '');
+    if (cleanNik.length >= 16) {
+      const dupApplicant = (store.applicants || []).find(
+        (a: any) => String(a?.nik || '').replace(/\D/g, '') === cleanNik
+      );
+      if (dupApplicant) {
+        return res.status(409).json({
+          error: `NIK ${payload.nik} sudah terdaftar dengan Nomor Pendaftaran ${dupApplicant.registrationNumber}. Gunakan menu "Edit Formulir" atau "Cek PSB".`,
+          duplicateRegistrationNumber: dupApplicant.registrationNumber
+        });
+      }
+    }
+
+    const targetLevel = payload.level || 'MTs';
+    const targetGender = payload.gender || 'Putra';
 
     const { regNum: registrationNumber, padded } = computeNextRegistrationNumber(store.applicants);
     const now = new Date().toISOString();
@@ -2048,14 +2419,14 @@ async function startServer() {
       (d: any) => d.docType === 'bukti_transfer_adm'
     );
 
-    const newApplicant = {
+    const newApplicant: any = {
       id: `santri-${Date.now()}`,
       registrationNumber,
       fullName: payload.fullName,
       nik: payload.nik,
       nisn: payload.nisn || '-',
-      gender: payload.gender || 'Putra',
-      level: payload.level || 'MTs',
+      gender: targetGender,
+      level: targetLevel,
       birthPlace: payload.birthPlace || '',
       birthDate: payload.birthDate || '',
       parentName: payload.parentName || '',
@@ -2091,6 +2462,16 @@ async function startServer() {
     if (!newApplicant.driveDossierFileId) newApplicant.driveDossierFileId = dossierSaved.fileId;
     if (!newApplicant.driveDossierLink) newApplicant.driveDossierLink = dossierSaved.webViewLink;
 
+    await triggerAutoWaEvent(store, newApplicant, 'onRegister', 'Konfirmasi Pendaftaran PSB');
+
+    appendAuditLog(store, {
+      actorName: staffActor?.fullName || payload.parentName || payload.fullName,
+      actorRole: staffActor?.role || 'public',
+      action: 'REGISTER_APPLICANT',
+      target: registrationNumber,
+      details: `Pendaftaran ${newApplicant.fullName} (${newApplicant.level} ${newApplicant.gender})`
+    });
+
     store.applicants.unshift(newApplicant);
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
@@ -2098,16 +2479,21 @@ async function startServer() {
     res.status(201).json({
       applicant: newApplicant,
       supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
-      message: `Pendaftaran berhasil dan tersimpan di Supabase (${SUPABASE_ADMIN_EMAIL})! Nomor Pendaftaran Anda adalah ${registrationNumber}`
+      message: `Pendaftaran berhasil! Nomor Pendaftaran Anda adalah ${registrationNumber}`
     });
   });
 
-  // 7. Update existing Santri Applicant ("Edit Formulir", "adm. PSB 300" Upload in Cek Status PSB, or Admin Stage Update)
+  // 7. Update existing Santri Applicant (Public Edit/Adm300 OR Role-Scoped Staff Update)
   app.put('/api/applicants/:id', async (req, res) => {
     await pullRemoteSupabaseIfNewer();
     const store = loadStore();
-    const isAdmin = verifyAdminHeader(req);
-    if (!isAdmin) {
+    const staffActor = parseAuthSession(req);
+    if (staffActor && staffActor.role === 'pimpinan') {
+      return res.status(403).json({
+        error: 'Akses ditolak: Akun Pimpinan bersifat hanya-baca (monitoring eksekutif).'
+      });
+    }
+    if (!staffActor) {
       const windowError = getPublicRegistrationWindowError(store.config);
       if (windowError) {
         return res.status(403).json({ error: windowError });
@@ -2120,9 +2506,21 @@ async function startServer() {
     }
 
     const existing = store.applicants[idx];
-    const updates = req.body;
+    const updates = req.body || {};
+    const role = staffActor?.role;
 
-    const mergedDocs = Array.isArray(updates.documents) ? updates.documents : existing.documents;
+    const canEditBiodata = !staffActor || role === 'admin_utama' || role === 'verifikator';
+    const canEditPayment = role === 'admin_utama' || role === 'bendahara';
+    const canEditVerification = role === 'admin_utama' || role === 'verifikator' || role === 'bendahara';
+    const canEditExam = role === 'admin_utama' || role === 'penguji';
+    const canEditWaStatus = role === 'admin_utama' || role === 'verifikator' || role === 'bendahara';
+
+    const mergedDocs =
+      canEditBiodata || !staffActor
+        ? Array.isArray(updates.documents)
+          ? updates.documents
+          : existing.documents
+        : existing.documents;
     const transferDoc = (mergedDocs || []).find((d: any) => d.docType === 'bukti_transfer_adm');
     const hasTransfer =
       Boolean(updates.paymentProofUrl) ||
@@ -2136,34 +2534,160 @@ async function startServer() {
 
     const prevStage = Number(existing.currentStage) || 1;
     const nextStage =
-      isAdmin && updates.currentStage
+      staffActor && updates.currentStage
         ? Number(updates.currentStage)
         : hasTransfer && prevStage < 3
         ? 3
         : prevStage;
 
     const nextIsPaymentVerified =
-      isAdmin && updates.isPaymentVerified !== undefined
+      canEditPayment && updates.isPaymentVerified !== undefined
         ? Boolean(updates.isPaymentVerified)
-        : isAdmin && updates.currentStage !== undefined
+        : canEditPayment && updates.currentStage !== undefined
         ? Number(updates.currentStage) >= 4
         : Boolean(existing.isPaymentVerified);
 
-    const updatedApplicant = {
+    // Structured 4-component score handling
+    let nextExamScores = existing.examScores;
+    let nextExamScore =
+      canEditExam && updates.examScore !== undefined
+        ? updates.examScore === null
+          ? undefined
+          : Number(updates.examScore)
+        : existing.examScore;
+
+    if (canEditExam && updates.examScores && typeof updates.examScores === 'object') {
+      const q = Number(
+        updates.examScores.quran ??
+          updates.examScores.quranTahfizh ??
+          existing.examScores?.quran ??
+          existing.examScores?.quranTahfizh ??
+          0
+      );
+      const ak = Number(
+        updates.examScores.academic ??
+          updates.examScores.akademik ??
+          existing.examScores?.academic ??
+          existing.examScores?.akademik ??
+          0
+      );
+      const ws = Number(
+        updates.examScores.studentInterview ??
+          updates.examScores.wawancaraSantri ??
+          existing.examScores?.studentInterview ??
+          existing.examScores?.wawancaraSantri ??
+          0
+      );
+      const ww = Number(
+        updates.examScores.parentInterview ??
+          updates.examScores.wawancaraWali ??
+          existing.examScores?.parentInterview ??
+          existing.examScores?.wawancaraWali ??
+          0
+      );
+      const hasAny =
+        updates.examScores.quran !== undefined ||
+        updates.examScores.quranTahfizh !== undefined ||
+        updates.examScores.academic !== undefined ||
+        updates.examScores.akademik !== undefined ||
+        updates.examScores.studentInterview !== undefined ||
+        updates.examScores.wawancaraSantri !== undefined ||
+        updates.examScores.parentInterview !== undefined ||
+        updates.examScores.wawancaraWali !== undefined;
+      const finalScore = hasAny
+        ? Math.round((q * 0.35 + ak * 0.25 + ws * 0.25 + ww * 0.15) * 10) / 10
+        : updates.examScores.finalScore;
+      const autoRec =
+        finalScore === undefined
+          ? 'Belum Ditentukan'
+          : finalScore >= 75
+          ? 'Lulus Seleksi'
+          : finalScore >= 60
+          ? 'Cadangan'
+          : 'Tidak Lulus';
+      nextExamScores = {
+        ...(existing.examScores || {}),
+        ...updates.examScores,
+        quran: q,
+        quranTahfizh: q,
+        academic: ak,
+        akademik: ak,
+        studentInterview: ws,
+        wawancaraSantri: ws,
+        parentInterview: ww,
+        wawancaraWali: ww,
+        finalScore,
+        recommendation: updates.examScores.recommendation || autoRec,
+        gradedBy: staffActor?.fullName || existing.examScores?.gradedBy,
+        gradedAt: new Date().toISOString()
+      };
+      if (finalScore !== undefined && updates.examScore === undefined) {
+        nextExamScore = Math.round(finalScore);
+      }
+    }
+
+    const nextInterview =
+      (canEditExam || role === 'verifikator') && updates.interview
+        ? { ...(existing.interview || {}), ...updates.interview }
+        : existing.interview;
+
+    let nextReReg = existing.reRegistration;
+    if (canEditPayment && updates.reRegistration && typeof updates.reRegistration === 'object') {
+      const totalFee = Number(
+        updates.reRegistration.totalFee ??
+          existing.reRegistration?.totalFee ??
+          computeDefaultTotalFee(existing.level)
+      );
+      const paidAmount = Number(
+        updates.reRegistration.paidAmount ?? existing.reRegistration?.paidAmount ?? 0
+      );
+      const computedStatus =
+        updates.reRegistration.status ||
+        (paidAmount >= totalFee ? 'Lunas' : paidAmount > 0 ? 'Cicilan' : 'Belum Bayar');
+      nextReReg = {
+        ...(existing.reRegistration || {}),
+        ...updates.reRegistration,
+        totalFee,
+        paidAmount,
+        status: computedStatus,
+        verifiedByName:
+          updates.reRegistration.verifiedByBendahara && !existing.reRegistration?.verifiedByName
+            ? staffActor?.fullName
+            : updates.reRegistration.verifiedByName ?? existing.reRegistration?.verifiedByName,
+        verifiedAt:
+          updates.reRegistration.verifiedByBendahara && !existing.reRegistration?.verifiedAt
+            ? new Date().toISOString()
+            : updates.reRegistration.verifiedAt ?? existing.reRegistration?.verifiedAt
+      };
+    }
+
+    const nextVerificationStatus =
+      canEditVerification && updates.verificationStatus
+        ? updates.verificationStatus
+        : existing.verificationStatus;
+    const nextGraduationStatus =
+      canEditExam && updates.graduationStatus ? updates.graduationStatus : existing.graduationStatus;
+
+    const updatedApplicant: any = {
       ...existing,
-      fullName: updates.fullName ?? existing.fullName,
-      nik: updates.nik ?? existing.nik,
-      nisn: updates.nisn ?? existing.nisn,
-      gender: updates.gender ?? existing.gender,
-      level: updates.level ?? existing.level,
-      birthPlace: updates.birthPlace ?? existing.birthPlace,
-      birthDate: updates.birthDate ?? existing.birthDate,
-      parentName: updates.parentName ?? existing.parentName,
-      whatsapp: updates.whatsapp ?? existing.whatsapp,
-      email: updates.email ?? existing.email,
-      address: updates.address ?? existing.address,
-      previousSchool: updates.previousSchool ?? existing.previousSchool,
-      bsiVaNumber: updates.bsiVaNumber ?? existing.bsiVaNumber,
+      fullName: canEditBiodata ? (updates.fullName ?? existing.fullName) : existing.fullName,
+      nik: canEditBiodata ? (updates.nik ?? existing.nik) : existing.nik,
+      nisn: canEditBiodata ? (updates.nisn ?? existing.nisn) : existing.nisn,
+      gender: canEditBiodata ? (updates.gender ?? existing.gender) : existing.gender,
+      level: canEditBiodata ? (updates.level ?? existing.level) : existing.level,
+      birthPlace: canEditBiodata ? (updates.birthPlace ?? existing.birthPlace) : existing.birthPlace,
+      birthDate: canEditBiodata ? (updates.birthDate ?? existing.birthDate) : existing.birthDate,
+      parentName: canEditBiodata ? (updates.parentName ?? existing.parentName) : existing.parentName,
+      whatsapp: canEditBiodata ? (updates.whatsapp ?? existing.whatsapp) : existing.whatsapp,
+      email: canEditBiodata ? (updates.email ?? existing.email) : existing.email,
+      address: canEditBiodata ? (updates.address ?? existing.address) : existing.address,
+      previousSchool: canEditBiodata
+        ? (updates.previousSchool ?? existing.previousSchool)
+        : existing.previousSchool,
+      bsiVaNumber:
+        canEditBiodata || canEditPayment
+          ? (updates.bsiVaNumber ?? existing.bsiVaNumber)
+          : existing.bsiVaNumber,
       examQueueNumber: resolvedQueueNumber,
       paymentProofUrl:
         updates.paymentProofUrl ??
@@ -2172,16 +2696,18 @@ async function startServer() {
         existing.paymentProofUrl,
       isPaymentVerified: nextIsPaymentVerified,
       waSentStatus:
-        isAdmin && updates.waSentStatus !== undefined
+        canEditWaStatus && updates.waSentStatus !== undefined
           ? updates.waSentStatus
           : existing.waSentStatus || 'Belum Dikirim',
-      waSentAt: isAdmin && updates.waSentAt !== undefined ? updates.waSentAt : existing.waSentAt,
+      waSentAt: canEditWaStatus && updates.waSentAt !== undefined ? updates.waSentAt : existing.waSentAt,
       waLastTemplate:
-        isAdmin && updates.waLastTemplate !== undefined
+        canEditWaStatus && updates.waLastTemplate !== undefined
           ? updates.waLastTemplate
           : existing.waLastTemplate,
       waLastError:
-        isAdmin && updates.waLastError !== undefined ? updates.waLastError : existing.waLastError,
+        canEditWaStatus && updates.waLastError !== undefined
+          ? updates.waLastError
+          : existing.waLastError,
       documents: mergedDocs,
       agreementAccepted:
         updates.agreementAccepted !== undefined
@@ -2194,20 +2720,63 @@ async function startServer() {
       driveDossierFileId: updates.driveDossierFileId ?? existing.driveDossierFileId,
       driveDossierLink: updates.driveDossierLink ?? existing.driveDossierLink,
       currentStage: nextStage,
-      verificationStatus:
-        isAdmin && updates.verificationStatus
-          ? updates.verificationStatus
-          : existing.verificationStatus,
-      examScore:
-        isAdmin && updates.examScore !== undefined ? Number(updates.examScore) : existing.examScore,
-      graduationStatus:
-        isAdmin && updates.graduationStatus ? updates.graduationStatus : existing.graduationStatus,
+      verificationStatus: nextVerificationStatus,
+      examScore: nextExamScore,
+      examScores: nextExamScores,
+      interview: nextInterview,
+      reRegistration: nextReReg,
+      graduationStatus: nextGraduationStatus,
       updatedAt: new Date().toISOString()
     };
 
     const dossierSaved = await saveApplicantDossierToSupabase(updatedApplicant, store);
     if (!updatedApplicant.driveDossierFileId) updatedApplicant.driveDossierFileId = dossierSaved.fileId;
     if (!updatedApplicant.driveDossierLink) updatedApplicant.driveDossierLink = dossierSaved.webViewLink;
+
+    // Trigger event-based automatic WhatsApp notifications
+    if (
+      existing.verificationStatus !== 'Perlu Perbaikan' &&
+      updatedApplicant.verificationStatus === 'Perlu Perbaikan'
+    ) {
+      await triggerAutoWaEvent(store, updatedApplicant, 'onDocRevision', 'Perbaikan Berkas PSB');
+    }
+    if (!existing.isPaymentVerified && updatedApplicant.isPaymentVerified) {
+      await triggerAutoWaEvent(
+        store,
+        updatedApplicant,
+        'onAdm300Verified',
+        'Verifikasi Adm. 300 & Nomor Tes'
+      );
+    }
+    if (
+      existing.graduationStatus !== updatedApplicant.graduationStatus &&
+      updatedApplicant.graduationStatus !== 'Belum Ditentukan'
+    ) {
+      await triggerAutoWaEvent(
+        store,
+        updatedApplicant,
+        'onGraduated',
+        'Pengumuman Kelulusan & BSI-VA'
+      );
+    }
+    if (!existing.reRegistration?.verifiedByBendahara && updatedApplicant.reRegistration?.verifiedByBendahara) {
+      await triggerAutoWaEvent(
+        store,
+        updatedApplicant,
+        'onReRegVerified',
+        'Konfirmasi Daftar Ulang'
+      );
+    }
+
+    if (staffActor) {
+      appendAuditLog(store, {
+        actorName: staffActor.fullName,
+        actorRole: staffActor.role,
+        action: 'UPDATE_APPLICANT',
+        target: updatedApplicant.registrationNumber,
+        details: `Pembaruan data ${updatedApplicant.fullName} (Tahap ${updatedApplicant.currentStage}, Verif: ${updatedApplicant.verificationStatus}, Lulus: ${updatedApplicant.graduationStatus})`
+      });
+    }
 
     store.applicants[idx] = updatedApplicant;
     saveStore(store);
@@ -2216,18 +2785,368 @@ async function startServer() {
     res.json({
       applicant: updatedApplicant,
       supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
-      message: `Data calon santri berhasil diperbarui dan disinkronkan ke Supabase (${SUPABASE_ADMIN_EMAIL}).`
+      message: `Data calon santri berhasil diperbarui dan disinkronkan.`
     });
   });
 
-  // 8. Delete applicant (Admin only)
-  app.delete('/api/admin/applicants/:id', async (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
+  // 7B. Public / Bendahara Re-Registration Submission (Works for graduated applicants even after intake closes)
+  app.post('/api/applicants/:id/reregistration', async (req, res) => {
+    await pullRemoteSupabaseIfNewer();
+    const store = loadStore();
+    const staffActor = parseAuthSession(req);
+    const { id } = req.params;
+    const idx = store.applicants.findIndex((a: any) => a.id === id || a.registrationNumber === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Data calon santri tidak ditemukan.' });
     }
+    const existing = store.applicants[idx];
+    if (existing.graduationStatus !== 'Lulus Seleksi' && !staffActor) {
+      return res.status(403).json({
+        error: 'Daftar ulang & ukuran seragam hanya tersedia bagi calon santri berstatus Lulus Seleksi.'
+      });
+    }
+
+    const body = req.body || {};
+    if (!staffActor) {
+      const providedNikLast4 = String(body.nikVerification || '').replace(/\D/g, '');
+      const actualNik = String(existing.nik || '').replace(/\D/g, '');
+      if (
+        providedNikLast4 &&
+        actualNik &&
+        !actualNik.endsWith(providedNikLast4) &&
+        actualNik !== providedNikLast4
+      ) {
+        return res.status(403).json({
+          error: 'Verifikasi NIK tidak cocok dengan data pendaftar.'
+        });
+      }
+    }
+
+    const totalFee = existing.reRegistration?.totalFee || computeDefaultTotalFee(existing.level);
+    const paidAmount =
+      body.paidAmount !== undefined
+        ? Math.max(0, Number(body.paidAmount) || 0)
+        : existing.reRegistration?.paidAmount || 0;
+    const status = paidAmount >= totalFee ? 'Lunas' : paidAmount > 0 ? 'Cicilan' : 'Belum Bayar';
+    const now = new Date().toISOString();
+
+    const nextReReg = {
+      ...(existing.reRegistration || {}),
+      totalFee,
+      paidAmount,
+      status,
+      proofUrl: body.proofUrl ?? existing.reRegistration?.proofUrl,
+      uniformSizes: body.uniformSizes
+        ? { ...(existing.reRegistration?.uniformSizes || {}), ...body.uniformSizes }
+        : existing.reRegistration?.uniformSizes,
+      notes: body.notes ?? existing.reRegistration?.notes,
+      submittedAt: now,
+      verifiedByBendahara:
+        staffActor && (staffActor.role === 'admin_utama' || staffActor.role === 'bendahara')
+          ? Boolean(body.verifiedByBendahara ?? existing.reRegistration?.verifiedByBendahara)
+          : Boolean(existing.reRegistration?.verifiedByBendahara)
+    };
+
+    const updatedApplicant = {
+      ...existing,
+      reRegistration: nextReReg,
+      currentStage: Math.max(Number(existing.currentStage) || 1, 5),
+      updatedAt: now
+    };
+
+    appendAuditLog(store, {
+      actorName: staffActor?.fullName || existing.parentName || existing.fullName,
+      actorRole: staffActor?.role || 'public',
+      action: 'SUBMIT_REREGISTRATION',
+      target: existing.registrationNumber,
+      details: `Daftar ulang ${existing.fullName}: Rp ${paidAmount.toLocaleString('id-ID')} (${status})`
+    });
+
+    store.applicants[idx] = updatedApplicant;
+    saveStore(store);
+    await syncStoreSnapshotToRemoteSupabase(store);
+
+    res.json({
+      applicant: updatedApplicant,
+      message: 'Data daftar ulang, bukti pembayaran, dan ukuran seragam berhasil disimpan.'
+    });
+  });
+
+  // 7C. Auto-Assign Interview Rooms & Sessions (Admin Utama, Penguji, Verifikator)
+  app.post('/api/admin/selection/auto-assign-rooms', async (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama', 'penguji', 'verifikator']);
+    if (!actor) return;
+    await pullRemoteSupabaseIfNewer();
+    const store = loadStore();
+    const {
+      rooms = ['Ruang Al-Fatihah 1', 'Ruang Al-Fatihah 2', 'Ruang Tahfizh 1', 'Ruang Tahfizh 2'],
+      sessions = ['Sesi 1 (08.00 – 10.00 WITA)', 'Sesi 2 (10.15 – 12.15 WITA)'],
+      interviewDate = '2027-03-27',
+      examiners = ['Ustadz Miftah', 'Ustadz Mujib', 'Ustadzah Nisa', 'Dewan Penguji PSB'],
+      maxPerSessionRoom = 15,
+      onlyPaidOrVerified = true,
+      overwriteExisting = false
+    } = req.body || {};
+
+    const roomList = Array.isArray(rooms) && rooms.length > 0 ? rooms : ['Ruang Al-Fatihah 1'];
+    const sessionList = Array.isArray(sessions) && sessions.length > 0 ? sessions : ['Sesi 1 (08.00 – 10.00 WITA)'];
+    const examinerList = Array.isArray(examiners) && examiners.length > 0 ? examiners : ['Tim Penguji PSB'];
+    const capPerSlot = Math.max(1, Number(maxPerSessionRoom) || 15);
+
+    let assignedCount = 0;
+    let slotIdx = 0;
+    let countInSlot = 0;
+    const totalSlots = roomList.length * sessionList.length;
+
+    store.applicants = (store.applicants || []).map((a: any) => {
+      const eligible =
+        !onlyPaidOrVerified ||
+        a.isPaymentVerified ||
+        Boolean(a.examQueueNumber) ||
+        a.verificationStatus === 'Terverifikasi';
+      if (!eligible) return a;
+      if (!overwriteExisting && a.interview?.room) return a;
+
+      const sIdx = Math.floor(slotIdx / roomList.length) % sessionList.length;
+      const rIdx = slotIdx % roomList.length;
+      const nextA = {
+        ...a,
+        interview: {
+          ...(a.interview || {}),
+          room: roomList[rIdx],
+          sessionTime: sessionList[sIdx],
+          interviewDate,
+          examinerName: examinerList[rIdx % examinerList.length]
+        },
+        updatedAt: new Date().toISOString()
+      };
+      assignedCount++;
+      countInSlot++;
+      if (countInSlot >= capPerSlot) {
+        countInSlot = 0;
+        slotIdx = (slotIdx + 1) % totalSlots;
+      }
+      return nextA;
+    });
+
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'AUTO_ASSIGN_ROOMS',
+      target: `${assignedCount} peserta`,
+      details: `Pembagian otomatis ${roomList.length} ruang x ${sessionList.length} sesi (${interviewDate})`
+    });
+
+    saveStore(store);
+    await syncStoreSnapshotToRemoteSupabase(store);
+    res.json({ assignedCount, applicants: store.applicants });
+  });
+
+  // 7D. QR Code Verification & Exam Attendance Check-In
+  app.post('/api/admin/qr/verify', async (req, res) => {
+    const actor = requireStaffRole(req, res, ALL_STAFF_ROLES);
+    if (!actor) return;
+    await pullRemoteSupabaseIfNewer();
+    const store = loadStore();
+    const { qrPayload, markAttended = false } = req.body || {};
+    const raw = String(qrPayload || '').trim();
+    if (!raw) {
+      return res.status(400).json({ valid: false, error: 'Kode QR atau Nomor Pendaftaran wajib diisi.' });
+    }
+
+    let lookupKey = raw;
+    let docType: 'TEST' | 'GRAD' | 'DIRECT' = 'DIRECT';
+    if (raw.startsWith('PSBQR|')) {
+      const parts = raw.split('|');
+      docType = parts[1] === 'GRAD' ? 'GRAD' : 'TEST';
+      lookupKey = String(parts[2] || '').trim();
+    }
+
+    const idx = (store.applicants || []).findIndex(
+      (a: any) =>
+        String(a.registrationNumber || '').toLowerCase() === lookupKey.toLowerCase() ||
+        String(a.examQueueNumber || '').toLowerCase() === lookupKey.toLowerCase()
+    );
+    if (idx === -1) {
+      return res.status(404).json({
+        valid: false,
+        error: `Data santri dengan kode "${lookupKey}" tidak ditemukan dalam sistem.`
+      });
+    }
+
+    let applicant = store.applicants[idx];
+    if (markAttended) {
+      if (!['admin_utama', 'penguji', 'verifikator'].includes(actor.role)) {
+        return res.status(403).json({
+          valid: false,
+          error: `Peran "${actor.role}" hanya dapat memverifikasi dokumen, bukan mencatat kehadiran.`
+        });
+      }
+      const now = new Date().toISOString();
+      applicant = {
+        ...applicant,
+        interview: {
+          ...(applicant.interview || {}),
+          attended: true,
+          attendedAt: now,
+          attendedBy: actor.fullName
+        },
+        currentStage: Math.max(Number(applicant.currentStage) || 1, 4),
+        updatedAt: now
+      };
+      store.applicants[idx] = applicant;
+      appendAuditLog(store, {
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        action: 'QR_CHECKIN_ATTENDANCE',
+        target: applicant.registrationNumber,
+        details: `Absensi QR hadir ujian/wawancara: ${applicant.fullName} (${applicant.interview?.room || 'Tanpa Ruang'})`
+      });
+      saveStore(store);
+      await syncStoreSnapshotToRemoteSupabase(store);
+    }
+
+    res.json({
+      valid: true,
+      docType,
+      applicant,
+      message: markAttended
+        ? `Kehadiran ${applicant.fullName} (${applicant.registrationNumber}) berhasil dicatat.`
+        : `Dokumen ${docType === 'GRAD' ? 'Surat Kelulusan' : 'Kartu Tes'} milik ${applicant.fullName} VALID.`
+    });
+  });
+
+  // 7E. Multi-Role Staff Management & Audit Logs (Admin Utama & Pimpinan read)
+  app.get('/api/admin/staff', (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
+    const store = loadStore();
+    const safeList = (store.staffAccounts || []).map((s: any) => ({
+      id: s.id,
+      username: s.username,
+      fullName: s.fullName,
+      role: s.role,
+      isActive: s.isActive !== false,
+      createdAt: s.createdAt,
+      lastLoginAt: s.lastLoginAt
+    }));
+    res.json({ staff: safeList });
+  });
+
+  app.post('/api/admin/staff', (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
+    const { username, fullName, role, pin, isActive = true } = req.body || {};
+    const cleanUsername = String(username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    const cleanFullName = String(fullName || '').trim();
+    const cleanRole = String(role || 'verifikator') as StaffRole;
+    const cleanPin = String(pin || '').trim();
+
+    if (!cleanUsername || !cleanFullName || cleanUsername === 'admin') {
+      return res.status(400).json({ error: 'Username (selain "admin") dan Nama Lengkap wajib diisi.' });
+    }
+    if (!ALL_STAFF_ROLES.includes(cleanRole) || cleanRole === 'admin_utama') {
+      return res.status(400).json({ error: 'Pilih peran panitia: verifikator, bendahara, penguji, atau pimpinan.' });
+    }
+    if (cleanPin.length < 4) {
+      return res.status(400).json({ error: 'PIN / Password minimal 4 karakter.' });
+    }
+
+    const store = loadStore();
+    if (!Array.isArray(store.staffAccounts)) store.staffAccounts = [];
+    const existingIdx = store.staffAccounts.findIndex(
+      (s: any) => String(s.username || '').toLowerCase() === cleanUsername
+    );
+    const { salt, pinHash } = hashStaffPin(cleanPin);
+    const now = new Date().toISOString();
+
+    if (existingIdx !== -1) {
+      store.staffAccounts[existingIdx] = {
+        ...store.staffAccounts[existingIdx],
+        fullName: cleanFullName,
+        role: cleanRole,
+        isActive: Boolean(isActive),
+        salt,
+        pinHash,
+        updatedAt: now
+      };
+    } else {
+      store.staffAccounts.unshift({
+        id: `staff-${Date.now()}`,
+        username: cleanUsername,
+        fullName: cleanFullName,
+        role: cleanRole,
+        isActive: Boolean(isActive),
+        salt,
+        pinHash,
+        createdAt: now
+      });
+    }
+
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'UPSERT_STAFF_ACCOUNT',
+      target: cleanUsername,
+      details: `Akun staf ${cleanFullName} (${cleanRole})`
+    });
+    saveStore(store);
+
+    const safeList = store.staffAccounts.map((s: any) => ({
+      id: s.id,
+      username: s.username,
+      fullName: s.fullName,
+      role: s.role,
+      isActive: s.isActive !== false,
+      createdAt: s.createdAt,
+      lastLoginAt: s.lastLoginAt
+    }));
+    res.status(201).json({ staff: safeList });
+  });
+
+  app.delete('/api/admin/staff/:id', (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
+    const store = loadStore();
+    const target = (store.staffAccounts || []).find((s: any) => s.id === req.params.id);
+    store.staffAccounts = (store.staffAccounts || []).filter((s: any) => s.id !== req.params.id);
+    if (target) {
+      appendAuditLog(store, {
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        action: 'DELETE_STAFF_ACCOUNT',
+        target: target.username,
+        details: `Menghapus akun staf ${target.fullName}`
+      });
+    }
+    saveStore(store);
+    const safeList = store.staffAccounts.map((s: any) => ({
+      id: s.id,
+      username: s.username,
+      fullName: s.fullName,
+      role: s.role,
+      isActive: s.isActive !== false,
+      createdAt: s.createdAt,
+      lastLoginAt: s.lastLoginAt
+    }));
+    res.json({ staff: safeList });
+  });
+
+  app.get('/api/admin/audit-logs', (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama', 'pimpinan']);
+    if (!actor) return;
+    const store = loadStore();
+    res.json({ logs: Array.isArray(store.auditLogs) ? store.auditLogs : [] });
+  });
+
+  // 8. Delete applicant (Admin Utama only)
+  app.delete('/api/admin/applicants/:id', async (req, res) => {
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
     await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     const { id } = req.params;
+    const target = store.applicants.find((a: any) => a.id === id);
     store.applicants = store.applicants.filter((a: any) => a.id !== id);
     store._meta = {
       ...(store._meta || {}),
@@ -2236,18 +3155,25 @@ async function startServer() {
         [id]: new Date().toISOString()
       }
     };
+    if (target) {
+      appendAuditLog(store, {
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        action: 'DELETE_APPLICANT',
+        target: target.registrationNumber,
+        details: `Menghapus data ${target.fullName}`
+      });
+    }
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
     res.json({ success: true });
   });
 
   // ============================================================================
-  // 8C. ANTREAN PESAN MASSAL & INTEGRASI WHATSAPP API RESMI (ADMIN ONLY)
+  // 8C. ANTREAN PESAN MASSAL & INTEGRASI WHATSAPP API RESMI (PANITIA ONLY)
   // ============================================================================
   app.get('/api/admin/whatsapp/config', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama', 'verifikator', 'bendahara'])) return;
     const store = loadStore();
     const cfg = store.whatsappConfig || DEFAULT_STORE.whatsappConfig;
     const hasEnvToken = Boolean(process.env.WHATSAPP_API_TOKEN);
@@ -2258,18 +3184,18 @@ async function startServer() {
         apiUrl: cfg.apiUrl || process.env.WHATSAPP_API_URL || '',
         phoneNumberId: cfg.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || '',
         senderName: cfg.senderName || 'Panitia PSB Trubus Iman',
-        hasApiToken: hasEnvToken || hasStoredToken
+        hasApiToken: hasEnvToken || hasStoredToken,
+        autoEvents: cfg.autoEvents || DEFAULT_STORE.whatsappConfig.autoEvents
       }
     });
   });
 
   app.put('/api/admin/whatsapp/config', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
     const store = loadStore();
     const prev = store.whatsappConfig || DEFAULT_STORE.whatsappConfig;
-    const { providerMode, apiUrl, phoneNumberId, senderName, apiToken } = req.body || {};
+    const { providerMode, apiUrl, phoneNumberId, senderName, apiToken, autoEvents } = req.body || {};
 
     if (providerMode === 'custom_gateway' && apiUrl && !isSafeExternalGatewayUrl(String(apiUrl).trim())) {
       return res.status(400).json({
@@ -2282,13 +3208,18 @@ async function startServer() {
       apiUrl: String(apiUrl ?? prev.apiUrl ?? '').trim(),
       phoneNumberId: String(phoneNumberId ?? prev.phoneNumberId ?? '').trim(),
       senderName: String(senderName ?? prev.senderName ?? 'Panitia PSB Trubus Iman').trim(),
-      apiToken: apiToken && String(apiToken).trim() ? String(apiToken).trim() : prev.apiToken || ''
+      apiToken: apiToken && String(apiToken).trim() ? String(apiToken).trim() : prev.apiToken || '',
+      autoEvents: {
+        ...DEFAULT_STORE.whatsappConfig.autoEvents,
+        ...(prev.autoEvents || {}),
+        ...(autoEvents || {})
+      }
     };
     store.whatsappConfig = nextConfig;
     appendVersionEntry(store, {
       id: `wacfg-${Date.now()}`,
       versionTag: computeNextPatchVersionTag(store.versionHistory),
-      title: 'Pembaruan Pengaturan Gateway WhatsApp API',
+      title: 'Pembaruan Pengaturan Gateway & Auto-Event WhatsApp API',
       category: 'Konfigurasi Admin',
       summary: `Mode pengiriman WhatsApp Admin diperbarui ke "${nextConfig.providerMode}".`,
       changes: [
@@ -2298,7 +3229,14 @@ async function startServer() {
       source: 'auto_config',
       buildFingerprint: SERVER_BUILD_FINGERPRINT,
       recordedAt: new Date().toISOString(),
-      recordedBy: 'Panitia PSB (Admin)'
+      recordedBy: actor.fullName
+    });
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'UPDATE_WHATSAPP_CONFIG',
+      target: nextConfig.providerMode,
+      details: `Auto-events: ${JSON.stringify(nextConfig.autoEvents)}`
     });
     saveStore(store);
 
@@ -2308,23 +3246,21 @@ async function startServer() {
         apiUrl: nextConfig.apiUrl,
         phoneNumberId: nextConfig.phoneNumberId,
         senderName: nextConfig.senderName,
-        hasApiToken: Boolean(process.env.WHATSAPP_API_TOKEN || nextConfig.apiToken)
+        hasApiToken: Boolean(process.env.WHATSAPP_API_TOKEN || nextConfig.apiToken),
+        autoEvents: nextConfig.autoEvents
       }
     });
   });
 
   app.get('/api/admin/whatsapp/queue', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama', 'verifikator', 'bendahara'])) return;
     const store = loadStore();
     res.json({ queue: store.waQueue || [] });
   });
 
   app.post('/api/admin/whatsapp/queue', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama', 'verifikator', 'bendahara']);
+    if (!actor) return;
     const store = loadStore();
     const { applicantIds, templateName = 'Pengumuman Kelulusan & BSI-VA', customMessage } = req.body || {};
     if (!Array.isArray(applicantIds) || applicantIds.length === 0) {
@@ -2361,6 +3297,13 @@ async function startServer() {
     }
 
     store.waQueue = [...addedItems, ...(store.waQueue || [])];
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'WA_ENQUEUE',
+      target: `${addedItems.length} penerima`,
+      details: `Antrean template "${templateName}"`
+    });
     saveStore(store);
 
     res.status(201).json({
@@ -2371,9 +3314,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/whatsapp/send-queue', async (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama', 'verifikator', 'bendahara']);
+    if (!actor) return;
     const store = loadStore();
     const cfg = store.whatsappConfig || DEFAULT_STORE.whatsappConfig;
     const token = process.env.WHATSAPP_API_TOKEN || cfg.apiToken || '';
@@ -2396,87 +3338,19 @@ async function startServer() {
       if (item.status !== 'Antrean') continue;
       if (targetIds && !targetIds.includes(item.id)) continue;
 
-      const phone62 = formatWaPhone62(item.whatsapp);
-      if (!phone62) {
-        item.status = 'Gagal';
-        item.error = 'Nomor WhatsApp penerima kosong/tidak valid.';
-        failedCount++;
-        const aIdx = (store.applicants || []).findIndex((a: any) => a.id === item.applicantId);
-        if (aIdx !== -1) {
-          store.applicants[aIdx].waSentStatus = 'Gagal';
-          store.applicants[aIdx].waLastError = item.error;
-        }
-        continue;
-      }
-
       let delivered = false;
       let errMsg = '';
 
-      if (mode === 'meta_cloud_api') {
-        const phoneId = String(cfg.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || '').replace(
-          /[^a-zA-Z0-9_-]/g,
-          ''
-        );
-        if (!phoneId) {
-          errMsg = 'Phone Number ID Meta WhatsApp Cloud API belum diatur.';
+      if (mode === 'manual_wa_me') {
+        if (markManualSent) {
+          delivered = true;
         } else {
-          try {
-            const resp = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                messaging_product: 'whatsapp',
-                to: phone62,
-                type: 'text',
-                text: { preview_url: false, body: item.message }
-              })
-            });
-            if (resp.ok) {
-              delivered = true;
-            } else {
-              const errBody = await resp.text();
-              errMsg = `Meta API HTTP ${resp.status}: ${errBody.slice(0, 140)}`;
-            }
-          } catch (e: any) {
-            errMsg = e?.message || 'Koneksi ke Meta Cloud API gagal.';
-          }
+          errMsg = 'Mode Manual aktif: Klik kirim per baris atau tandai selesai secara manual.';
         }
-      } else if (mode === 'custom_gateway') {
-        const gwUrl = String(cfg.apiUrl || process.env.WHATSAPP_API_URL || '').trim();
-        if (!gwUrl || !isSafeExternalGatewayUrl(gwUrl)) {
-          errMsg = 'URL Custom Gateway tidak valid atau tidak menggunakan HTTPS publik.';
-        } else {
-          try {
-            const resp = await fetch(gwUrl, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                target: phone62,
-                phone: phone62,
-                message: item.message,
-                sender: cfg.senderName || 'Panitia PSB Trubus Iman'
-              })
-            });
-            if (resp.ok) {
-              delivered = true;
-            } else {
-              const errBody = await resp.text();
-              errMsg = `Gateway HTTP ${resp.status}: ${errBody.slice(0, 140)}`;
-            }
-          } catch (e: any) {
-            errMsg = e?.message || 'Koneksi ke Gateway WhatsApp gagal.';
-          }
-        }
-      } else if (markManualSent) {
-        delivered = true;
       } else {
-        errMsg = 'Mode Manual aktif: Klik kirim per baris atau tandai selesai secara manual.';
+        const resDispatch = await dispatchSingleWaItem(item, cfg);
+        delivered = resDispatch.ok;
+        errMsg = resDispatch.error || '';
       }
 
       if (delivered) {
@@ -2491,20 +3365,25 @@ async function startServer() {
           store.applicants[aIdx].waLastTemplate = item.templateName;
           store.applicants[aIdx].waLastError = undefined;
         }
-      } else if (mode !== 'manual_wa_me' || !markManualSent) {
-        if (mode !== 'manual_wa_me') {
-          item.status = 'Gagal';
-          item.error = errMsg;
-          failedCount++;
-          const aIdx = (store.applicants || []).findIndex((a: any) => a.id === item.applicantId);
-          if (aIdx !== -1) {
-            store.applicants[aIdx].waSentStatus = 'Gagal';
-            store.applicants[aIdx].waLastError = errMsg;
-          }
+      } else if (mode !== 'manual_wa_me') {
+        item.status = 'Gagal';
+        item.error = errMsg;
+        failedCount++;
+        const aIdx = (store.applicants || []).findIndex((a: any) => a.id === item.applicantId);
+        if (aIdx !== -1) {
+          store.applicants[aIdx].waSentStatus = 'Gagal';
+          store.applicants[aIdx].waLastError = errMsg;
         }
       }
     }
 
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'WA_PROCESS_QUEUE',
+      target: `${sentCount} terkirim`,
+      details: `Mode: ${mode}, Gagal: ${failedCount}`
+    });
     saveStore(store);
     res.json({
       sentCount,
@@ -2515,9 +3394,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/whatsapp/mark-sent/:applicantId', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama', 'verifikator', 'bendahara']);
+    if (!actor) return;
     const store = loadStore();
     const { applicantId } = req.params;
     const nextStatus = req.body?.status || 'Sudah Dikirim';
@@ -2546,6 +3424,13 @@ async function startServer() {
       );
     }
 
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'WA_MARK_STATUS',
+      target: store.applicants[aIdx].registrationNumber,
+      details: `Status WA: ${nextStatus} (${templateName})`
+    });
     saveStore(store);
     res.json({
       applicant: store.applicants[aIdx],
@@ -2554,9 +3439,7 @@ async function startServer() {
   });
 
   app.delete('/api/admin/whatsapp/queue/:id', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama', 'verifikator', 'bendahara'])) return;
     const store = loadStore();
     if (req.params.id === 'clear-completed') {
       store.waQueue = (store.waQueue || []).filter((q: any) => q.status === 'Antrean');
@@ -2571,17 +3454,13 @@ async function startServer() {
   // 8D. KETAHANAN DATA & CADANGAN DATABASE (EXPORT / RESTORE ADMIN ONLY)
   // ============================================================================
   app.get('/api/admin/backup/meta', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama', 'pimpinan'])) return;
     const store = loadStore();
     res.json({ persistenceMeta: getPersistenceMeta(store) });
   });
 
   app.get('/api/admin/backup/export', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin tidak valid.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama', 'pimpinan'])) return;
     const store = loadStore();
     // Create an immediate rolling snapshot on disk before exporting
     createRollingSnapshotFile(store, true);
@@ -2602,9 +3481,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/backup/restore', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak: Password Admin tidak valid.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
     const currentStore = loadStore();
     const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
     const rawBackup = req.body?.backup?.data || req.body?.backup;
@@ -2623,7 +3501,9 @@ async function startServer() {
 
     if (mode === 'replace') {
       const preservedToken = currentStore.whatsappConfig?.apiToken || '';
+      const preservedStaff = currentStore.staffAccounts || [];
       nextStore = structuredClone(rawBackup);
+      nextStore.staffAccounts = preservedStaff;
       nextStore.whatsappConfig = {
         ...DEFAULT_STORE.whatsappConfig,
         ...(rawBackup.whatsappConfig || {}),
@@ -2693,7 +3573,14 @@ async function startServer() {
       source: 'auto_config',
       buildFingerprint: SERVER_BUILD_FINGERPRINT,
       recordedAt: new Date().toISOString(),
-      recordedBy: 'Panitia PSB (Admin)'
+      recordedBy: actor.fullName
+    });
+    appendAuditLog(migrated, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'RESTORE_BACKUP',
+      target: mode,
+      details: `Pemulihan backup mode=${mode} (${migrated.applicants?.length || 0} pendaftar)`
     });
     saveStore(migrated, { forceSnapshot: true });
 
@@ -2712,9 +3599,7 @@ async function startServer() {
   // 8E. VERSI WEB & LOG PEMBARUAN APLIKASI (ADMIN ONLY)
   // ============================================================================
   app.get('/api/admin/versions', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama', 'pimpinan'])) return;
     const store = loadStore();
     const versions = Array.isArray(store.versionHistory) ? store.versionHistory : [];
     res.json({
@@ -2726,9 +3611,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/versions', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
     const store = loadStore();
     const {
       versionTag,
@@ -2762,10 +3646,17 @@ async function startServer() {
       source: 'manual_admin',
       buildFingerprint: SERVER_BUILD_FINGERPRINT,
       recordedAt: new Date().toISOString(),
-      recordedBy: 'Panitia PSB (Admin)'
+      recordedBy: actor.fullName
     };
 
     appendVersionEntry(store, entry);
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'ADD_VERSION_LOG',
+      target: entry.versionTag,
+      details: entry.title
+    });
     saveStore(store);
 
     res.status(201).json({
@@ -2777,9 +3668,8 @@ async function startServer() {
   });
 
   app.delete('/api/admin/versions/:id', (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    const actor = requireStaffRole(req, res, ['admin_utama']);
+    if (!actor) return;
     const store = loadStore();
     const list = Array.isArray(store.versionHistory) ? store.versionHistory : [];
     if (list.length <= 1) {
@@ -2788,6 +3678,13 @@ async function startServer() {
       });
     }
     store.versionHistory = list.filter((v: any) => v.id !== req.params.id);
+    appendAuditLog(store, {
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: 'DELETE_VERSION_LOG',
+      target: req.params.id,
+      details: 'Menghapus catatan versi web'
+    });
     saveStore(store);
     res.json({
       currentVersion: getCurrentWebVersion(store.versionHistory),
@@ -2959,9 +3856,7 @@ async function startServer() {
   });
 
   app.get('/api/supabase/diagnose', async (req, res) => {
-    if (!verifyAdminHeader(req)) {
-      return res.status(403).json({ error: 'Akses ditolak.' });
-    }
+    if (!requireStaffRole(req, res, ['admin_utama'])) return;
     const bucketName = String(req.query.bucket || DEFAULT_SUPABASE_BUCKET)
       .trim()
       .toLowerCase()

@@ -1,10 +1,16 @@
 import {
+  AuditLogEntry,
   PersistenceMetaSummary,
   PSBConfig,
   SantriApplicant,
+  StaffAccountPublic,
+  StaffRole,
+  StaffSessionInfo,
+  UniformSizes,
   WebVersionCategory,
   WebVersionEntry,
   WhatsAppApiPublicConfig,
+  WhatsAppAutoEventsConfig,
   WhatsAppProviderMode,
   WhatsAppQueueItem
 } from '../types';
@@ -63,12 +69,39 @@ function isValidClientAdminPin(pin: string): boolean {
 interface InMemoryAdminSession {
   token: string;
   adminPassword: string;
+  role: StaffRole;
+  userId: string;
+  username: string;
+  fullName: string;
 }
 
 const adminSession: InMemoryAdminSession = {
   token: '',
-  adminPassword: ''
+  adminPassword: '',
+  role: 'admin_utama',
+  userId: '',
+  username: '',
+  fullName: ''
 };
+
+export function getAdminSessionInfo(): StaffSessionInfo | null {
+  if (!adminSession.token && !adminSession.adminPassword) return null;
+  return {
+    role: adminSession.role || 'admin_utama',
+    userId: adminSession.userId || 'admin_utama',
+    username: adminSession.username || 'admin',
+    fullName: adminSession.fullName || 'Administrator Utama PSB'
+  };
+}
+
+export function clearAdminSession(): void {
+  adminSession.token = '';
+  adminSession.adminPassword = '';
+  adminSession.role = 'admin_utama';
+  adminSession.userId = '';
+  adminSession.username = '';
+  adminSession.fullName = '';
+}
 
 function getStaffHeaders(explicitAdminPassword?: string): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -93,14 +126,6 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
   registrationOpenDate: '2027-01-04T00:00:00+08:00',
   registrationCloseDate: '2027-02-28T23:59:59+08:00',
   isRegistrationOpen: true,
-  gallery: [
-    {
-      id: 'galeri-brosur',
-      imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
-      description:
-        'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
-    }
-  ],
   announcements: [
     {
       id: 'open-announcement',
@@ -412,28 +437,6 @@ export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       ? cfg.timeline!
       : DEFAULT_PSB_CONFIG.timeline;
 
-  const LEGACY_GALLERY_URLS = [
-    'photo-1584551246679-0daf3d275d0f',
-    'photo-1577896851231-70ef18881754',
-    'photo-1523050854058-8df90110c9f1'
-  ];
-  const baseGallery = (Array.isArray(cfg.gallery) ? cfg.gallery : DEFAULT_PSB_CONFIG.gallery!).filter(
-    (g) => {
-      const id = String(g?.id || '');
-      const url = String(g?.imageUrl || '');
-      const isLegacyDefaultItem =
-        (id === 'galeri-1' || id === 'galeri-2' || id === 'galeri-3') &&
-        LEGACY_GALLERY_URLS.some((u) => url.includes(u));
-      return !isLegacyDefaultItem;
-    }
-  );
-  const hasBrochureGallery = baseGallery.some(
-    (g) => g.id === 'galeri-brosur' || String(g.imageUrl || '').includes('IMG-20261121-WA0033')
-  );
-  const resolvedGallery = hasBrochureGallery
-    ? baseGallery
-    : [DEFAULT_PSB_CONFIG.gallery![0], ...baseGallery];
-
   const resolvedAnnouncements =
     isLegacyNovSchedule ||
     (Array.isArray(cfg.announcements) &&
@@ -443,7 +446,12 @@ export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       ? cfg.announcements
       : DEFAULT_PSB_CONFIG.announcements;
 
-  const { infoLinks: _omittedInfoLinks, ...restCfg } = cfg as any;
+  const {
+    infoLinks: _omittedInfoLinks,
+    gallery: _omittedGallery,
+    quotaConfig: _omittedQuotaConfig,
+    ...restCfg
+  } = cfg as any;
 
   const merged: PSBConfig = {
     ...DEFAULT_PSB_CONFIG,
@@ -473,7 +481,6 @@ export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
     registrationCloseDate: isLegacyNovSchedule
       ? DEFAULT_PSB_CONFIG.registrationCloseDate
       : cfg.registrationCloseDate || DEFAULT_PSB_CONFIG.registrationCloseDate,
-    gallery: resolvedGallery,
     announcements: resolvedAnnouncements,
     timeline: resolvedTimeline,
     contact: (() => {
@@ -947,35 +954,132 @@ async function safeApiFetch<T = any>(
   }
 }
 
-export async function verifyAdminPassword(password: string): Promise<boolean> {
-  const cleaned = String(password || '').trim();
+export async function verifyStaffLogin(
+  password: string,
+  username?: string
+): Promise<{ authenticated: boolean; session?: StaffSessionInfo; error?: string }> {
+  const cleanedPin = String(password || '').trim();
+  const cleanedUser = String(username || '').trim().toLowerCase();
   const apiRes = await safeApiFetch<{
     authenticated?: boolean;
+    role?: StaffRole;
+    userId?: string;
+    username?: string;
+    fullName?: string;
     token?: string;
     error?: string;
   }>('/api/admin/verify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: cleaned })
+    body: JSON.stringify({ password: cleanedPin, username: cleanedUser || undefined })
   });
 
   if (apiRes.isJson && apiRes.data) {
     if (apiRes.ok && apiRes.data.authenticated) {
       adminSession.token = apiRes.data.token || '';
-      adminSession.adminPassword = cleaned;
-      return true;
+      adminSession.adminPassword = !cleanedUser || cleanedUser === 'admin' ? cleanedPin : '';
+      adminSession.role = apiRes.data.role || 'admin_utama';
+      adminSession.userId = apiRes.data.userId || 'admin_utama';
+      adminSession.username = apiRes.data.username || cleanedUser || 'admin';
+      adminSession.fullName = apiRes.data.fullName || 'Administrator Utama PSB';
+      return {
+        authenticated: true,
+        session: {
+          role: adminSession.role,
+          userId: adminSession.userId,
+          username: adminSession.username,
+          fullName: adminSession.fullName
+        }
+      };
     }
     if (apiRes.status === 401 || apiRes.status === 403) {
-      return false;
+      return {
+        authenticated: false,
+        error: apiRes.data.error || 'Kode otorisasi atau kredensial staf salah.'
+      };
     }
   }
 
-  // Fallback for static deployments (e.g., vercel.app without Express backend)
-  if (isValidClientAdminPin(cleaned)) {
-    adminSession.adminPassword = cleaned;
-    return true;
+  // Fallback for static deployments without Express backend
+  if ((!cleanedUser || cleanedUser === 'admin') && isValidClientAdminPin(cleanedPin)) {
+    adminSession.adminPassword = cleanedPin;
+    adminSession.role = 'admin_utama';
+    adminSession.userId = 'admin_utama';
+    adminSession.username = 'admin';
+    adminSession.fullName = 'Administrator Utama PSB';
+    return {
+      authenticated: true,
+      session: {
+        role: 'admin_utama',
+        userId: 'admin_utama',
+        username: 'admin',
+        fullName: 'Administrator Utama PSB'
+      }
+    };
   }
-  return false;
+  return { authenticated: false, error: 'Kode otorisasi salah.' };
+}
+
+export async function verifyAdminPassword(password: string): Promise<boolean> {
+  const res = await verifyStaffLogin(password);
+  return res.authenticated;
+}
+
+export function computeDefaultTotalFee(level: string): number {
+  const l = String(level || '').toUpperCase();
+  if (l.includes('MA')) return 9500000;
+  if (l.includes('SD')) return 8500000;
+  return 9000000;
+}
+
+export async function checkDuplicateNik(nik: string): Promise<{
+  exists: boolean;
+  applicantSummary?: {
+    registrationNumber: string;
+    fullNameMasked: string;
+    level: string;
+    gender: string;
+    createdAt?: string;
+  };
+}> {
+  const cleanNik = String(nik || '').replace(/\D/g, '');
+  if (cleanNik.length < 16) return { exists: false };
+
+  const apiRes = await safeApiFetch<{
+    exists?: boolean;
+    applicantSummary?: {
+      registrationNumber: string;
+      fullNameMasked: string;
+      level: string;
+      gender: string;
+      createdAt?: string;
+    };
+  }>(`/api/applicants/check-nik?nik=${encodeURIComponent(cleanNik)}`);
+
+  if (apiRes.isJson && apiRes.ok && apiRes.data) {
+    return {
+      exists: Boolean(apiRes.data.exists),
+      applicantSummary: apiRes.data.applicantSummary
+    };
+  }
+
+  const localApps = getLocalApplicants();
+  const found = localApps.find((a) => String(a.nik || '').replace(/\D/g, '') === cleanNik);
+  if (!found) return { exists: false };
+  const maskedName = String(found.fullName || '')
+    .split(/\s+/)
+    .map((p) => (p.length <= 2 ? `${p[0] || ''}*` : `${p.slice(0, 2)}***`))
+    .join(' ');
+  return {
+    exists: true,
+    applicantSummary: {
+      registrationNumber: found.registrationNumber,
+      fullNameMasked: maskedName,
+      level: found.level,
+      gender: found.gender,
+      createdAt: found.createdAt
+    }
+  };
 }
 
 export async function fetchPSBConfigBundle(): Promise<{
@@ -1297,10 +1401,7 @@ export async function registerSantriApplicant(
     currentStage: initialStage
   };
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (adminPassword) {
-    headers['x-admin-password'] = adminPassword;
-  }
+  const headers = adminPassword || adminSession.token ? getStaffHeaders(adminPassword) : { 'Content-Type': 'application/json' };
 
   const apiRes = await safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
     '/api/applicants',
@@ -1311,7 +1412,7 @@ export async function registerSantriApplicant(
     }
   );
 
-  if (apiRes.isJson && !apiRes.ok && apiRes.status === 403 && apiRes.data?.error) {
+  if (apiRes.isJson && !apiRes.ok && (apiRes.status === 403 || apiRes.status === 409) && apiRes.data?.error) {
     throw new Error(apiRes.data.error);
   }
 
@@ -1451,12 +1552,7 @@ export async function updateSantriApplicant(
       transferDoc?.localDataUrl
   };
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
-  if (password) {
-    headers['x-admin-password'] = password;
-  }
+  const headers = password || adminSession.token ? getStaffHeaders(password) : { 'Content-Type': 'application/json' };
 
   const apiRes = await safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
     `/api/applicants/${id}`,
@@ -1541,12 +1637,21 @@ export async function removeSantriApplicant(
 // ============================================================================
 // ANTREAN PESAN MASSAL & INTEGRASI WHATSAPP API RESMI
 // ============================================================================
+const DEFAULT_WA_AUTO_EVENTS: WhatsAppAutoEventsConfig = {
+  onRegister: true,
+  onDocRevision: true,
+  onAdm300Verified: true,
+  onGraduated: true,
+  onReRegVerified: true
+};
+
 const DEFAULT_WA_PUBLIC_CONFIG: WhatsAppApiPublicConfig = {
   providerMode: 'manual_wa_me',
   apiUrl: '',
   phoneNumberId: '',
   senderName: 'Panitia PSB Trubus Iman',
-  hasApiToken: false
+  hasApiToken: false,
+  autoEvents: DEFAULT_WA_AUTO_EVENTS
 };
 
 export async function fetchWhatsAppConfig(
@@ -1557,12 +1662,20 @@ export async function fetchWhatsAppConfig(
     { headers: getStaffHeaders(adminPassword) }
   );
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
+    const merged = {
+      ...DEFAULT_WA_PUBLIC_CONFIG,
+      ...apiRes.data.config,
+      autoEvents: {
+        ...DEFAULT_WA_AUTO_EVENTS,
+        ...(apiRes.data.config.autoEvents || {})
+      }
+    };
     try {
-      localStorage.setItem(WA_CONFIG_STORAGE_KEY, JSON.stringify(apiRes.data.config));
+      localStorage.setItem(WA_CONFIG_STORAGE_KEY, JSON.stringify(merged));
     } catch {
       // ignore
     }
-    return apiRes.data.config;
+    return merged;
   }
   try {
     const raw = localStorage.getItem(WA_CONFIG_STORAGE_KEY);
@@ -1580,6 +1693,7 @@ export async function saveWhatsAppConfig(
     phoneNumberId: string;
     senderName: string;
     apiToken?: string;
+    autoEvents?: WhatsAppAutoEventsConfig;
   },
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WhatsAppApiPublicConfig> {
@@ -1611,7 +1725,8 @@ export async function saveWhatsAppConfig(
     apiUrl: String(payload.apiUrl || '').trim(),
     phoneNumberId: String(payload.phoneNumberId || '').trim(),
     senderName: String(payload.senderName || 'Panitia PSB Trubus Iman').trim(),
-    hasApiToken: Boolean(payload.apiToken?.trim())
+    hasApiToken: Boolean(payload.apiToken?.trim()),
+    autoEvents: payload.autoEvents || DEFAULT_WA_AUTO_EVENTS
   };
   try {
     localStorage.setItem(WA_CONFIG_STORAGE_KEY, JSON.stringify(localCfg));
@@ -2557,6 +2672,237 @@ export async function deleteWebVersionEntry(
   void broadcastCloudLiveSync('versions');
   return { currentVersion, versions: nextVersions };
 }
+
+// ============================================================================
+// DAFTAR ULANG, PEMBAGIAN RUANG & QR VERIFICATION, MULTI-ROLE STAF & AUDIT LOG
+// ============================================================================
+export async function submitPublicReRegistration(
+  idOrRegNum: string,
+  payload: {
+    paidAmount?: number;
+    proofUrl?: string;
+    uniformSizes?: UniformSizes;
+    notes?: string;
+    nikVerification?: string;
+    verifiedByBendahara?: boolean;
+  },
+  staffPassword?: string
+): Promise<SantriApplicant> {
+  const headers =
+    staffPassword || adminSession.token
+      ? getStaffHeaders(staffPassword)
+      : { 'Content-Type': 'application/json' };
+  const apiRes = await safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
+    `/api/applicants/${encodeURIComponent(idOrRegNum)}/reregistration`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    }
+  );
+  if (apiRes.isJson) {
+    if (!apiRes.ok) {
+      throw new Error(apiRes.data?.error || 'Gagal menyimpan data daftar ulang & seragam.');
+    }
+    if (apiRes.data?.applicant) {
+      const list = getLocalApplicants().map((a) =>
+        a.id === apiRes.data!.applicant!.id ? apiRes.data!.applicant! : a
+      );
+      setLocalApplicants(list);
+      void syncFullStateToCloud();
+      return apiRes.data.applicant;
+    }
+  }
+
+  const list = await syncApplicantsWithCloud();
+  const idx = list.findIndex((a) => a.id === idOrRegNum || a.registrationNumber === idOrRegNum);
+  if (idx === -1) throw new Error('Data pendaftar tidak ditemukan.');
+  const existing = list[idx];
+  const totalFee = existing.reRegistration?.totalFee || computeDefaultTotalFee(existing.level);
+  const paidAmount =
+    payload.paidAmount !== undefined
+      ? Math.max(0, Number(payload.paidAmount) || 0)
+      : existing.reRegistration?.paidAmount || 0;
+  const status = paidAmount >= totalFee ? 'Lunas' : paidAmount > 0 ? 'Cicilan' : 'Belum Bayar';
+  const now = new Date().toISOString();
+  const updated: SantriApplicant = {
+    ...existing,
+    reRegistration: {
+      ...(existing.reRegistration || {}),
+      totalFee,
+      paidAmount,
+      status,
+      proofUrl: payload.proofUrl ?? existing.reRegistration?.proofUrl,
+      uniformSizes: payload.uniformSizes
+        ? { ...(existing.reRegistration?.uniformSizes || {}), ...payload.uniformSizes }
+        : existing.reRegistration?.uniformSizes,
+      notes: payload.notes ?? existing.reRegistration?.notes,
+      submittedAt: now
+    },
+    currentStage: Math.max(Number(existing.currentStage) || 1, 5) as 1 | 2 | 3 | 4 | 5 | 6,
+    updatedAt: now
+  };
+  list[idx] = updated;
+  setLocalApplicants(list);
+  void syncFullStateToCloud();
+  return updated;
+}
+
+export async function autoAssignInterviewRooms(
+  options: {
+    rooms: string[];
+    sessions: string[];
+    interviewDate: string;
+    examiners: string[];
+    maxPerSessionRoom: number;
+    onlyPaidOrVerified: boolean;
+    overwriteExisting: boolean;
+  },
+  adminPassword?: string
+): Promise<{ assignedCount: number; applicants: SantriApplicant[] }> {
+  const apiRes = await safeApiFetch<{
+    assignedCount?: number;
+    applicants?: SantriApplicant[];
+    error?: string;
+  }>('/api/admin/selection/auto-assign-rooms', {
+    method: 'POST',
+    headers: getStaffHeaders(adminPassword),
+    body: JSON.stringify(options)
+  });
+  if (apiRes.isJson) {
+    if (!apiRes.ok) {
+      throw new Error(apiRes.data?.error || 'Gagal melakukan pembagian ruang otomatis.');
+    }
+    if (Array.isArray(apiRes.data?.applicants)) {
+      setLocalApplicants(apiRes.data.applicants);
+      void syncFullStateToCloud();
+      return {
+        assignedCount: apiRes.data.assignedCount || 0,
+        applicants: apiRes.data.applicants
+      };
+    }
+  }
+  throw new Error('Server belum merespons pembagian ruang wawancara.');
+}
+
+export async function verifyQrAndCheckIn(
+  qrPayload: string,
+  markAttended = false,
+  adminPassword?: string
+): Promise<{
+  valid: boolean;
+  docType?: 'TEST' | 'GRAD' | 'DIRECT';
+  applicant?: SantriApplicant;
+  message?: string;
+  error?: string;
+}> {
+  const apiRes = await safeApiFetch<{
+    valid?: boolean;
+    docType?: 'TEST' | 'GRAD' | 'DIRECT';
+    applicant?: SantriApplicant;
+    message?: string;
+    error?: string;
+  }>('/api/admin/qr/verify', {
+    method: 'POST',
+    headers: getStaffHeaders(adminPassword),
+    body: JSON.stringify({ qrPayload, markAttended })
+  });
+  if (apiRes.isJson && apiRes.data) {
+    if (!apiRes.ok) {
+      return { valid: false, error: apiRes.data.error || 'QR tidak valid.' };
+    }
+    if (apiRes.data.applicant && markAttended) {
+      const updated = getLocalApplicants().map((a) =>
+        a.id === apiRes.data!.applicant!.id ? apiRes.data!.applicant! : a
+      );
+      setLocalApplicants(updated);
+    }
+    return {
+      valid: Boolean(apiRes.data.valid),
+      docType: apiRes.data.docType,
+      applicant: apiRes.data.applicant,
+      message: apiRes.data.message
+    };
+  }
+  // Fallback for static preview without backend
+  const raw = String(qrPayload || '').trim();
+  const key = raw.startsWith('PSBQR|') ? String(raw.split('|')[2] || '').trim() : raw;
+  const docType = raw.startsWith('PSBQR|GRAD|') ? 'GRAD' : raw.startsWith('PSBQR|TEST|') ? 'TEST' : 'DIRECT';
+  const list = getLocalApplicants();
+  const found = list.find(
+    (a) =>
+      a.registrationNumber.toLowerCase() === key.toLowerCase() ||
+      String(a.examQueueNumber || '').toLowerCase() === key.toLowerCase()
+  );
+  if (!found) return { valid: false, error: `Data dengan kode "${key}" tidak ditemukan.` };
+  return {
+    valid: true,
+    docType,
+    applicant: found,
+    message: `Dokumen milik ${found.fullName} terverifikasi.`
+  };
+}
+
+export async function fetchStaffAccounts(adminPassword?: string): Promise<StaffAccountPublic[]> {
+  const apiRes = await safeApiFetch<{ staff?: StaffAccountPublic[]; error?: string }>(
+    '/api/admin/staff',
+    { headers: getStaffHeaders(adminPassword) }
+  );
+  if (apiRes.isJson) {
+    if (!apiRes.ok) throw new Error(apiRes.data?.error || 'Gagal memuat daftar akun panitia.');
+    return apiRes.data?.staff || [];
+  }
+  return [];
+}
+
+export async function saveStaffAccount(
+  payload: { username: string; fullName: string; role: StaffRole; pin: string; isActive?: boolean },
+  adminPassword?: string
+): Promise<StaffAccountPublic[]> {
+  const apiRes = await safeApiFetch<{ staff?: StaffAccountPublic[]; error?: string }>(
+    '/api/admin/staff',
+    {
+      method: 'POST',
+      headers: getStaffHeaders(adminPassword),
+      body: JSON.stringify(payload)
+    }
+  );
+  if (apiRes.isJson) {
+    if (!apiRes.ok) throw new Error(apiRes.data?.error || 'Gagal menyimpan akun panitia.');
+    return apiRes.data?.staff || [];
+  }
+  throw new Error('Server backend diperlukan untuk mengelola akun panitia.');
+}
+
+export async function deleteStaffAccount(
+  id: string,
+  adminPassword?: string
+): Promise<StaffAccountPublic[]> {
+  const apiRes = await safeApiFetch<{ staff?: StaffAccountPublic[]; error?: string }>(
+    `/api/admin/staff/${id}`,
+    {
+      method: 'DELETE',
+      headers: getStaffHeaders(adminPassword)
+    }
+  );
+  if (apiRes.isJson) {
+    if (!apiRes.ok) throw new Error(apiRes.data?.error || 'Gagal menghapus akun panitia.');
+    return apiRes.data?.staff || [];
+  }
+  return [];
+}
+
+export async function fetchAuditLogs(adminPassword?: string): Promise<AuditLogEntry[]> {
+  const apiRes = await safeApiFetch<{ logs?: AuditLogEntry[]; error?: string }>(
+    '/api/admin/audit-logs',
+    { headers: getStaffHeaders(adminPassword) }
+  );
+  if (apiRes.isJson && apiRes.ok) {
+    return apiRes.data?.logs || [];
+  }
+  return [];
+}
+
 
 
 

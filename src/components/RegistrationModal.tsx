@@ -16,7 +16,11 @@ import {
   Image as ImageIcon,
   CreditCard,
   Lock,
-  Clock
+  Clock,
+  Calendar,
+  Award,
+  Shirt,
+  ShieldAlert
 } from 'lucide-react';
 import {
   FormConfig,
@@ -24,20 +28,23 @@ import {
   PSBConfig,
   RequiredDocumentConfig,
   SantriApplicant,
+  UniformSizes,
   UploadedDocumentMeta
 } from '../types';
 import { RegistrationCountdownState } from '../utils/registrationSchedule';
 import {
   ensureSupabaseBucket,
   uploadFileToSupabase,
-  uploadApplicantDossierToSupabase,
-  SUPABASE_ADMIN_ACCOUNT
+  uploadApplicantDossierToSupabase
 } from '../services/supabaseStorageService';
 import {
+  checkDuplicateNik,
+  computeDefaultTotalFee,
   fetchPSBConfigBundle,
   generateNextExamQueueNumber,
   lookupSantriApplicant,
   registerSantriApplicant,
+  submitPublicReRegistration,
   syncApplicantsWithCloud,
   updateSantriApplicant
 } from '../services/psbApiService';
@@ -203,11 +210,30 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   } | null>(null);
   const [confirmOverwriteModal, setConfirmOverwriteModal] = useState(false);
 
+  // Duplicate NIK & Re-Registration State
+  const [nikDupInfo, setNikDupInfo] = useState<{
+    exists: boolean;
+    applicantSummary?: {
+      registrationNumber: string;
+      fullNameMasked: string;
+      level: string;
+      gender: string;
+    };
+  } | null>(null);
+  const [reRegPaidAmount, setReRegPaidAmount] = useState('');
+  const [reRegNotes, setReRegNotes] = useState('');
+  const [reRegProofUrl, setReRegProofUrl] = useState('');
+  const [reRegUniformSizes, setReRegUniformSizes] = useState<UniformSizes>({});
+  const [reRegSaving, setReRegSaving] = useState(false);
+  const [reRegMessage, setReRegMessage] = useState<string | null>(null);
+  const [reRegError, setReRegError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!mode) return;
     if (mode === 'pendaftaran' && !activeLevels.includes(level)) {
       setLevel(activeLevels[0] || 'MTs');
     }
+    setNikDupInfo(null);
     let active = true;
     fetchPSBConfigBundle()
       .then((bundle) => {
@@ -224,7 +250,90 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     };
   }, [mode]);
 
+  useEffect(() => {
+    if (!foundApplicant) return;
+    setReRegPaidAmount(
+      foundApplicant.reRegistration?.paidAmount !== undefined
+        ? String(foundApplicant.reRegistration.paidAmount)
+        : ''
+    );
+    setReRegNotes(foundApplicant.reRegistration?.notes || '');
+    setReRegProofUrl(foundApplicant.reRegistration?.proofUrl || '');
+    setReRegUniformSizes(foundApplicant.reRegistration?.uniformSizes || {});
+    setReRegMessage(null);
+    setReRegError(null);
+  }, [foundApplicant?.id]);
+
   if (!mode) return null;
+
+  const handleNikCheck = async (rawNik: string) => {
+    if (mode !== 'pendaftaran') {
+      setNikDupInfo(null);
+      return;
+    }
+    const clean = rawNik.replace(/\D/g, '');
+    if (clean.length < 16) {
+      setNikDupInfo(null);
+      return;
+    }
+    try {
+      const res = await checkDuplicateNik(clean);
+      setNikDupInfo(res);
+    } catch {
+      setNikDupInfo(null);
+    }
+  };
+
+  const handleReRegistrationProofUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !foundApplicant) return;
+    setUploadingDocType('rereg_proof');
+    setReRegError(null);
+    try {
+      const file = await resizeDocumentImageAuto(files[0], 1280);
+      const localUrl = await fileToDataUrl(file);
+      let finalUrl = localUrl;
+      try {
+        const bucket = await ensureSupabaseBucket(driveFolderName);
+        const safeName = `DAFTAR_ULANG_${foundApplicant.registrationNumber}_${file.name}`;
+        const uploaded = await uploadFileToSupabase(file, bucket.name, safeName);
+        if (uploaded.webViewLink) finalUrl = uploaded.webViewLink;
+      } catch {
+        // fallback localUrl
+      }
+      setReRegProofUrl(finalUrl);
+    } catch (err: any) {
+      setReRegError(err?.message || 'Gagal mengunggah bukti pembayaran daftar ulang.');
+    } finally {
+      setUploadingDocType(null);
+    }
+  };
+
+  const handleSubmitReRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!foundApplicant) return;
+    setReRegSaving(true);
+    setReRegMessage(null);
+    setReRegError(null);
+    try {
+      const paidVal = Number(String(reRegPaidAmount || '0').replace(/\D/g, '')) || 0;
+      const updated = await submitPublicReRegistration(foundApplicant.id, {
+        paidAmount: paidVal,
+        proofUrl: reRegProofUrl || foundApplicant.reRegistration?.proofUrl,
+        uniformSizes: reRegUniformSizes,
+        notes: reRegNotes,
+        nikVerification: foundApplicant.nik
+      });
+      setFoundApplicant(updated);
+      onApplicantSaved(updated);
+      setReRegMessage(
+        'Konfirmasi pembayaran daftar ulang & ukuran seragam berhasil disimpan. Panitia Bendahara akan segera memverifikasi.'
+      );
+    } catch (err: any) {
+      setReRegError(err?.message || 'Gagal menyimpan data daftar ulang.');
+    } finally {
+      setReRegSaving(false);
+    }
+  };
 
   const populateFormFromApplicant = (app: SantriApplicant) => {
     setFullName(app.fullName);
@@ -474,6 +583,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         scheduleState?.phase === 'upcoming'
           ? 'Waktu mulai pendaftaran belum tiba. Publik belum dapat menginput data (kecuali Admin).'
           : 'Pendaftaran Berakhir. Penginputan data oleh publik telah ditutup (kecuali Admin).'
+      );
+      return;
+    }
+    if (mode === 'pendaftaran' && nikDupInfo?.exists) {
+      setSubmitError(
+        `NIK ini sudah terdaftar atas nama ${nikDupInfo.applicantSummary?.fullNameMasked || 'calon santri'} (${nikDupInfo.applicantSummary?.registrationNumber || ''}). Gunakan menu Edit Formulir atau Cek PSB.`
       );
       return;
     }
@@ -1023,6 +1138,337 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       </div>
                     </div>
 
+                    {/* JADWAL WAWANCARA & RINCIAN NILAI SELEKSI 4-KOMPONEN */}
+                    {(foundApplicant.interview?.room || foundApplicant.examScores) && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {foundApplicant.interview?.room && (
+                          <div className="p-4 rounded-xl bg-white border border-stone-200 space-y-2">
+                            <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-2">
+                              <span className="text-xs font-extrabold text-[#0B4F32] flex items-center gap-1.5">
+                                <Calendar className="w-4 h-4 text-[#C59B27]" />
+                                Jadwal &amp; Ruang Wawancara
+                              </span>
+                              <span
+                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded border ${
+                                  foundApplicant.interview.attended
+                                    ? 'bg-emerald-50 text-[#0B4F32] border-emerald-300'
+                                    : 'bg-amber-50 text-amber-800 border-amber-300'
+                                }`}
+                              >
+                                {foundApplicant.interview.attended ? '✓ Sudah Hadir' : 'Terjadwal'}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div>
+                                <div className="text-[10px] text-stone-500">Ruang Ujian</div>
+                                <div className="font-bold text-stone-900">
+                                  {foundApplicant.interview.room}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] text-stone-500">Sesi / Jam</div>
+                                <div className="font-semibold text-stone-800">
+                                  {foundApplicant.interview.sessionTime || '-'}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] text-stone-500">Tanggal</div>
+                                <div className="font-semibold text-stone-800">
+                                  {foundApplicant.interview.interviewDate || '27 Maret 2027'}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] text-stone-500">Penguji</div>
+                                <div className="font-semibold text-stone-800">
+                                  {foundApplicant.interview.examinerName || 'Tim Penguji PSB'}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {foundApplicant.examScores && (
+                          <div className="p-4 rounded-xl bg-white border border-stone-200 space-y-2">
+                            <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-2">
+                              <span className="text-xs font-extrabold text-[#0B4F32] flex items-center gap-1.5">
+                                <Award className="w-4 h-4 text-[#C59B27]" />
+                                Rincian Penilaian 4 Aspek Seleksi
+                              </span>
+                              <span className="text-xs font-extrabold font-mono-tabular text-[#0B4F32]">
+                                Akhir: {foundApplicant.examScores.finalScore} / 100
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                              <div className="p-2 rounded-lg bg-stone-50 border border-stone-200">
+                                <div className="text-[10px] text-stone-500">Al-Qur&apos;an (35%)</div>
+                                <div className="font-extrabold font-mono-tabular text-[#0B4F32]">
+                                  {foundApplicant.examScores.quran}
+                                </div>
+                              </div>
+                              <div className="p-2 rounded-lg bg-stone-50 border border-stone-200">
+                                <div className="text-[10px] text-stone-500">Akademik (25%)</div>
+                                <div className="font-extrabold font-mono-tabular text-[#0B4F32]">
+                                  {foundApplicant.examScores.academic}
+                                </div>
+                              </div>
+                              <div className="p-2 rounded-lg bg-stone-50 border border-stone-200">
+                                <div className="text-[10px] text-stone-500">Santri (25%)</div>
+                                <div className="font-extrabold font-mono-tabular text-[#0B4F32]">
+                                  {foundApplicant.examScores.studentInterview}
+                                </div>
+                              </div>
+                              <div className="p-2 rounded-lg bg-stone-50 border border-stone-200">
+                                <div className="text-[10px] text-stone-500">Wali (15%)</div>
+                                <div className="font-extrabold font-mono-tabular text-[#0B4F32]">
+                                  {foundApplicant.examScores.parentInterview}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* DAFTAR ULANG, CICILAN PELUNASAN & UKURAN SERAGAM (UNTUK SANTRI LULUS SELEKSI) */}
+                    {foundApplicant.graduationStatus === 'Lulus Seleksi' && (() => {
+                      const totalFee =
+                        foundApplicant.reRegistration?.totalFee ||
+                        computeDefaultTotalFee(foundApplicant.level);
+                      const verifiedPaid = foundApplicant.reRegistration?.paidAmount || 0;
+                      const remainingFee = Math.max(0, totalFee - verifiedPaid);
+                      const reRegStatus = foundApplicant.reRegistration?.status || 'Belum Bayar';
+                      return (
+                        <form
+                          onSubmit={handleSubmitReRegistration}
+                          className="p-4 sm:p-5 rounded-xl bg-white border-2 border-[#0B4F32]/70 space-y-4 shadow-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+                            <div className="flex items-center gap-2">
+                              <div className="w-8 h-8 rounded-lg bg-[#0B4F32] text-[#E5C158] flex items-center justify-center">
+                                <Shirt className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <h4 className="text-sm font-extrabold text-[#0B4F32]">
+                                  Konfirmasi Daftar Ulang, Cicilan &amp; Ukuran Seragam
+                                </h4>
+                                <p className="text-[11px] text-stone-500">
+                                  Selamat ananda dinyatakan Lulus Seleksi. Lengkapi konfirmasi pelunasan biaya &amp; ukuran seragam.
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-xs font-extrabold px-2.5 py-1 rounded border ${
+                                reRegStatus === 'Lunas'
+                                  ? 'bg-emerald-50 text-[#0B4F32] border-emerald-300'
+                                  : reRegStatus === 'Cicilan'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : 'bg-stone-100 text-stone-700 border-stone-300'
+                              }`}
+                            >
+                              Status: {reRegStatus}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <div className="p-3 rounded-lg bg-[#F6F5F0] border border-stone-200">
+                              <div className="text-[10px] text-stone-500">Total Biaya Daftar Ulang ({foundApplicant.level})</div>
+                              <div className="text-base font-extrabold font-mono-tabular text-[#0B4F32]">
+                                Rp {totalFee.toLocaleString('id-ID')}
+                              </div>
+                            </div>
+                            <div className="p-3 rounded-lg bg-[#F6F5F0] border border-stone-200">
+                              <div className="text-[10px] text-stone-500">Tercatat Dibayar</div>
+                              <div className="text-base font-extrabold font-mono-tabular text-emerald-700">
+                                Rp {verifiedPaid.toLocaleString('id-ID')}
+                              </div>
+                            </div>
+                            <div className="p-3 rounded-lg bg-[#F6F5F0] border border-stone-200">
+                              <div className="text-[10px] text-stone-500">Sisa Pelunasan</div>
+                              <div className="text-base font-extrabold font-mono-tabular text-[#9A7409]">
+                                Rp {remainingFee.toLocaleString('id-ID')}
+                              </div>
+                            </div>
+                          </div>
+
+                          {foundApplicant.reRegistration?.asramaRoom && (
+                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#0B4F32]">
+                              Penempatan Kamar Asrama: {foundApplicant.reRegistration.asramaRoom}
+                              {foundApplicant.reRegistration.verifiedByBendahara
+                                ? ' · ✓ Terverifikasi Bendahara'
+                                : ' · Menunggu Verifikasi Bendahara'}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                              <label className="block font-bold text-stone-700 mb-1">
+                                Nominal Transfer Daftar Ulang (Rp)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step={50000}
+                                value={reRegPaidAmount}
+                                onChange={(e) => setReRegPaidAmount(e.target.value)}
+                                placeholder="Contoh: 4500000 atau 9000000"
+                                className="w-full px-3 py-2 rounded-lg border border-stone-300 font-mono-tabular focus:outline-none focus:border-[#0B4F32]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-bold text-stone-700 mb-1">
+                                Upload Bukti Transfer Daftar Ulang (BSI-VA {foundApplicant.bsiVaNumber || ''})
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <label className="cursor-pointer px-3 py-2 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white font-bold inline-flex items-center gap-1.5">
+                                  {uploadingDocType === 'rereg_proof' ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Upload className="w-3.5 h-3.5 text-[#E5C158]" />
+                                  )}
+                                  <span>{reRegProofUrl ? 'Ganti Bukti' : 'Pilih Bukti Transfer'}</span>
+                                  <input
+                                    type="file"
+                                    accept=".jpg,.jpeg,.png,.pdf"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      void handleReRegistrationProofUpload(e.target.files);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                                {reRegProofUrl && (
+                                  <a
+                                    href={reRegProofUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-blue-700 underline font-semibold inline-flex items-center gap-1"
+                                  >
+                                    Lihat Bukti <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                            <div>
+                              <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                Seragam Harian
+                              </label>
+                              <select
+                                value={reRegUniformSizes.seragamHarian || ''}
+                                onChange={(e) =>
+                                  setReRegUniformSizes((prev) => ({
+                                    ...prev,
+                                    seragamHarian: e.target.value
+                                  }))
+                                }
+                                className="w-full px-2.5 py-2 rounded-lg border border-stone-300 bg-white"
+                              >
+                                <option value="">Pilih Ukuran</option>
+                                {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                Seragam Olahraga
+                              </label>
+                              <select
+                                value={reRegUniformSizes.olahraga || ''}
+                                onChange={(e) =>
+                                  setReRegUniformSizes((prev) => ({
+                                    ...prev,
+                                    olahraga: e.target.value
+                                  }))
+                                }
+                                className="w-full px-2.5 py-2 rounded-lg border border-stone-300 bg-white"
+                              >
+                                <option value="">Pilih Ukuran</option>
+                                {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                Rompi Sholat
+                              </label>
+                              <select
+                                value={reRegUniformSizes.rompiSholat || ''}
+                                onChange={(e) =>
+                                  setReRegUniformSizes((prev) => ({
+                                    ...prev,
+                                    rompiSholat: e.target.value
+                                  }))
+                                }
+                                className="w-full px-2.5 py-2 rounded-lg border border-stone-300 bg-white"
+                              >
+                                <option value="">Pilih Ukuran</option>
+                                {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                                Peci / Kerudung
+                              </label>
+                              <select
+                                value={reRegUniformSizes.peciOrKerudung || ''}
+                                onChange={(e) =>
+                                  setReRegUniformSizes((prev) => ({
+                                    ...prev,
+                                    peciOrKerudung: e.target.value
+                                  }))
+                                }
+                                className="w-full px-2.5 py-2 rounded-lg border border-stone-300 bg-white"
+                              >
+                                <option value="">Pilih Ukuran</option>
+                                {['No. 4 / S', 'No. 5 / M', 'No. 6 / M', 'No. 7 / L', 'No. 8 / XL'].map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <input
+                              type="text"
+                              value={reRegNotes}
+                              onChange={(e) => setReRegNotes(e.target.value)}
+                              placeholder="Catatan wali santri (opsional, mis. cicilan ke-1 atau ukuran khusus)"
+                              className="flex-1 px-3 py-2 text-xs rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={reRegSaving}
+                              className="px-4 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                            >
+                              {reRegSaving ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#E5C158]" />
+                              )}
+                              <span>Simpan Daftar Ulang &amp; Seragam</span>
+                            </button>
+                          </div>
+
+                          {reRegMessage && (
+                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#0B4F32] font-semibold">
+                              {reRegMessage}
+                            </div>
+                          )}
+                          {reRegError && (
+                            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                              {reRegError}
+                            </div>
+                          )}
+                        </form>
+                      );
+                    })()}
+
                     {/* 6-Stage Progress Tracker synced with database */}
                     <div className="space-y-3">
                       <h4 className="text-sm font-bold text-[#0B4F32]">
@@ -1475,18 +1921,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             !registeredResult &&
             (mode === 'pendaftaran' || (mode === 'edit' && foundApplicant)) && (
               <form onSubmit={handleSubmitForm} className="space-y-6">
-                {/* Read-only Supabase Target Indicator */}
+                {/* Read-only Encrypted Cloud Storage Notice */}
                 <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs text-[#0B4F32]">
                   <div className="flex items-center gap-2 font-bold">
                     <CloudUpload className="w-4 h-4 text-[#0B4F32] shrink-0" />
                     <span>
-                      Seluruh data input & berkas pendaftaran calon santri baru otomatis tersimpan di{' '}
-                      <strong className="underline">Supabase ({SUPABASE_ADMIN_ACCOUNT})</strong>
+                      Seluruh data input &amp; berkas pendaftaran calon santri baru tersimpan otomatis dan terenkripsi di sistem arsip pesantren.
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono-tabular font-semibold bg-white px-2 py-0.5 rounded border border-emerald-200">
-                    Bucket: {driveFolderName || 'psb-trubus-iman-2027-2028'}
-                  </span>
                 </div>
 
                 {/* Biodata Santri */}
@@ -1516,10 +1958,60 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         type="text"
                         required
                         value={nik}
-                        onChange={(e) => setNik(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setNik(val);
+                          if (val.replace(/\D/g, '').length >= 16) {
+                            void handleNikCheck(val);
+                          } else {
+                            setNikDupInfo(null);
+                          }
+                        }}
+                        onBlur={() => void handleNikCheck(nik)}
                         placeholder="16 digit NIK pada Kartu Keluarga"
                         className="w-full px-3.5 py-2 text-sm font-mono-tabular rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                       />
+                      {nikDupInfo?.exists && nikDupInfo.applicantSummary && (
+                        <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-900 space-y-1.5">
+                          <div className="font-extrabold flex items-center gap-1.5">
+                            <ShieldAlert className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            <span>
+                              NIK Sudah Terdaftar: {nikDupInfo.applicantSummary.fullNameMasked} (
+                              {nikDupInfo.applicantSummary.registrationNumber})
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {onSwitchMode && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const regNum = nikDupInfo.applicantSummary!.registrationNumber;
+                                    setSearchQuery(regNum);
+                                    onSwitchMode('edit');
+                                    void handleLookup(regNum);
+                                  }}
+                                  className="px-2.5 py-1 rounded bg-[#0B4F32] text-white font-bold cursor-pointer"
+                                >
+                                  Edit Formulir Ini
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const regNum = nikDupInfo.applicantSummary!.registrationNumber;
+                                    setSearchQuery(regNum);
+                                    onSwitchMode('cek');
+                                    void handleLookup(regNum);
+                                  }}
+                                  className="px-2.5 py-1 rounded bg-white border border-amber-400 text-amber-900 font-bold cursor-pointer"
+                                >
+                                  Buka di Cek PSB
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
@@ -2003,7 +2495,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <p className="text-xs text-stone-600 leading-relaxed">
                 Apakah Anda yakin ingin memperbarui formulir pendaftaran atas nama{' '}
                 <strong>{fullName}</strong> ({foundApplicant?.registrationNumber}) dan menimpa arsip
-                formulir pada repositori Supabase ({SUPABASE_ADMIN_ACCOUNT})?
+                formulir pada sistem penyimpanan cloud pesantren?
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <button

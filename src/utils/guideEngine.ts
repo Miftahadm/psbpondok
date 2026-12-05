@@ -39,16 +39,16 @@ const GUIDE_SEEN_SIG_KEY = 'psb_trubus_iman_guide_seen_sig_v1';
  */
 export const APP_CAPABILITY_REGISTRY = [
   'wita_3_phase_countdown',
-  'gallery_above_announcements',
   'official_social_links_fb_ig_yt_tiktok_wa',
-  'psb_registration_form_dynamic_levels',
+  'psb_registration_form_dynamic_levels_and_nik_check',
   'camera_auto_resize_and_pas_foto_studio',
   'stage_3_upload_adm_psb_300_and_exam_queue',
-  'auto_download_2_jpegs_form_and_test_card',
-  'cek_status_6_stages_bsi_va_pdf_graduation',
+  'auto_download_2_jpegs_qr_and_pdf_statement',
+  'cek_status_6_stages_reregistration_and_uniforms',
   'edit_formulir_schedule_synchronized',
-  'admin_search_filter_pagination_excel_pdf_export',
-  'admin_wa_broadcast_queue_official_api_and_sent_badge',
+  'admin_analytics_selection_qr_scanner',
+  'admin_multi_role_staff_rbac_and_audit_log',
+  'admin_wa_broadcast_queue_and_auto_events',
   'persistent_atomic_store_and_backup_restore',
   'admin_web_version_changelog'
 ] as const;
@@ -79,7 +79,6 @@ export function buildDynamicGuideChapters(
   persistenceMeta?: PersistenceMetaSummary
 ): DynamicGuideBundle {
   const buildFingerprint = getBuildFingerprint();
-  const galleryItems = (config.gallery || []).filter((g) => Boolean(g.imageUrl));
   const announcements = config.announcements || [];
   const levels =
     config.formConfig?.availableLevels && config.formConfig.availableLevels.length > 0
@@ -128,14 +127,14 @@ export function buildDynamicGuideChapters(
     {
       id: 'dashboard-countdown',
       stepNumber: 1,
-      title: 'Dashboard Utama, Waktu WITA, Hitung Mundur & Galeri',
-      shortTitle: '1. Dashboard & Hitung Mundur',
-      badge: 'WITA · Live',
+      title: 'Dashboard Utama, Waktu WITA & Pengumuman Resmi',
+      shortTitle: '1. Dashboard & WITA',
+      badge: 'WITA · Brosur',
       durationSec: 17,
-      narrationText: `Selamat datang di Portal Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Halaman utama dilengkapi jam real-time zona waktu WITA beserta hitung mundur tiga fase otomatis. ${phaseNarration} Di halaman ini juga tersedia ${galleryItems.length} foto Galeri kegiatan tepat di atas ${announcements.length} kartu Pengumuman, peta interaktif Google Maps, serta media sosial resmi: ${activeSocials.join(', ')}.`,
+      narrationText: `Selamat datang di Portal Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Halaman utama dilengkapi jam real-time zona waktu WITA beserta hitung mundur tiga fase otomatis. ${phaseNarration} Di halaman ini juga tersedia ${announcements.length} kartu Pengumuman, rincian biaya dan Brosur Resmi 2027–2028, peta interaktif Google Maps, serta media sosial resmi: ${activeSocials.join(', ')}.`,
       summaryPoints: [
         `Jadwal WITA Aktif: Mulai ${scheduleState.openDateFormattedWita} s.d. Berakhir ${scheduleState.closeDateFormattedWita} (Status: ${scheduleState.badgeLabel}).`,
-        `Menampilkan ${galleryItems.length} dokumentasi Galeri di atas ${announcements.length} Pengumuman resmi.`,
+        `Menampilkan ${announcements.length} Pengumuman resmi, Brosur PSB 2027–2028 & rincian biaya.`,
         `Kanal Media Sosial Resmi aktif: ${activeSocials.join(' · ')}.`
       ],
       actionLabel: 'Lihat Halaman Dashboard',
@@ -145,14 +144,14 @@ export function buildDynamicGuideChapters(
       id: 'formulir-pendaftaran',
       stepNumber: 2,
       title: `Mengisi ${config.formConfig?.formTitle || 'Formulir Pendaftaran PSB'}`,
-      shortTitle: '2. Formulir Pendaftaran PSB',
+      shortTitle: '2. Formulir & Validasi NIK',
       badge: `${levels.length} Jenjang`,
       durationSec: 15,
-      narrationText: `Untuk mendaftar sebagai calon santri atau santriwati baru, klik tombol Pendaftaran PSB pada bagian atas halaman. Pilih jenjang pendidikan yang tersedia yaitu ${levelsListText}, kategori Putra atau Putri, lalu lengkapi biodata sesuai Akta Kelahiran seperti Nama Lengkap, NIK 16 digit, NISN, asal sekolah, nama orang tua atau wali, serta nomor WhatsApp aktif. Seluruh data yang dikirim akan tersimpan tetap dan tersinkronisasi otomatis ke server dan penyimpanan Supabase.`,
+      narrationText: `Untuk mendaftar sebagai calon santri atau santriwati baru, klik tombol Pendaftaran PSB pada bagian atas halaman. Pilih jenjang pendidikan yang tersedia yaitu ${levelsListText}, kategori Putra atau Putri, lalu lengkapi biodata sesuai Akta Kelahiran. Sistem secara otomatis memeriksa duplikasi NIK 16 digit agar data bebas ganda.`,
       summaryPoints: [
         'Klik tombol "Pendaftaran PSB" pada header aplikasi saat periode pendaftaran dibuka.',
         `Pilihan jenjang aktif saat ini: ${levelsListText} (Kategori Putra / Putri).`,
-        'Data otomatis tersimpan ke database persisten server & bucket Supabase.'
+        'Validasi otomatis duplikasi NIK 16 digit & penyimpanan cloud real-time.'
       ],
       actionLabel: 'Buka Formulir Pendaftaran PSB',
       actionType: 'pendaftaran'
@@ -208,15 +207,15 @@ export function buildDynamicGuideChapters(
     {
       id: 'cek-status-6-tahap',
       stepNumber: 6,
-      title: `Cek Status PSB, ${timeline.length} Tahapan Seleksi & Surat Kelulusan PDF`,
-      shortTitle: `6. Cek Status (${timeline.length} Tahap)`,
-      badge: 'Tracker & PDF',
-      durationSec: 17,
-      narrationText: `Gunakan tombol Cek PSB untuk melacak progres pendaftaran memakai Nomor Pendaftaran, NIK, NISN, atau WhatsApp. Terdapat ${timeline.length} tahapan seleksi yang tersinkronisasi: ${timelineSequenceText}. Tanda ceklis pada tahap Ujian menandakan bukti transfer administrasi PSB 300 telah diverifikasi oleh Admin. Di menu ini wali santri juga dapat melihat nomor rekening BSI Virtual Account serta mengunduh Surat Kelulusan Resmi berformat PDF lengkap dengan foto santri.`,
+      title: `Cek Status PSB, Jadwal Wawancara, Daftar Ulang & Seragam`,
+      shortTitle: '6. Cek Status & Daftar Ulang',
+      badge: 'QR, SK & Seragam',
+      durationSec: 18,
+      narrationText: `Gunakan tombol Cek PSB untuk melacak ${timeline.length} tahapan seleksi memakai Nomor Pendaftaran, NIK, NISN, atau WhatsApp. Wali santri dapat melihat jadwal ruang dan sesi wawancara, rincian nilai 4 aspek tes masuk, rekening BSI-VA, mengunduh Surat Kelulusan PDF ber-QR Code, serta mengisi pelunasan daftar ulang dan ukuran seragam santri bagi yang dinyatakan Lulus Seleksi.`,
       summaryPoints: [
-        `Melacak ${timeline.length} tahapan tersinkronisasi: ${timelineSequenceText}.`,
-        'Ceklis tahap Ujian aktif otomatis saat bukti adm. PSB 300 diverifikasi Admin.',
-        'Menampilkan Rekening BSI-VA dan tombol unduh PDF Surat Kelulusan Resmi berfoto.'
+        `Melacak ${timeline.length} tahapan seleksi, jadwal ruang wawancara, & rincian nilai 4 komponen.`,
+        'Kartu Tes & Surat Kelulusan PDF dilengkapi QR Code verifikasi resmi panitia.',
+        'Santri Lulus Seleksi dapat menginput bukti pelunasan Daftar Ulang & ukuran seragam langsung di Cek PSB.'
       ],
       actionLabel: 'Buka Menu Cek PSB Sekarang',
       actionType: 'cek'
@@ -279,7 +278,6 @@ export function buildDynamicGuideChapters(
     open: config.registrationOpenDate,
     close: config.registrationCloseDate,
     isOpen: config.isRegistrationOpen,
-    galCount: galleryItems.length,
     annCount: announcements.length,
     levels,
     docs: requiredDocs.map((d) => `${d.docType}:${d.label}`),
@@ -288,7 +286,7 @@ export function buildDynamicGuideChapters(
     agreementLen: (config.formConfig?.agreementStatementText || '').length,
     timeline: timeline.map((t) => `${t.id}:${t.title}:${t.dateRange}:${t.isActive}`),
     socials: activeSocials,
-    schema: persistenceMeta?.schemaVersion || 4
+    schema: persistenceMeta?.schemaVersion || 5
   });
 
   const guideSignature = `${buildFingerprint.slice(0, 6)}-${computeFnv1aHash(structuralPayload)}`;
@@ -296,9 +294,8 @@ export function buildDynamicGuideChapters(
   const updatedFeaturesSummary = [
     `Jadwal WITA: ${scheduleState.badgeLabel} (${scheduleState.openDateFormattedWita})`,
     `${timeline.length} Tahapan Seleksi (${admStage?.title || '3. Upload adm. PSB 300'})`,
-    `Formulir: ${levels.length} Jenjang & ${requiredDocs.length} Berkas Persyaratan`,
-    `Konten: ${galleryItems.length} Galeri · ${announcements.length} Pengumuman`,
-    'Admin: Search, Filter, Paginasi, Ekspor Excel/PDF, Antrean WA API, Versi Web & Data Tetap'
+    `Formulir: ${levels.length} Jenjang, Cek NIK & ${requiredDocs.length} Berkas`,
+    'Admin: Analitik, QR Scanner, Daftar Ulang/Seragam, 5 Role Panitia & Audit Log'
   ];
 
   return {

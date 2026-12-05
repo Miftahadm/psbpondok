@@ -190,13 +190,61 @@
       "connectedAdminEmail": "kaizura01@gmail.com",
       "lastSyncedAt": ""
     },
-    "gallery": [
-      {
-        "id": "galeri-brosur",
-        "imageUrl": "/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg",
-        "description": "Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)"
-      }
-    ]
+    "quotaConfig": {
+      "enabled": true,
+      "autoLockWhenFull": true,
+      "activeWaveId": "gelombang-1",
+      "waves": [
+        {
+          "id": "gelombang-1",
+          "name": "Gelombang 1 (Reguler)",
+          "startDate": "2027-01-04",
+          "endDate": "2027-02-28",
+          "isActive": true,
+          "description": "Pengambilan & penyerahan formulir TA 2027–2028"
+        },
+        {
+          "id": "gelombang-2",
+          "name": "Gelombang 2 (Susulan)",
+          "startDate": "2027-03-01",
+          "endDate": "2027-03-20",
+          "isActive": false,
+          "description": "Gelombang susulan apabila kuota kursi masih tersedia"
+        }
+      ],
+      "quotas": [
+        {
+          "level": "MTs",
+          "gender": "Putra",
+          "capacity": 120
+        },
+        {
+          "level": "MTs",
+          "gender": "Putri",
+          "capacity": 120
+        },
+        {
+          "level": "MA",
+          "gender": "Putra",
+          "capacity": 80
+        },
+        {
+          "level": "MA",
+          "gender": "Putri",
+          "capacity": 80
+        },
+        {
+          "level": "SD / MI",
+          "gender": "Putra",
+          "capacity": 60
+        },
+        {
+          "level": "SD / MI",
+          "gender": "Putri",
+          "capacity": 60
+        }
+      ]
+    }
   },
   "supabaseFiles": [],
   "applicants": [
@@ -303,11 +351,13 @@
       "m6_surat_sehat_and_agreement_2027",
       "m7_brochure_2027_2028_defaults",
       "m8_remove_legacy_gallery_2_3_4",
-      "m9_remove_info_links_2027"
+      "m9_remove_info_links_2027",
+      "m10_hide_supabase_hero_subheading_2027",
+      "m11_remove_gallery_and_init_enterprise_features_2027"
     ],
     "createdAt": "2026-12-05T03:29:12.514Z",
-    "lastSavedAt": "2026-12-05T09:54:47.621Z",
-    "lastBuildFingerprint": "58d2b35038",
+    "lastSavedAt": "2026-12-05T12:53:13.643Z",
+    "lastBuildFingerprint": "38a3dc6f70",
     "deletedApplicantIds": {
       "santri-1796441963404": "2026-12-05T03:39:23.414Z"
     }
@@ -317,10 +367,47 @@
     "apiUrl": "2021",
     "phoneNumberId": "2021",
     "senderName": "Panitia PSB Trubus Iman",
-    "apiToken": ""
+    "apiToken": "",
+    "autoEvents": {
+      "onRegister": true,
+      "onDocRevision": true,
+      "onAdm300Verified": true,
+      "onGraduated": true,
+      "onReRegVerified": true
+    }
   },
   "waQueue": [],
   "versionHistory": [
+    {
+      "id": "build-1796475182353",
+      "versionTag": "v2027.9.9",
+      "title": "Pembaruan Kode / Build Aplikasi (38a3dc6f70)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari b2adf707c9 ke 38a3dc6f70.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "38a3dc6f70",
+      "recordedAt": "2026-12-05T12:53:02.353Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
+    {
+      "id": "build-1796473227475",
+      "versionTag": "v2027.9.8",
+      "title": "Pembaruan Kode / Build Aplikasi (b2adf707c9)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari 58d2b35038 ke b2adf707c9.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "b2adf707c9",
+      "recordedAt": "2026-12-05T12:20:27.475Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
     {
       "id": "build-1796464487621",
       "versionTag": "v2027.9.7",
@@ -604,6 +691,18 @@
       "source": "system_release",
       "recordedAt": "2026-12-04T16:00:00.000Z",
       "recordedBy": "Sistem Aplikasi PSB"
+    }
+  ],
+  "staffAccounts": [],
+  "auditLogs": [
+    {
+      "id": "audit-1796475193643-i19v",
+      "actorName": "Administrator Utama PSB",
+      "actorRole": "admin_utama",
+      "action": "LOGIN_PANITIA",
+      "target": "admin_utama",
+      "details": "Login Administrator Utama menggunakan PIN Otorisasi",
+      "createdAt": "2026-12-05T12:53:13.643Z"
     }
   ]
 }
