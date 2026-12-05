@@ -125,26 +125,6 @@ const DEFAULT_STORE = {
         imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
         description:
           'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
-      },
-      {
-        id: 'galeri-1',
-        imageUrl:
-          'https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1000&q=80',
-        description:
-          'Masjid & Pusat Kegiatan Ibadah Santri - Santriwati Pondok Pesantren Trubus Iman'
-      },
-      {
-        id: 'galeri-2',
-        imageUrl:
-          'https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=1000&q=80',
-        description:
-          'Kegiatan Pembelajaran Tahfizhul Qur’an & Akademik Modern Berbasis Karakter'
-      },
-      {
-        id: 'galeri-3',
-        imageUrl:
-          'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80',
-        description: 'Lingkungan Asrama & Fasilitas Pendidikan Pondok Pesantren Trubus Iman'
       }
     ],
     announcements: [
@@ -1142,6 +1122,29 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
     }
 
     applied.add('m7_brochure_2027_2028_defaults');
+    changed = true;
+  }
+
+  // Migration 8: Hapus galeri ke-2, 3, 4 bawaan (galeri-1, galeri-2, galeri-3)
+  if (!applied.has('m8_remove_legacy_gallery_2_3_4')) {
+    const legacyUrls = [
+      'photo-1584551246679-0daf3d275d0f',
+      'photo-1577896851231-70ef18881754',
+      'photo-1523050854058-8df90110c9f1'
+    ];
+    if (Array.isArray(parsed.config.gallery)) {
+      parsed.config.gallery = parsed.config.gallery.filter((g: any) => {
+        const id = String(g?.id || '');
+        const url = String(g?.imageUrl || '');
+        const isLegacy =
+          (id === 'galeri-1' || id === 'galeri-2' || id === 'galeri-3') &&
+          legacyUrls.some((u) => url.includes(u));
+        return !isLegacy;
+      });
+    } else {
+      parsed.config.gallery = structuredClone(DEFAULT_STORE.config.gallery);
+    }
+    applied.add('m8_remove_legacy_gallery_2_3_4');
     changed = true;
   }
 

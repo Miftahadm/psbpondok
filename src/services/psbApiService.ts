@@ -114,21 +114,6 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       imageUrl: '/assets/aistudio/IMG-20261121-WA0033_1__559b46ca.jpg',
       description:
         'Brosur Resmi Penerimaan Santri & Santriwati Baru Pondok Pesantren Trubus Iman TA 2027–2028 (Syarat, Mekanisme & Biaya MTs / MA)'
-    },
-    {
-      id: 'galeri-1',
-      imageUrl: 'https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1000&q=80',
-      description: 'Masjid & Pusat Kegiatan Ibadah Santri - Santriwati Pondok Pesantren Trubus Iman'
-    },
-    {
-      id: 'galeri-2',
-      imageUrl: 'https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=1000&q=80',
-      description: 'Kegiatan Pembelajaran Tahfizhul Qur’an & Akademik Modern Berbasis Karakter'
-    },
-    {
-      id: 'galeri-3',
-      imageUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80',
-      description: 'Lingkungan Asrama & Fasilitas Pendidikan Pondok Pesantren Trubus Iman'
     }
   ],
   announcements: [
@@ -447,7 +432,7 @@ export const DEFAULT_APPLICANTS: SantriApplicant[] = [
   }
 ];
 
-function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
+export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
   const isLegacyNovSchedule =
     cfg.registrationOpenDate === '2026-11-16T00:00:00+08:00' &&
     cfg.registrationCloseDate === '2026-12-16T23:59:59+08:00';
@@ -471,9 +456,21 @@ function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       ? cfg.timeline!
       : DEFAULT_PSB_CONFIG.timeline;
 
-  const baseGallery = Array.isArray(cfg.gallery)
-    ? cfg.gallery
-    : DEFAULT_PSB_CONFIG.gallery!;
+  const LEGACY_GALLERY_URLS = [
+    'photo-1584551246679-0daf3d275d0f',
+    'photo-1577896851231-70ef18881754',
+    'photo-1523050854058-8df90110c9f1'
+  ];
+  const baseGallery = (Array.isArray(cfg.gallery) ? cfg.gallery : DEFAULT_PSB_CONFIG.gallery!).filter(
+    (g) => {
+      const id = String(g?.id || '');
+      const url = String(g?.imageUrl || '');
+      const isLegacyDefaultItem =
+        (id === 'galeri-1' || id === 'galeri-2' || id === 'galeri-3') &&
+        LEGACY_GALLERY_URLS.some((u) => url.includes(u));
+      return !isLegacyDefaultItem;
+    }
+  );
   const hasBrochureGallery = baseGallery.some(
     (g) => g.id === 'galeri-brosur' || String(g.imageUrl || '').includes('IMG-20261121-WA0033')
   );

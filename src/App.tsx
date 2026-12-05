@@ -32,7 +32,11 @@ import {
   subscribeToCloudLiveSync
 } from './services/supabaseStorageService';
 import { subscribeFirestorePSBConfig } from './services/firebasePsbService';
-import { fetchPSBConfigBundle, DEFAULT_PSB_CONFIG } from './services/psbApiService';
+import {
+  fetchPSBConfigBundle,
+  DEFAULT_PSB_CONFIG,
+  normalizeConfig
+} from './services/psbApiService';
 import { getRegistrationCountdownState } from './utils/registrationSchedule';
 import {
   buildDynamicGuideChapters,
@@ -87,7 +91,7 @@ export default function App() {
           const prevTs = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
           const nextTs = cloudCfg.updatedAt ? new Date(cloudCfg.updatedAt).getTime() : 0;
           if (nextTs >= prevTs) {
-            return { ...prev, ...cloudCfg };
+            return normalizeConfig({ ...prev, ...cloudCfg });
           }
           return prev;
         });
