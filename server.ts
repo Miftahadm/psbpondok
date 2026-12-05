@@ -412,6 +412,22 @@ const DEFAULT_STORE = {
 
 const APP_RELEASE_HISTORY = [
   {
+    id: 'rel-2027-11',
+    versionTag: 'v2027.9.1',
+    title: 'Sinkronisasi Data Dinamis Lintas Perangkat & Pencatatan Real-Time Supabase',
+    category: 'Keamanan & Data',
+    summary:
+      'Pembaruan sistem sinkronisasi cloud Supabase dan auto-refresh real-time sehingga seluruh perubahan Panel Admin serta input data pendaftaran santri selalu mutakhir di semua perangkat yang membuka aplikasi secara online.',
+    changes: [
+      'Menambahkan sinkronisasi snapshot konfigurasi & data pendaftar dua arah (push & pull) ke Supabase Storage + Realtime Broadcast serta tabel opsional psb_sync_state dengan cache-busting (cacheControl: 0 / no-store).',
+      'Dashboard utama, Formulir Pendaftaran, Cek Status PSB, dan Panel Admin otomatis menyegarkan pembaruan terbaru dari perangkat mana pun saat online.',
+      'Penomoran pendaftaran (PSB-TI-2027-XXXX) dan Nomor Urut Tes (TES-2027-XXX) kini menghitung nomor urut tertinggi lintas server & Supabase agar bebas bentrok antar perangkat.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:15:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
     id: 'rel-2027-10',
     versionTag: 'v2027.9.0',
     title: 'Berkas Surat Keterangan Sehat & Pernyataan Kesediaan Belajar Auto-PDF',
@@ -1027,18 +1043,225 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
   return { store: parsed, changed };
 }
 
-async function syncStoreSnapshotToRemoteSupabase(store: any) {
+const CLOUD_CONFIG_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Config_Snapshot.json';
+const CLOUD_APPLICANTS_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Applicants_Snapshot.json';
+const CLOUD_STORE_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Store_Snapshot.json';
+
+function toTimestampMs(iso?: string): number {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function computeNextRegistrationNumber(applicants: any[]): { regNum: string; padded: string } {
+  let maxSeq = 0;
+  for (const a of applicants || []) {
+    const m = String(a?.registrationNumber || '').match(/(\d+)$/);
+    if (m) {
+      const val = Number(m[1]);
+      if (Number.isFinite(val) && val > maxSeq) maxSeq = val;
+    }
+  }
+  const padded = String(maxSeq + 1).padStart(4, '0');
+  return { regNum: `PSB-TI-2027-${padded}`, padded };
+}
+
+function computeNextExamQueueNumber(applicants: any[]): string {
+  let maxSeq = 0;
+  for (const a of applicants || []) {
+    const m = String(a?.examQueueNumber || '').match(/(\d+)$/);
+    if (m) {
+      const val = Number(m[1]);
+      if (Number.isFinite(val) && val > maxSeq) maxSeq = val;
+    }
+  }
+  const nextFromCount = (applicants || []).filter(
+    (a: any) =>
+      Boolean(a?.examQueueNumber) ||
+      Boolean(a?.paymentProofUrl) ||
+      (a?.documents || []).some((d: any) => d?.docType === 'bukti_transfer_adm')
+  ).length;
+  const nextSeq = Math.max(maxSeq, nextFromCount) + 1;
+  return `TES-2027-${String(nextSeq).padStart(3, '0')}`;
+}
+
+async function downloadServerRemoteJson(bucketName: string, fileName: string): Promise<any | null> {
+  if (!serverSupabase) return null;
+  try {
+    const { data, error } = await serverSupabase.storage.from(bucketName).download(fileName);
+    if (!error && data) {
+      const text = await data.text();
+      return JSON.parse(text);
+    }
+  } catch {
+    // ignore storage download error
+  }
+  try {
+    const { data, error } = await serverSupabase
+      .from('psb_sync_state')
+      .select('payload')
+      .eq('id', fileName)
+      .maybeSingle();
+    if (!error && data?.payload) {
+      return data.payload;
+    }
+  } catch {
+    // optional table may not exist
+  }
+  return null;
+}
+
+async function uploadServerRemoteJson(bucketName: string, fileName: string, payload: unknown) {
   if (!serverSupabase) return;
   try {
-    const bucketName = store?.config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-    const sanitized = sanitizeStoreForRemoteSnapshot(store);
-    const buffer = Buffer.from(JSON.stringify(sanitized, null, 2), 'utf-8');
-    await serverSupabase.storage.from(bucketName).upload(REMOTE_STORE_SNAPSHOT_NAME, buffer, {
+    const buffer = Buffer.from(JSON.stringify(payload, null, 2), 'utf-8');
+    await serverSupabase.storage.from(bucketName).upload(fileName, buffer, {
       contentType: 'application/json',
+      cacheControl: '0',
       upsert: true
     });
   } catch {
+    // silent storage upload error
+  }
+  try {
+    await serverSupabase.from('psb_sync_state').upsert(
+      {
+        id: fileName,
+        payload,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // optional table may not exist
+  }
+}
+
+async function syncStoreSnapshotToRemoteSupabase(store: any) {
+  if (!serverSupabase) return;
+  try {
+    const bucketName = (store?.config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+    const sanitized = sanitizeStoreForRemoteSnapshot(store);
+    const configPayload = {
+      ...sanitized.config,
+      updatedAt:
+        sanitized.config?.updatedAt ||
+        sanitized._meta?.configUpdatedAt ||
+        sanitized._meta?.lastSavedAt ||
+        new Date().toISOString()
+    };
+    const applicantsPayload = {
+      updatedAt: sanitized._meta?.lastSavedAt || new Date().toISOString(),
+      applicants: Array.isArray(sanitized.applicants) ? sanitized.applicants : [],
+      deletedApplicantIds: sanitized._meta?.deletedApplicantIds || {}
+    };
+    await Promise.all([
+      uploadServerRemoteJson(bucketName, REMOTE_STORE_SNAPSHOT_NAME, sanitized),
+      uploadServerRemoteJson(bucketName, CLOUD_STORE_SNAPSHOT_NAME, sanitized),
+      uploadServerRemoteJson(bucketName, CLOUD_CONFIG_SNAPSHOT_NAME, configPayload),
+      uploadServerRemoteJson(bucketName, CLOUD_APPLICANTS_SNAPSHOT_NAME, applicantsPayload)
+    ]);
+  } catch {
     // Silent background remote backup sync
+  }
+}
+
+let lastRemotePullAt = 0;
+
+async function pullRemoteSupabaseIfNewer(force = false): Promise<void> {
+  if (!serverSupabase) return;
+  const now = Date.now();
+  if (!force && now - lastRemotePullAt < 4000) return;
+  lastRemotePullAt = now;
+
+  try {
+    const store = loadStore();
+    const bucketName = (store?.config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+
+    const [remoteCfg, remoteAppsSnap] = await Promise.all([
+      downloadServerRemoteJson(bucketName, CLOUD_CONFIG_SNAPSHOT_NAME),
+      downloadServerRemoteJson(bucketName, CLOUD_APPLICANTS_SNAPSHOT_NAME)
+    ]);
+
+    let dirty = false;
+
+    if (remoteCfg && remoteCfg.institutionName) {
+      const localCfgTs = toTimestampMs(store.config?.updatedAt || store._meta?.configUpdatedAt);
+      const remoteCfgTs = toTimestampMs(remoteCfg.updatedAt);
+      if (remoteCfgTs > localCfgTs) {
+        store.config = {
+          ...store.config,
+          ...remoteCfg
+        };
+        store._meta = {
+          ...(store._meta || {}),
+          configUpdatedAt: remoteCfg.updatedAt
+        };
+        dirty = true;
+      }
+    }
+
+    if (remoteAppsSnap && Array.isArray(remoteAppsSnap.applicants)) {
+      const mergedDeletes: Record<string, string> = {
+        ...(store._meta?.deletedApplicantIds || {}),
+        ...(remoteAppsSnap.deletedApplicantIds || {})
+      };
+      const byId = new Map<string, any>();
+      for (const a of store.applicants || []) {
+        if (!a?.id) continue;
+        const delTs = toTimestampMs(mergedDeletes[a.id]);
+        const updTs = toTimestampMs(a.updatedAt || a.createdAt);
+        if (delTs > updTs) continue;
+        byId.set(a.id, a);
+      }
+      for (const remoteApp of remoteAppsSnap.applicants) {
+        if (!remoteApp?.id) continue;
+        const delTs = toTimestampMs(mergedDeletes[remoteApp.id]);
+        const remoteTs = toTimestampMs(remoteApp.updatedAt || remoteApp.createdAt);
+        if (delTs > remoteTs) continue;
+        const existing = byId.get(remoteApp.id);
+        if (!existing) {
+          byId.set(remoteApp.id, remoteApp);
+          dirty = true;
+        } else {
+          const existingTs = toTimestampMs(existing.updatedAt || existing.createdAt);
+          if (remoteTs > existingTs) {
+            byId.set(remoteApp.id, remoteApp);
+            dirty = true;
+          }
+        }
+      }
+      const nextApplicants = Array.from(byId.values()).sort(
+        (a, b) => toTimestampMs(b.createdAt || b.updatedAt) - toTimestampMs(a.createdAt || a.updatedAt)
+      );
+      if (
+        dirty ||
+        nextApplicants.length !== (store.applicants || []).length ||
+        Object.keys(mergedDeletes).length !==
+          Object.keys(store._meta?.deletedApplicantIds || {}).length
+      ) {
+        store.applicants = nextApplicants;
+        store._meta = {
+          ...(store._meta || {}),
+          deletedApplicantIds: mergedDeletes
+        };
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      const { store: migrated } = migrateStoreAdditive(store);
+      writeAtomicJsonFile(STORE_PATH, migrated);
+      writeAtomicJsonFile(BACKUP_STORE_PATH, migrated);
+    }
+  } catch {
+    // Keep serving local store cleanly if remote pull fails
   }
 }
 
@@ -1335,11 +1558,19 @@ function getPublicRegistrationWindowError(config: any): string | null {
 
 async function startServer() {
   await initPersistentStore();
+  await pullRemoteSupabaseIfNewer(true);
   const app = express();
   app.use(express.json({ limit: '25mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
 
   // 1. Get synchronized PSB configuration, server time & persistence meta
-  app.get('/api/config', (_req, res) => {
+  app.get('/api/config', async (_req, res) => {
+    await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     res.json({
       config: store.config,
@@ -1373,22 +1604,29 @@ async function startServer() {
   });
 
   // 3. Update PSB Configuration (Protected by Admin Passcode)
-  app.put('/api/admin/config', (req, res) => {
+  app.put('/api/admin/config', async (req, res) => {
     if (!verifyAdminHeader(req)) {
       return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
     }
+    await pullRemoteSupabaseIfNewer(true);
     const store = loadStore();
     const { config } = req.body;
     if (!config) {
       return res.status(400).json({ error: 'Payload konfigurasi tidak ditemukan.' });
     }
     const prevConfig = structuredClone(store.config);
+    const nowIso = new Date().toISOString();
     const nextConfig = {
       ...store.config,
-      ...config
+      ...config,
+      updatedAt: nowIso
     };
     const detectedDiffs = describeConfigChanges(prevConfig, nextConfig);
     store.config = nextConfig;
+    store._meta = {
+      ...(store._meta || {}),
+      configUpdatedAt: nowIso
+    };
 
     if (detectedDiffs.length > 0) {
       appendVersionEntry(store, {
@@ -1400,7 +1638,7 @@ async function startServer() {
         changes: detectedDiffs,
         source: 'auto_config',
         buildFingerprint: SERVER_BUILD_FINGERPRINT,
-        recordedAt: new Date().toISOString(),
+        recordedAt: nowIso,
         recordedBy: 'Panitia PSB (Admin)'
       });
     }
@@ -1408,26 +1646,28 @@ async function startServer() {
     saveStore(store);
     res.json({
       config: store.config,
-      serverTime: new Date().toISOString(),
+      serverTime: nowIso,
       persistenceMeta: getPersistenceMeta(store)
     });
   });
 
   // 4. Get all applicants for Admin Panel (Protected by Admin Passcode)
-  app.get('/api/admin/applicants', (req, res) => {
+  app.get('/api/admin/applicants', async (req, res) => {
     if (!verifyAdminHeader(req)) {
       return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
     }
+    await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     res.json({ applicants: store.applicants });
   });
 
   // 5. Public lookup for "Cek PSB" and "Edit Formulir"
-  app.get('/api/applicants/lookup', (req, res) => {
+  app.get('/api/applicants/lookup', async (req, res) => {
     const query = String(req.query.q || '').trim().toLowerCase();
     if (!query) {
       return res.status(400).json({ error: 'Masukkan Nomor Pendaftaran, NIK, atau Nomor WhatsApp.' });
     }
+    await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     const found = store.applicants.find(
       (a: any) =>
@@ -1448,7 +1688,8 @@ async function startServer() {
   });
 
   // 6. Register new Santri Applicant ("Pendaftaran PSB")
-  app.post('/api/applicants', (req, res) => {
+  app.post('/api/applicants', async (req, res) => {
+    await pullRemoteSupabaseIfNewer(true);
     const store = loadStore();
     const isAdmin = verifyAdminHeader(req);
     if (!isAdmin) {
@@ -1462,24 +1703,16 @@ async function startServer() {
       return res.status(400).json({ error: 'Nama Lengkap, NIK, dan Nomor WhatsApp wajib diisi.' });
     }
 
-    const nextIndex = store.applicants.length + 1;
-    const padded = String(nextIndex).padStart(4, '0');
-    const registrationNumber = `PSB-TI-2027-${padded}`;
+    const { regNum: registrationNumber, padded } = computeNextRegistrationNumber(store.applicants);
     const now = new Date().toISOString();
 
     const hasTransferDoc =
       Boolean(payload.paymentProofUrl) ||
       (Array.isArray(payload.documents) &&
         payload.documents.some((d: any) => d.docType === 'bukti_transfer_adm'));
-    const countWithQueue = store.applicants.filter(
-      (a: any) =>
-        Boolean(a.examQueueNumber) ||
-        Boolean(a.paymentProofUrl) ||
-        (a.documents || []).some((d: any) => d.docType === 'bukti_transfer_adm')
-    ).length;
     const autoQueueNumber =
       payload.examQueueNumber ||
-      (hasTransferDoc ? `TES-2027-${String(countWithQueue + 1).padStart(3, '0')}` : undefined);
+      (hasTransferDoc ? computeNextExamQueueNumber(store.applicants) : undefined);
     const transferDoc = (payload.documents || []).find(
       (d: any) => d.docType === 'bukti_transfer_adm'
     );
@@ -1533,7 +1766,8 @@ async function startServer() {
   });
 
   // 7. Update existing Santri Applicant ("Edit Formulir", "adm. PSB 300" Upload in Cek Status PSB, or Admin Stage Update)
-  app.put('/api/applicants/:id', (req, res) => {
+  app.put('/api/applicants/:id', async (req, res) => {
+    await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     const isAdmin = verifyAdminHeader(req);
     if (!isAdmin) {
@@ -1558,17 +1792,10 @@ async function startServer() {
       Boolean(existing.paymentProofUrl) ||
       Boolean(transferDoc);
 
-    const countWithQueue = store.applicants.filter(
-      (a: any) =>
-        Boolean(a.examQueueNumber) ||
-        Boolean(a.paymentProofUrl) ||
-        (a.documents || []).some((d: any) => d.docType === 'bukti_transfer_adm')
-    ).length;
-
     const resolvedQueueNumber =
       updates.examQueueNumber ??
       existing.examQueueNumber ??
-      (hasTransfer ? `TES-2027-${String(countWithQueue + 1).padStart(3, '0')}` : undefined);
+      (hasTransfer ? computeNextExamQueueNumber(store.applicants) : undefined);
 
     const prevStage = Number(existing.currentStage) || 1;
     const nextStage =
@@ -1651,13 +1878,21 @@ async function startServer() {
   });
 
   // 8. Delete applicant (Admin only)
-  app.delete('/api/admin/applicants/:id', (req, res) => {
+  app.delete('/api/admin/applicants/:id', async (req, res) => {
     if (!verifyAdminHeader(req)) {
       return res.status(403).json({ error: 'Akses ditolak: Kode otorisasi Admin tidak valid.' });
     }
+    await pullRemoteSupabaseIfNewer();
     const store = loadStore();
     const { id } = req.params;
     store.applicants = store.applicants.filter((a: any) => a.id !== id);
+    store._meta = {
+      ...(store._meta || {}),
+      deletedApplicantIds: {
+        ...(store._meta?.deletedApplicantIds || {}),
+        [id]: new Date().toISOString()
+      }
+    };
     saveStore(store);
     res.json({ success: true });
   });
@@ -2294,10 +2529,13 @@ async function startServer() {
       // Also upload to external Supabase project if configured via SUPABASE_URL
       if (serverSupabase) {
         try {
+          const isJsonSnap =
+            safeFileName.endsWith('.json') || mimeType.includes('application/json');
           const { error } = await serverSupabase.storage
             .from(cleanBucket)
             .upload(safeFileName, buffer, {
               contentType: mimeType,
+              cacheControl: isJsonSnap ? '0' : '3600',
               upsert: true
             });
           if (!error) {

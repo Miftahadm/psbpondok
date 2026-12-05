@@ -1,0 +1,514 @@
+{
+  "config": {
+    "institutionName": "Pondok Pesantren Trubus Iman",
+    "institutionSubtitle": "Berfikir Modern, Berakhlak Al-Qur'an",
+    "academicYear": "2027–2028",
+    "logoUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png",
+    "heroHeading": "Pendaftaran Santri - Santriwati Baru 2027–2028",
+    "heroSubheading": "Isi formulir secara online, pantau proses pendaftaran, dan terima kabar langsung melalui E-mail / WhatsApp.",
+    "registrationOpenDate": "2026-11-16T00:00:00+08:00",
+    "registrationCloseDate": "2026-12-16T23:59:59+08:00",
+    "isRegistrationOpen": true,
+    "announcements": [
+      {
+        "id": "open-announcement",
+        "badgeText": "PEMBUKAAN PENDAFTARAN",
+        "dateText": "16 November 2026",
+        "title": "Pendaftaran Santri - Santriwati Baru Telah Dibuka",
+        "arabicGreeting": "بسم الله الرحمن الرحيم",
+        "content": "Pendaftaran Santri - Santriwati Baru Pondok Pesantren Trubus Iman telah dibuka. Silakan klik tombol \"Pendaftaran PSB\" lalu isi formulir dengan data yang benar. Persiapkan :",
+        "checklist": [
+          "Foto kemeja putih & kerudung putih (putri)",
+          "Pendaftar SD : Background Merah",
+          "Pendaftar SMP / SMA : Background Biru",
+          "Akta Kelahiran",
+          "Kartu Keluarga",
+          "KTP Orang Tua",
+          "Rapor Terakhir"
+        ],
+        "variant": "opening"
+      },
+      {
+        "id": "close-announcement",
+        "badgeText": "PENUTUPAN PENDAFTARAN",
+        "dateText": "16 Desember 2026",
+        "title": "PENUTUPAN",
+        "content": "Tanggal penutupan pendaftaran 16 Desember 2026. Pastikan seluruh formulir dan berkas persyaratan telah diunggah dan terverifikasi sebelum batas waktu berakhir.",
+        "checklist": [],
+        "variant": "closing"
+      }
+    ],
+    "timeline": [
+      {
+        "id": 1,
+        "numberLabel": "1. Data Masuk",
+        "title": "1. Data Masuk",
+        "dateRange": "Pendaftaran 16 November - 16 Desember 2026.",
+        "description": "Isi formulir & unggah berkas persyaratan",
+        "iconName": "inbox",
+        "isActive": true
+      },
+      {
+        "id": 2,
+        "numberLabel": "2. Verifikasi",
+        "title": "2. Verifikasi",
+        "dateRange": "Panitia memeriksa data & berkas",
+        "description": "(16 Nov - 16 Des 2026)",
+        "iconName": "badge-check",
+        "isActive": true
+      },
+      {
+        "id": 3,
+        "numberLabel": "3. Upload adm. PSB 300",
+        "title": "3. Upload adm. PSB 300",
+        "dateRange": "Transfer BSI 7177124359 (Rp 300.000)",
+        "description": "Upload bukti transfer & dapat Nomor Urut Tes",
+        "iconName": "credit-card",
+        "isActive": true
+      },
+      {
+        "id": 4,
+        "numberLabel": "4. Ujian",
+        "title": "4. Ujian",
+        "dateRange": "Pelaksanaan ujian seleksi santri baru",
+        "description": "24 - 26 Desember 2026",
+        "iconName": "hourglass",
+        "isActive": false
+      },
+      {
+        "id": 5,
+        "numberLabel": "5. Penilaian",
+        "title": "5. Penilaian",
+        "dateRange": "Hasil ujian dinilai panitia",
+        "description": "27 - 30 Desember 2026",
+        "iconName": "clipboard-list",
+        "isActive": false
+      },
+      {
+        "id": 6,
+        "numberLabel": "6. Pengumuman",
+        "title": "6. Pengumuman",
+        "dateRange": "Kamis, 31 Desember 2026",
+        "description": "Pengumuman kelulusan via Portal & WhatsApp",
+        "iconName": "megaphone",
+        "isActive": false
+      }
+    ],
+    "contact": {
+      "address": "Jl. Padat Karya Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251",
+      "email": "psb@trubusiman.ponpes.id",
+      "phone": "085645375707",
+      "whatsapp": "085645375707",
+      "website": "trubusiman.ponpes.id",
+      "mapsEmbedUrl": "https://www.google.com/maps?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur&output=embed",
+      "mapsExternalUrl": "https://maps.google.com/?q=Pondok+Pesantren+Trubus+Iman+Paser+Kalimantan+Timur"
+    },
+    "socialLinks": {
+      "whatsappUrl": "https://wa.me/6285645375707",
+      "facebookLabel": "Pesantren Trubus Iman Paser",
+      "facebookUrl": "https://www.facebook.com/ponpestrubusiman",
+      "instagramLabel": "@trubus.iman",
+      "instagramUrl": "https://www.instagram.com/trubus.iman",
+      "youtubeLabel": "Ponpes Trubus Iman - Official",
+      "youtubeUrl": "https://youtube.com/@ponpestrubusiman2",
+      "tiktokLabel": "@ponpestrubusiman",
+      "tiktokUrl": "https://www.tiktok.com/@ponpestrubusiman",
+      "showWhatsapp": true,
+      "showInstagram": true,
+      "showYoutube": true,
+      "showFacebook": true,
+      "showTiktok": true
+    },
+    "formConfig": {
+      "formTitle": "Formulir Pendaftaran Santri - Santriwati Baru 2027–2028",
+      "formSubtitle": "Pondok Pesantren Trubus Iman · Berfikir Modern, Berakhlak Al-Qur'an",
+      "availableLevels": [
+        "SD / MI",
+        "SMP / MTs",
+        "SMA / MA"
+      ],
+      "requiredDocuments": [
+        {
+          "docType": "foto",
+          "label": "Pas Foto Santri (Kemeja Putih / Kerudung Putih)",
+          "hint": "SD: Background Merah · SMP/SMA: Background Biru (JPG/PNG)",
+          "isPasFoto": true
+        },
+        {
+          "docType": "akta",
+          "label": "Akta Kelahiran",
+          "hint": "Format PDF atau JPG/PNG jelas terbaca"
+        },
+        {
+          "docType": "kk",
+          "label": "Kartu Keluarga (KK)",
+          "hint": "Format PDF atau JPG/PNG terbaru"
+        },
+        {
+          "docType": "ktp_ortu",
+          "label": "KTP Orang Tua / Wali",
+          "hint": "Format PDF atau JPG/PNG"
+        },
+        {
+          "docType": "rapor",
+          "label": "Rapor Terakhir",
+          "hint": "Halaman nilai semester terakhir (PDF/JPG)"
+        },
+        {
+          "docType": "surat_sehat",
+          "label": "Surat Keterangan Sehat",
+          "hint": "Dari klinik, puskesmas, atau RS yang menerangkan kesehatan calon santri tidak berkebutuhan fisik (PDF/JPG/PNG)"
+        }
+      ],
+      "agreementEnabled": true,
+      "agreementTitle": "Formulir Digital Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman",
+      "agreementCheckLabel": "Saya selaku Orang Tua / Wali dan Calon Santri menyetujui seluruh isi pernyataan di atas, bersedia belajar dan tinggal di Pondok Pesantren Trubus Iman, serta menyerahkan pendidikan santri sepenuhnya kepada pihak Pondok Pesantren.",
+      "agreementStatementText": "Dengan memohon ridho Allah Subhanahu wa Ta’ala, kami selaku Orang Tua / Wali dari calon santri tersebut di atas dengan penuh kesadaran dan keikhlasan menyatakan:\n1. Menyetujui dan bersedia agar putra/putri kami belajar serta mengikuti seluruh program pendidikan dan pembinaan kepesantrenan di Pondok Pesantren Trubus Iman hingga selesai.\n2. Menyerahkan sepenuhnya pendidikan akademik, keagamaan, tahfizhul Qur’an, pembinaan akhlak, serta penegakan disiplin putra/putri kami kepada Pimpinan dan Dewan Guru Pondok Pesantren Trubus Iman.\n3. Sanggup mematuhi seluruh peraturan, tata tertib, norma kesantrian, dan ketentuan administrasi yang ditetapkan oleh Pondok Pesantren Trubus Iman.\n4. Menerima segala kebijakan dan keputusan pembinaan Pimpinan Pondok Pesantren Trubus Iman demi kebaikan, keselamatan, dan keberkahan pendidikan putra/putri kami."
+    },
+    "driveConfig": {
+      "folderId": "psb-trubus-iman-2027-2028",
+      "folderName": "psb-trubus-iman-2027-2028",
+      "connectedAdminEmail": "kaizura01@gmail.com",
+      "lastSyncedAt": ""
+    },
+    "infoLinks": [
+      {
+        "id": "link-1",
+        "title": "Website & Profil Resmi Pondok Pesantren Trubus Iman",
+        "url": "https://trubusiman.sch.id",
+        "description": "Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.",
+        "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
+      },
+      {
+        "id": "link-2",
+        "title": "Brosur & Rincian Biaya Pendidikan PSB 2027–2028",
+        "url": "https://trubusiman.sch.id",
+        "description": "Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.",
+        "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
+      },
+      {
+        "id": "link-3",
+        "title": "Konsultasi Panitia PSB via WhatsApp Resmi",
+        "url": "https://wa.me/6285645375707",
+        "description": "Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.",
+        "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
+      }
+    ],
+    "gallery": [
+      {
+        "id": "galeri-1",
+        "imageUrl": "https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=1000&q=80",
+        "description": "Masjid & Pusat Kegiatan Ibadah Santri - Santriwati Pondok Pesantren Trubus Iman"
+      },
+      {
+        "id": "galeri-2",
+        "imageUrl": "https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=1000&q=80",
+        "description": "Kegiatan Pembelajaran Tahfizhul Qur’an & Akademik Modern Berbasis Karakter"
+      },
+      {
+        "id": "galeri-3",
+        "imageUrl": "https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80",
+        "description": "Lingkungan Asrama & Fasilitas Pendidikan Pondok Pesantren Trubus Iman"
+      }
+    ]
+  },
+  "supabaseFiles": [],
+  "applicants": [
+    {
+      "id": "santri-001",
+      "registrationNumber": "PSB-TI-2027-0001",
+      "fullName": "Muhammad Azzam Al-Fatih",
+      "nik": "6401041205140001",
+      "nisn": "0148291023",
+      "gender": "Putra",
+      "level": "SMP / MTs",
+      "birthPlace": "Tanah Grogot",
+      "birthDate": "2014-05-12",
+      "parentName": "H. Ahmad Fauzi",
+      "whatsapp": "081254889900",
+      "email": "ahmad.fauzi@email.com",
+      "address": "Jl. Jenderal Sudirman No. 45, Tanah Grogot, Kab. Paser",
+      "previousSchool": "SDIT Al-Khawarizmi Paser",
+      "currentStage": 2,
+      "verificationStatus": "Terverifikasi",
+      "examScore": 89,
+      "graduationStatus": "Belum Ditentukan",
+      "documents": [
+        {
+          "docType": "foto",
+          "label": "Pas Foto Latar Biru",
+          "fileName": "Foto_Azzam_Biru.jpg",
+          "fileSize": 245000,
+          "mimeType": "image/jpeg",
+          "uploadedAt": "2026-11-28T09:15:00.000Z"
+        },
+        {
+          "docType": "kk",
+          "label": "Kartu Keluarga",
+          "fileName": "KK_Ahmad_Fauzi.pdf",
+          "fileSize": 512000,
+          "mimeType": "application/pdf",
+          "uploadedAt": "2026-11-28T09:16:00.000Z"
+        },
+        {
+          "docType": "akta",
+          "label": "Akta Kelahiran",
+          "fileName": "Akta_Azzam.pdf",
+          "fileSize": 380000,
+          "mimeType": "application/pdf",
+          "uploadedAt": "2026-11-28T09:16:30.000Z"
+        }
+      ],
+      "createdAt": "2026-11-28T09:15:00.000Z",
+      "updatedAt": "2026-12-01T14:20:00.000Z",
+      "bsiVaNumber": "900120270001",
+      "waSentStatus": "Belum Dikirim"
+    },
+    {
+      "id": "santri-002",
+      "registrationNumber": "PSB-TI-2027-0002",
+      "fullName": "Aisyah Humaira Zahra",
+      "nik": "6401042208150002",
+      "nisn": "0159283711",
+      "gender": "Putri",
+      "level": "SMP / MTs",
+      "birthPlace": "Balikpapan",
+      "birthDate": "2014-08-22",
+      "parentName": "Dr. Hendra Wijaya",
+      "whatsapp": "081347221199",
+      "email": "hendra.wijaya@email.com",
+      "address": "Perum Balikpapan Baru Blok C2 No. 12, Balikpapan",
+      "previousSchool": "SD Muhammadiyah 1 Balikpapan",
+      "currentStage": 3,
+      "verificationStatus": "Terverifikasi",
+      "examScore": 94,
+      "graduationStatus": "Lulus Seleksi",
+      "documents": [
+        {
+          "docType": "foto",
+          "label": "Pas Foto Kerudung Putih Latar Biru",
+          "fileName": "Foto_Aisyah_Biru.jpg",
+          "fileSize": 210000,
+          "mimeType": "image/jpeg",
+          "uploadedAt": "2026-11-29T10:00:00.000Z"
+        },
+        {
+          "docType": "rapor",
+          "label": "Rapor Terakhir",
+          "fileName": "Rapor_Aisyah_Sem1_2.pdf",
+          "fileSize": 840000,
+          "mimeType": "application/pdf",
+          "uploadedAt": "2026-11-29T10:02:00.000Z"
+        }
+      ],
+      "createdAt": "2026-11-29T10:00:00.000Z",
+      "updatedAt": "2026-12-02T11:10:00.000Z",
+      "bsiVaNumber": "900120270002",
+      "waSentStatus": "Belum Dikirim"
+    }
+  ],
+  "_meta": {
+    "schemaVersion": 4,
+    "appliedMigrations": [
+      "m1_subtitle_2027",
+      "m2_timeline_adm300",
+      "m3_social_defaults_2027",
+      "m4_applicants_va_and_wa_status",
+      "m6_surat_sehat_and_agreement_2027"
+    ],
+    "createdAt": "2026-12-05T03:29:12.514Z",
+    "lastSavedAt": "2026-12-05T03:39:23.414Z",
+    "lastBuildFingerprint": "749937fa6b",
+    "deletedApplicantIds": {
+      "santri-1796441963404": "2026-12-05T03:39:23.414Z"
+    }
+  },
+  "whatsappConfig": {
+    "providerMode": "manual_wa_me",
+    "apiUrl": "2021",
+    "phoneNumberId": "2021",
+    "senderName": "Panitia PSB Trubus Iman",
+    "apiToken": ""
+  },
+  "waQueue": [],
+  "versionHistory": [
+    {
+      "id": "rel-2027-11",
+      "versionTag": "v2027.9.1",
+      "title": "Sinkronisasi Data Dinamis Lintas Perangkat & Pencatatan Real-Time Supabase",
+      "category": "Keamanan & Data",
+      "summary": "Pembaruan sistem sinkronisasi cloud Supabase dan auto-refresh real-time sehingga seluruh perubahan Panel Admin serta input data pendaftaran santri selalu mutakhir di semua perangkat yang membuka aplikasi secara online.",
+      "changes": [
+        "Menambahkan sinkronisasi snapshot konfigurasi & data pendaftar dua arah (push & pull) ke Supabase Storage + Realtime Broadcast serta tabel opsional psb_sync_state dengan cache-busting (cacheControl: 0 / no-store).",
+        "Dashboard utama, Formulir Pendaftaran, Cek Status PSB, dan Panel Admin otomatis menyegarkan pembaruan terbaru dari perangkat mana pun saat online.",
+        "Penomoran pendaftaran (PSB-TI-2027-XXXX) dan Nomor Urut Tes (TES-2027-XXX) kini menghitung nomor urut tertinggi lintas server & Supabase agar bebas bentrok antar perangkat."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T04:15:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "build-1796441834521",
+      "versionTag": "v2027.9.2",
+      "title": "Pembaruan Kode / Build Aplikasi (749937fa6b)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari 950ed04d46 ke 749937fa6b.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "749937fa6b",
+      "recordedAt": "2026-12-05T03:37:14.521Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
+    {
+      "id": "rel-2027-10",
+      "versionTag": "v2027.9.0",
+      "title": "Berkas Surat Keterangan Sehat & Pernyataan Kesediaan Belajar Auto-PDF",
+      "category": "Pembaruan Fitur",
+      "summary": "Penambahan syarat unggah Surat Keterangan Sehat (tidak berkebutuhan fisik) serta formulir digital ceklis pernyataan persetujuan kesediaan belajar di Pondok Pesantren Trubus Iman yang dikelola Admin dan otomatis mengunduh file PDF resmi setelah dikirim.",
+      "changes": [
+        "Menambahkan kolom unggah \"Surat Keterangan Sehat\" (dari klinik, puskesmas, atau RS) pada Daftar Unggah Berkas Persyaratan.",
+        "Menambahkan formulir digital ceklis pernyataan persetujuan kesediaan belajar yang teks pernyataannya dapat dikelola langsung dari Panel Admin (Tab Formulir & Berkas).",
+        "Otomatis mengunduh file PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri kepada Pihak Pondok Pesantren Trubus Iman ke perangkat pendaftar saat tombol kirim diklik."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T03:30:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB",
+      "buildFingerprint": "950ed04d46"
+    },
+    {
+      "id": "rel-2027-09",
+      "versionTag": "v2027.8.1",
+      "title": "Perbaikan Otorisasi Admin \"2011\" & Dukungan Deploy Statis Vercel",
+      "category": "Keamanan & Data",
+      "summary": "Penyesuaian kode akses Admin Panitia PSB agar mendukung PIN \"2011\" secara penuh baik pada server penuh maupun hosting statis (vercel.app) beserta fallback penyimpanan lokal.",
+      "changes": [
+        "Menambahkan validasi PIN otorisasi Admin \"2011\" pada backend API maupun fallback frontend statis (Vercel).",
+        "Menyempurnakan fallback localStorage untuk tab Versi Web, Cadangan Restore JSON, dan Antrean WhatsApp saat berjalan tanpa server Express."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T03:00:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-08",
+      "versionTag": "v2027.8.0",
+      "title": "Fitur Versi Web & Log Pembaruan Aplikasi di Panel Admin",
+      "category": "Pembaruan Sistem",
+      "summary": "Penambahan menu khusus \"Versi Web\" di Panel Admin untuk mencatat seluruh riwayat rilis, perubahan konfigurasi Admin otomatis, deteksi pembaruan build aplikasi, serta catatan update manual.",
+      "changes": [
+        "Menambahkan tab \"7. Versi Web\" pada Panel Administrasi PSB.",
+        "Pencatatan otomatis setiap kali kode/build aplikasi diperbarui atau Admin mengubah jadwal, galeri, formulir, tautan, maupun gateway WhatsApp.",
+        "Form pencatatan versi manual oleh Admin serta integrasi penuh dengan sistem ketahanan data permanen & cadangan JSON."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T02:28:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-07",
+      "versionTag": "v2027.7.0",
+      "title": "Petunjuk Audio-Visual Auto-Update & Ketahanan Data Tetap",
+      "category": "Keamanan & Data",
+      "summary": "Sinkronisasi otomatis Petunjuk Penggunaan Audio-Visual Animatif saat aplikasi/pengaturan berubah serta penguatan penyimpanan permanen anti-kehilangan data.",
+      "changes": [
+        "Mesin panduan dinamis mendeteksi pembaruan fitur & konfigurasi dengan penanda \"Diperbarui\".",
+        "Penulisan atomik (.tmp + rename) ke psb-store.json, psb-store.backup.json, dan maksimal 15 snapshot bergulir.",
+        "Migrasi skema aditif non-destruktif serta menu Unduh & Pulihkan Cadangan Database (.json) di Panel Admin."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T02:10:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-06",
+      "versionTag": "v2027.6.0",
+      "title": "Fokus Portal PSB Santri Baru & Otorisasi Admin \"2022\"",
+      "category": "Keamanan & Data",
+      "summary": "Penyederhanaan portal agar berfokus penuh pada proses Pendaftaran Santri Baru (PSB) beserta penguncian kode otorisasi Admin Panitia PSB.",
+      "changes": [
+        "Menghapus modul Data Induk Santri dan Modul Khusus Login Guru (Presensi, Jadwal, Rapor, Mutabaah).",
+        "Memastikan kode otorisasi Panel Admin Panitia PSB tetap menggunakan PIN \"2022\"."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T01:45:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-05",
+      "versionTag": "v2027.5.0",
+      "title": "Pencarian, Filter, Paginasi, Ekspor Massal & Antrean WA API Resmi",
+      "category": "Pembaruan Fitur",
+      "summary": "Peningkatan manajemen pendaftar di Panel Admin dengan tabel interaktif, ekspor massal Excel/PDF, dan sistem broadcast WhatsApp API resmi.",
+      "changes": [
+        "Menambahkan Pencarian Cepat, Filter multi-kriteria (Jenjang, Kategori, Tahap, Kelulusan, Adm. 300, Status WA), dan Paginasi.",
+        "Ekspor Massal Microsoft Excel (.xls) dan Rekap PDF multi-halaman untuk hasil filter atau pendaftar terpilih.",
+        "Modul Antrean Pesan Massal & Integrasi WhatsApp API Resmi (Meta Cloud API, Custom HTTPS Gateway, Semi-Otomatis) + penanda \"✓ Sudah Dikirim\" per baris santri."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T01:10:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-04",
+      "versionTag": "v2027.4.0",
+      "title": "Petunjuk Penggunaan Aplikasi Audio-Visual Animatif",
+      "category": "Pembaruan Fitur",
+      "summary": "Penambahan fitur panduan interaktif bersuara narasi Bahasa Indonesia dan animasi visual yang dapat diputar teratur maupun per topik pilihan.",
+      "changes": [
+        "Menambahkan modal Petunjuk Audio-Visual Animatif dengan narasi Web Speech API Bahasa Indonesia.",
+        "Mode Putar Teratur (Semua Topik) dan Mode Pilihan Topik Saja dilengkapi tombol aksi langsung ke fitur terkait."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-04T23:40:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-03",
+      "versionTag": "v2027.3.0",
+      "title": "Tahap 3 Upload adm. PSB 300, 2 File JPEG Otomatis & PDF Kelulusan",
+      "category": "Pembaruan Fitur",
+      "summary": "Integrasi bukti transfer biaya pendaftaran BSI 7177124359, penerbitan Nomor Urut Tes otomatis, dan dokumen resmi JPEG & PDF.",
+      "changes": [
+        "Menambahkan tahap \"3. Upload adm. PSB 300\" (BSI 7177124359 Rp 300.000) dengan Nomor Urut Tes otomatis (TES-2027-XXX).",
+        "Auto-download 2 File JPEG setelah pendaftaran: Formulir Resmi PSB berfoto & Kartu Tes Masuk berfoto.",
+        "Menambahkan Rekening BSI Virtual Account dan unduhan Surat Kelulusan Resmi berformat PDF."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-04T21:15:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-02",
+      "versionTag": "v2027.2.0",
+      "title": "Hitung Mundur 3 Fase WITA, Galeri Dashboard & Media Sosial Resmi",
+      "category": "Pembaruan Fitur",
+      "summary": "Pengaturan hitung mundur mulai/berakhir pendaftaran WITA, Galeri Pondok di atas Pengumuman, serta tautan Media Sosial resmi Pesantren.",
+      "changes": [
+        "Hitung mundur 3 fase WITA: Sebelum mulai (Publik hanya-baca), Sedang berlangsung, dan \"Pendaftaran Berakhir\".",
+        "Penambahan Galeri foto & deskripsi opsional di atas bagian Pengumuman lengkap dengan lightbox preview.",
+        "Default Media Sosial resmi: Facebook (Pesantren Trubus Iman Paser), Instagram (@trubus.iman), YouTube (Ponpes Trubus Iman - Official), & TikTok (@ponpestrubusiman)."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-04T19:00:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "rel-2027-01",
+      "versionTag": "v2027.1.0",
+      "title": "Rilis Awal Sistem Informasi PSB Pondok Pesantren Trubus Iman 2027–2028",
+      "category": "Pembaruan Sistem",
+      "summary": "Peluncuran portal PSB daring lengkap dengan formulir pendaftaran, upload kamera/berkas + Studio Pas Foto, Cek Status PSB, Edit Formulir, dan Supabase Storage.",
+      "changes": [
+        "Formulir Pendaftaran Santri - Santriwati Baru, Edit Formulir, dan Cek Status PSB.",
+        "Studio Pas Foto dengan pilihan Background Merah (SD) dan Background Biru (SMP/SMA) + auto-resize kamera.",
+        "Panel Admin tersembunyi melalui klik logo pesantren dengan penyimpanan persisten & sinkronisasi Supabase Storage."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-04T16:00:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    }
+  ]
+}

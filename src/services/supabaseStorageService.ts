@@ -1,8 +1,18 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { SantriApplicant, UploadedDocumentMeta } from '../types';
+import {
+  PSBConfig,
+  SantriApplicant,
+  UploadedDocumentMeta,
+  WebVersionEntry,
+  WhatsAppApiPublicConfig,
+  WhatsAppQueueItem
+} from '../types';
 
 export const SUPABASE_ADMIN_ACCOUNT = 'kaizura01@gmail.com';
 export const DEFAULT_SUPABASE_BUCKET = 'psb-trubus-iman-2027-2028';
+export const CLOUD_CONFIG_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Config_Snapshot.json';
+export const CLOUD_APPLICANTS_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Applicants_Snapshot.json';
+export const CLOUD_STORE_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Store_Snapshot.json';
 
 const LOCAL_SUPABASE_FILES_KEY = 'psb_trubus_iman_supabase_files_v1';
 const LOCAL_SUPABASE_CONNECTED_KEY = 'psb_trubus_iman_supabase_connected_v1';
@@ -83,6 +93,10 @@ export function initSupabaseConnection(): void {
 
 export function isSupabaseConnected(): boolean {
   return isConnectedInMemory;
+}
+
+export function isCloudSupabaseConfigured(): boolean {
+  return Boolean(supabaseClient);
 }
 
 export function getSupabaseAdminEmail(): string {
@@ -330,10 +344,13 @@ export async function uploadBlobToSupabase(
   // 1. If a live Supabase client is configured via VITE_SUPABASE_URL, upload directly to Supabase Storage bucket
   if (supabaseClient) {
     try {
+      const isJsonSnap =
+        safeFileName.endsWith('.json') || (mimeType || '').includes('application/json');
       const { error } = await supabaseClient.storage
         .from(cleanBucket)
         .upload(safeFileName, blob, {
           contentType: mimeType || blob.type || 'application/octet-stream',
+          cacheControl: isJsonSnap ? '0' : '3600',
           upsert: true
         });
       if (!error) {
@@ -599,3 +616,292 @@ export async function deleteSupabaseFile(
   );
   saveLocalSupabaseFiles(remaining);
 }
+
+// ============================================================================
+// REAL-TIME CROSS-DEVICE SUPABASE CLOUD SYNC (STORAGE + TABLE + REALTIME)
+// ============================================================================
+export interface CloudApplicantsPayload {
+  updatedAt: string;
+  applicants: SantriApplicant[];
+  deletedApplicantIds?: Record<string, string>;
+}
+
+export interface CloudFullStorePayload {
+  config?: PSBConfig;
+  applicants?: SantriApplicant[];
+  waQueue?: WhatsAppQueueItem[];
+  whatsappConfig?: WhatsAppApiPublicConfig;
+  versionHistory?: WebVersionEntry[];
+  _meta?: {
+    lastSavedAt?: string;
+    configUpdatedAt?: string;
+    deletedApplicantIds?: Record<string, string>;
+    schemaVersion?: number;
+  };
+}
+
+function normalizeBucketName(bucketName?: string): string {
+  return (bucketName || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+}
+
+async function uploadCloudJsonObject(
+  fileName: string,
+  payload: unknown,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  if (!supabaseClient) return false;
+  const cleanBucket = normalizeBucketName(bucketName);
+  const jsonText = JSON.stringify(payload, null, 2);
+  const blob = new Blob([jsonText], { type: 'application/json' });
+
+  // Attempt optional Postgres key-value mirror (if user created psb_sync_state table)
+  void (async () => {
+    try {
+      await supabaseClient!
+        .from('psb_sync_state')
+        .upsert(
+          {
+            id: fileName,
+            payload,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'id' }
+        );
+    } catch {
+      // Optional Postgres table may not exist; Storage bucket handles persistence directly
+    }
+  })();
+
+  try {
+    const { error } = await supabaseClient.storage
+      .from(cleanBucket)
+      .upload(fileName, blob, {
+        contentType: 'application/json',
+        cacheControl: '0',
+        upsert: true
+      });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+async function downloadCloudJsonObject<T = any>(
+  fileName: string,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<T | null> {
+  if (!supabaseClient) return null;
+  const cleanBucket = normalizeBucketName(bucketName);
+
+  // 1. Try cache-busted public URL fetch first (bypasses CDN edge caching cleanly)
+  try {
+    const { data: pubData } = supabaseClient.storage
+      .from(cleanBucket)
+      .getPublicUrl(fileName);
+    if (pubData?.publicUrl) {
+      const bustSep = pubData.publicUrl.includes('?') ? '&' : '?';
+      const resp = await fetch(`${pubData.publicUrl}${bustSep}t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' }
+      });
+      if (resp.ok) {
+        const parsed = (await resp.json()) as T;
+        if (parsed && typeof parsed === 'object') {
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // Fall through to authenticated SDK download
+  }
+
+  // 2. Try SDK authenticated Storage download (works even when bucket is private/authenticated)
+  try {
+    const { data, error } = await supabaseClient.storage
+      .from(cleanBucket)
+      .download(fileName);
+    if (!error && data) {
+      const text = await data.text();
+      return JSON.parse(text) as T;
+    }
+  } catch {
+    // Fall through to optional Postgres table lookup
+  }
+
+  // 3. Try optional psb_sync_state Postgres table
+  try {
+    const { data, error } = await supabaseClient
+      .from('psb_sync_state')
+      .select('payload')
+      .eq('id', fileName)
+      .maybeSingle();
+    if (!error && data?.payload) {
+      return data.payload as T;
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+export async function pushCloudConfigSnapshot(
+  config: PSBConfig,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  if (!supabaseClient) return false;
+  const stamped: PSBConfig = {
+    ...config,
+    updatedAt: config.updatedAt || new Date().toISOString(),
+    driveConfig: {
+      ...config.driveConfig,
+      connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT,
+      lastSyncedAt: new Date().toISOString()
+    }
+  };
+  const ok = await uploadCloudJsonObject(
+    CLOUD_CONFIG_SNAPSHOT_FILE,
+    stamped,
+    config.driveConfig?.folderName || bucketName
+  );
+  if (ok) {
+    void broadcastCloudLiveSync('config');
+  }
+  return ok;
+}
+
+export async function fetchCloudConfigSnapshot(
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<PSBConfig | null> {
+  const cfg = await downloadCloudJsonObject<PSBConfig>(CLOUD_CONFIG_SNAPSHOT_FILE, bucketName);
+  if (cfg && cfg.institutionName) return cfg;
+  const storeSnap = await downloadCloudJsonObject<CloudFullStorePayload>(
+    CLOUD_STORE_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (storeSnap?.config) return storeSnap.config;
+  return null;
+}
+
+export async function pushCloudApplicantsSnapshot(
+  applicants: SantriApplicant[],
+  deletedApplicantIds: Record<string, string> = {},
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  if (!supabaseClient) return false;
+  // Strip huge inline base64 previews ONLY if a document already has a remote Supabase URL,
+  // while keeping all essential fields & links intact for every device online.
+  const compactApplicants = applicants.map((a) => ({
+    ...a,
+    documents: (a.documents || []).map((d) => ({
+      ...d,
+      localDataUrl:
+        d.driveWebViewLink && !d.driveWebViewLink.startsWith('data:')
+          ? undefined
+          : d.localDataUrl && d.localDataUrl.length < 400000
+          ? d.localDataUrl
+          : undefined
+    }))
+  }));
+  const payload: CloudApplicantsPayload = {
+    updatedAt: new Date().toISOString(),
+    applicants: compactApplicants,
+    deletedApplicantIds
+  };
+  const ok = await uploadCloudJsonObject(
+    CLOUD_APPLICANTS_SNAPSHOT_FILE,
+    payload,
+    bucketName
+  );
+  if (ok) {
+    void broadcastCloudLiveSync('applicants');
+  }
+  return ok;
+}
+
+export async function fetchCloudApplicantsSnapshot(
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<CloudApplicantsPayload | null> {
+  const snap = await downloadCloudJsonObject<CloudApplicantsPayload>(
+    CLOUD_APPLICANTS_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (snap && Array.isArray(snap.applicants)) return snap;
+  const storeSnap = await downloadCloudJsonObject<CloudFullStorePayload>(
+    CLOUD_STORE_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (storeSnap && Array.isArray(storeSnap.applicants)) {
+    return {
+      updatedAt: storeSnap._meta?.lastSavedAt || new Date().toISOString(),
+      applicants: storeSnap.applicants,
+      deletedApplicantIds: storeSnap._meta?.deletedApplicantIds || {}
+    };
+  }
+  return null;
+}
+
+export async function pushCloudFullStoreSnapshot(
+  storePayload: CloudFullStorePayload,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  if (!supabaseClient) return false;
+  return uploadCloudJsonObject(CLOUD_STORE_SNAPSHOT_FILE, storePayload, bucketName);
+}
+
+export async function fetchCloudFullStoreSnapshot(
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<CloudFullStorePayload | null> {
+  return downloadCloudJsonObject<CloudFullStorePayload>(
+    CLOUD_STORE_SNAPSHOT_FILE,
+    bucketName
+  );
+}
+
+export async function broadcastCloudLiveSync(
+  eventType: 'config' | 'applicants' | 'versions'
+): Promise<void> {
+  if (!supabaseClient) return;
+  try {
+    const channel = supabaseClient.channel('psb-trubus-iman-live');
+    await channel.send({
+      type: 'broadcast',
+      event: 'psb-sync',
+      payload: { eventType, timestamp: new Date().toISOString() }
+    });
+  } catch {
+    // ignore realtime broadcast failure
+  }
+}
+
+export function subscribeToCloudLiveSync(
+  onSyncEvent: (eventType: 'config' | 'applicants' | 'versions') => void
+): () => void {
+  if (!supabaseClient) return () => {};
+  try {
+    const channel = supabaseClient
+      .channel('psb-trubus-iman-live')
+      .on('broadcast', { event: 'psb-sync' }, (msg: any) => {
+        const ev = msg?.payload?.eventType;
+        if (ev === 'config' || ev === 'applicants' || ev === 'versions') {
+          onSyncEvent(ev);
+        } else {
+          onSyncEvent('config');
+        }
+      })
+      .subscribe();
+    return () => {
+      try {
+        supabaseClient?.removeChannel(channel);
+      } catch {
+        // ignore
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
+

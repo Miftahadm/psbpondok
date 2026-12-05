@@ -27,7 +27,10 @@ import { GalleryItem, PersistenceMetaSummary, PSBConfig, TimelineStage } from '.
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
 import { AudioVisualGuideModal } from './components/AudioVisualGuideModal';
-import { initSupabaseConnection } from './services/supabaseStorageService';
+import {
+  initSupabaseConnection,
+  subscribeToCloudLiveSync
+} from './services/supabaseStorageService';
 import { fetchPSBConfigBundle, DEFAULT_PSB_CONFIG } from './services/psbApiService';
 import { getRegistrationCountdownState } from './utils/registrationSchedule';
 import {
@@ -53,13 +56,50 @@ export default function App() {
   // Real-Time WITA Clock & Countdown State
   const [nowTime, setNowTime] = useState<Date>(() => new Date());
 
-  useEffect(() => {
-    initSupabaseConnection();
-    fetchPSBConfigBundle().then(({ config: cfg, persistenceMeta: meta }) => {
+  const syncLiveConfig = useCallback(async () => {
+    try {
+      const { config: cfg, persistenceMeta: meta } = await fetchPSBConfigBundle();
       setConfig(cfg);
       if (meta) setPersistenceMeta(meta);
-    });
+    } catch {
+      // Keep current config cleanly if offline
+    }
   }, []);
+
+  useEffect(() => {
+    initSupabaseConnection();
+    void syncLiveConfig();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncLiveConfig();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const unsubscribeRealtime = subscribeToCloudLiveSync((eventType) => {
+      if (eventType === 'config' || eventType === 'versions') {
+        void syncLiveConfig();
+      }
+    });
+
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncLiveConfig();
+      }
+    }, 20000);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      unsubscribeRealtime();
+      clearInterval(pollTimer);
+    };
+  }, [syncLiveConfig]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1093,6 +1133,10 @@ export default function App() {
         formConfig={config.formConfig}
         config={config}
         scheduleState={scheduleState}
+        onConfigRefreshed={(freshCfg, freshMeta) => {
+          setConfig(freshCfg);
+          if (freshMeta) setPersistenceMeta(freshMeta);
+        }}
         onApplicantSaved={(app) => {
           setLastRegisteredNumber(app.registrationNumber);
           showToast(`Data pendaftaran ${app.registrationNumber} berhasil disimpan otomatis ke Supabase.`);

@@ -12,7 +12,13 @@ import {
   DEFAULT_SUPABASE_BUCKET,
   SUPABASE_ADMIN_ACCOUNT,
   syncApplicantAndDocumentsToSupabase,
-  uploadBlobToSupabase
+  isCloudSupabaseConfigured,
+  pushCloudConfigSnapshot,
+  fetchCloudConfigSnapshot,
+  pushCloudApplicantsSnapshot,
+  fetchCloudApplicantsSnapshot,
+  pushCloudFullStoreSnapshot,
+  broadcastCloudLiveSync
 } from './supabaseStorageService';
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
 
@@ -27,6 +33,7 @@ const LEGACY_CONFIG_KEYS = [
 ];
 const APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_applicants_v2';
 const LEGACY_APPLICANTS_KEYS = ['psb_trubus_iman_applicants_v1'];
+const DELETED_APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_deleted_applicants_v1';
 const WA_QUEUE_STORAGE_KEY = 'psb_trubus_iman_wa_queue_v1';
 const WA_CONFIG_STORAGE_KEY = 'psb_trubus_iman_wa_cfg_v1';
 const WEB_VERSIONS_STORAGE_KEY = 'psb_trubus_iman_web_versions_v1';
@@ -584,23 +591,132 @@ function setLocalApplicants(list: SantriApplicant[]) {
   }
 }
 
+function toTimestampMs(iso?: string): number {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function getDeletedApplicantsMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DELETED_APPLICANTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function setDeletedApplicantsMap(map: Record<string, string>) {
+  try {
+    localStorage.setItem(DELETED_APPLICANTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function pickNewerConfig(a: PSBConfig | null, b: PSBConfig | null): PSBConfig | null {
+  if (!a) return b;
+  if (!b) return a;
+  const aTs = toTimestampMs(a.updatedAt || a.driveConfig?.lastSyncedAt);
+  const bTs = toTimestampMs(b.updatedAt || b.driveConfig?.lastSyncedAt);
+  return bTs > aTs ? b : a;
+}
+
+function mergeApplicantsNewestWins(
+  primaryList: SantriApplicant[],
+  secondaryList: SantriApplicant[],
+  deletedMap: Record<string, string> = {}
+): SantriApplicant[] {
+  const byId = new Map<string, SantriApplicant>();
+
+  const consider = (item: SantriApplicant) => {
+    if (!item?.id) return;
+    const delTs = toTimestampMs(deletedMap[item.id]);
+    const itemTs = toTimestampMs(item.updatedAt || item.createdAt);
+    if (delTs > itemTs) return;
+    const existing = byId.get(item.id);
+    if (!existing) {
+      byId.set(item.id, item);
+      return;
+    }
+    const existingTs = toTimestampMs(existing.updatedAt || existing.createdAt);
+    if (itemTs > existingTs) {
+      byId.set(item.id, item);
+    }
+  };
+
+  for (const item of primaryList || []) consider(item);
+  for (const item of secondaryList || []) consider(item);
+
+  return Array.from(byId.values()).sort(
+    (a, b) => toTimestampMs(b.createdAt || b.updatedAt) - toTimestampMs(a.createdAt || a.updatedAt)
+  );
+}
+
+function computeNextRegistrationNumber(list: SantriApplicant[]): {
+  regNum: string;
+  padded: string;
+} {
+  let maxSeq = 0;
+  for (const a of list || []) {
+    const m = String(a?.registrationNumber || '').match(/(\d+)$/);
+    if (m) {
+      const val = Number(m[1]);
+      if (Number.isFinite(val) && val > maxSeq) maxSeq = val;
+    }
+  }
+  const padded = String(maxSeq + 1).padStart(4, '0');
+  return { regNum: `PSB-TI-2027-${padded}`, padded };
+}
+
 /**
- * Automatically snapshots the latest PSB configuration to Supabase Storage in the background.
+ * Automatically snapshots the latest PSB configuration & full store to Supabase Storage in the background.
  */
 async function autoBackupConfigToSupabase(config: PSBConfig) {
   try {
     const bucketName = config.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-    const blob = new Blob([JSON.stringify(config, null, 2)], {
-      type: 'application/json'
-    });
-    await uploadBlobToSupabase(
-      blob,
-      'PSB_Trubus_Iman_Config_Snapshot.json',
-      'application/json',
-      bucketName
-    );
+    await pushCloudConfigSnapshot(config, bucketName);
   } catch {
     // Silent background sync
+  }
+}
+
+export async function syncFullStateToCloud(overrideConfig?: PSBConfig): Promise<boolean> {
+  if (!isCloudSupabaseConfigured()) return false;
+  try {
+    const cfg = normalizeConfig(overrideConfig || getLocalConfig());
+    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    const applicants = getLocalApplicants();
+    const deletedMap = getDeletedApplicantsMap();
+    const waQueue = getLocalWaQueue();
+    const versionBundle = getLocalWebVersionBundle();
+    const nowIso = new Date().toISOString();
+
+    const [cfgOk, appsOk, fullOk] = await Promise.all([
+      pushCloudConfigSnapshot(cfg, bucketName),
+      pushCloudApplicantsSnapshot(applicants, deletedMap, bucketName),
+      pushCloudFullStoreSnapshot(
+        {
+          config: cfg,
+          applicants,
+          waQueue,
+          versionHistory: versionBundle.versions,
+          _meta: {
+            lastSavedAt: nowIso,
+            configUpdatedAt: cfg.updatedAt || nowIso,
+            deletedApplicantIds: deletedMap
+          }
+        },
+        bucketName
+      )
+    ]);
+    return Boolean(cfgOk || appsOk || fullOk);
+  } catch {
+    return false;
   }
 }
 
@@ -609,7 +725,16 @@ async function safeApiFetch<T = any>(
   options?: RequestInit
 ): Promise<{ ok: boolean; status: number; data: T | null; isJson: boolean }> {
   try {
-    const res = await fetch(url, options);
+    const mergedHeaders: Record<string, string> = {
+      'Cache-Control': 'no-cache',
+      Pragma: 'no-cache',
+      ...((options?.headers as Record<string, string>) || {})
+    };
+    const res = await fetch(url, {
+      ...options,
+      cache: 'no-store',
+      headers: mergedHeaders
+    });
     const contentType = res.headers.get('content-type') || '';
     const text = await res.text();
 
@@ -663,19 +788,48 @@ export async function fetchPSBConfigBundle(): Promise<{
   config: PSBConfig;
   persistenceMeta?: PersistenceMetaSummary;
 }> {
-  const apiRes = await safeApiFetch<{
-    config?: PSBConfig;
-    persistenceMeta?: PersistenceMetaSummary;
-  }>('/api/config');
-  if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
-    const normalized = normalizeConfig(apiRes.data.config);
-    setLocalConfig(normalized);
-    return {
-      config: normalized,
-      persistenceMeta: apiRes.data.persistenceMeta
-    };
+  const localCfg = getLocalConfig();
+  const bucketName = localCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+
+  const [apiRes, cloudCfg] = await Promise.all([
+    safeApiFetch<{
+      config?: PSBConfig;
+      persistenceMeta?: PersistenceMetaSummary;
+    }>('/api/config'),
+    isCloudSupabaseConfigured()
+      ? fetchCloudConfigSnapshot(bucketName).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  const serverCfg =
+    apiRes.isJson && apiRes.ok && apiRes.data?.config
+      ? normalizeConfig(apiRes.data.config)
+      : null;
+  const normalizedCloudCfg = cloudCfg ? normalizeConfig(cloudCfg) : null;
+
+  let winningCfg: PSBConfig | null = null;
+  if (serverCfg && normalizedCloudCfg) {
+    winningCfg = pickNewerConfig(serverCfg, normalizedCloudCfg);
+  } else if (normalizedCloudCfg) {
+    winningCfg = normalizedCloudCfg;
+  } else if (serverCfg) {
+    winningCfg = serverCfg;
+  } else {
+    winningCfg = localCfg;
   }
-  return { config: getLocalConfig() };
+
+  // On static deployments (no Express backend) where remote cloud has no timestamp yet vs newer local edit, keep newer
+  if (!serverCfg && normalizedCloudCfg) {
+    winningCfg = pickNewerConfig(localCfg, normalizedCloudCfg);
+  }
+
+  const finalCfg = normalizeConfig(winningCfg || localCfg);
+  setLocalConfig(finalCfg);
+
+  return {
+    config: finalCfg,
+    persistenceMeta: apiRes.data?.persistenceMeta
+  };
 }
 
 export async function fetchPSBConfig(): Promise<PSBConfig> {
@@ -687,18 +841,17 @@ export async function updatePSBConfig(
   newConfig: PSBConfig,
   password = DEFAULT_ADMIN_PIN
 ): Promise<PSBConfig> {
+  const nowIso = new Date().toISOString();
   const normalized = normalizeConfig({
     ...newConfig,
+    updatedAt: nowIso,
     driveConfig: {
       ...newConfig.driveConfig,
       connectedAdminEmail: SUPABASE_ADMIN_ACCOUNT,
-      lastSyncedAt: new Date().toISOString()
+      lastSyncedAt: nowIso
     }
   });
   setLocalConfig(normalized);
-
-  // Automatically sync config snapshot to Supabase Storage
-  void autoBackupConfigToSupabase(normalized);
 
   const apiRes = await safeApiFetch<{ config?: PSBConfig }>('/api/admin/config', {
     method: 'PUT',
@@ -706,55 +859,138 @@ export async function updatePSBConfig(
     body: JSON.stringify({ config: normalized })
   });
 
+  let finalConfig = normalized;
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
-    const serverNormalized = normalizeConfig(apiRes.data.config);
-    setLocalConfig(serverNormalized);
-    return serverNormalized;
+    finalConfig = normalizeConfig({
+      ...apiRes.data.config,
+      updatedAt: apiRes.data.config.updatedAt || nowIso
+    });
+    setLocalConfig(finalConfig);
   }
-  return normalized;
+
+  // Push config + full snapshot directly to Supabase Cloud so any device online sees the update immediately
+  await autoBackupConfigToSupabase(finalConfig);
+  void syncFullStateToCloud(finalConfig);
+  return finalConfig;
+}
+
+export async function syncApplicantsWithCloud(): Promise<SantriApplicant[]> {
+  const localList = getLocalApplicants();
+  const deletedMap = getDeletedApplicantsMap();
+  if (!isCloudSupabaseConfigured()) {
+    return localList;
+  }
+  try {
+    const cfg = getLocalConfig();
+    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    const cloudSnap = await fetchCloudApplicantsSnapshot(bucketName);
+    if (!cloudSnap || !Array.isArray(cloudSnap.applicants)) {
+      return localList;
+    }
+    const mergedDeletes = {
+      ...deletedMap,
+      ...(cloudSnap.deletedApplicantIds || {})
+    };
+    setDeletedApplicantsMap(mergedDeletes);
+
+    // If cloud has newer snapshot, merge cleanly so new online registrations appear on every device
+    const merged = mergeApplicantsNewestWins(localList, cloudSnap.applicants, mergedDeletes);
+    setLocalApplicants(merged);
+    return merged;
+  } catch {
+    return localList;
+  }
 }
 
 export async function fetchAllApplicants(
   password = DEFAULT_ADMIN_PIN
 ): Promise<SantriApplicant[]> {
-  const apiRes = await safeApiFetch<{ applicants?: SantriApplicant[] }>(
-    '/api/admin/applicants',
-    {
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+  const [apiRes, cloudSnap] = await Promise.all([
+    safeApiFetch<{ applicants?: SantriApplicant[] }>('/api/admin/applicants', {
       headers: getStaffHeaders(password)
-    }
-  );
+    }),
+    isCloudSupabaseConfigured()
+      ? fetchCloudApplicantsSnapshot(bucketName).catch(() => null)
+      : Promise.resolve(null)
+  ]);
 
-  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.applicants)) {
-    setLocalApplicants(apiRes.data.applicants);
-    return apiRes.data.applicants;
+  const deletedMap = {
+    ...getDeletedApplicantsMap(),
+    ...(cloudSnap?.deletedApplicantIds || {})
+  };
+  setDeletedApplicantsMap(deletedMap);
+
+  const serverList =
+    apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.applicants)
+      ? apiRes.data.applicants
+      : null;
+  const cloudList = cloudSnap && Array.isArray(cloudSnap.applicants) ? cloudSnap.applicants : null;
+
+  if (serverList && cloudList) {
+    const merged = mergeApplicantsNewestWins(serverList, cloudList, deletedMap);
+    setLocalApplicants(merged);
+    return merged;
+  }
+  if (cloudList) {
+    const merged = mergeApplicantsNewestWins(getLocalApplicants(), cloudList, deletedMap);
+    setLocalApplicants(merged);
+    return merged;
+  }
+  if (serverList) {
+    setLocalApplicants(serverList);
+    return serverList;
   }
   return getLocalApplicants();
 }
 
 export async function lookupSantriApplicant(query: string): Promise<SantriApplicant> {
   const q = query.trim();
-  const apiRes = await safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
-    `/api/applicants/lookup?q=${encodeURIComponent(q)}`
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+
+  const [apiRes, cloudSnap] = await Promise.all([
+    safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
+      `/api/applicants/lookup?q=${encodeURIComponent(q)}`
+    ),
+    isCloudSupabaseConfigured()
+      ? fetchCloudApplicantsSnapshot(bucketName).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  const mergedDeletes = {
+    ...getDeletedApplicantsMap(),
+    ...(cloudSnap?.deletedApplicantIds || {})
+  };
+  let mergedList = getLocalApplicants();
+  if (cloudSnap && Array.isArray(cloudSnap.applicants)) {
+    mergedList = mergeApplicantsNewestWins(mergedList, cloudSnap.applicants, mergedDeletes);
+    setLocalApplicants(mergedList);
+  }
+
+  const cloudMatch = findApplicantInList(mergedList, q);
+  if (apiRes.isJson && apiRes.ok && apiRes.data?.applicant) {
+    const srv = apiRes.data.applicant;
+    if (
+      cloudMatch &&
+      cloudMatch.id === srv.id &&
+      toTimestampMs(cloudMatch.updatedAt) > toTimestampMs(srv.updatedAt)
+    ) {
+      return cloudMatch;
+    }
+    return srv;
+  }
+
+  if (cloudMatch) {
+    return cloudMatch;
+  }
+
+  if (apiRes.isJson && apiRes.status === 404 && apiRes.data?.error) {
+    throw new Error(apiRes.data.error);
+  }
+
+  throw new Error(
+    'Data calon santri tidak ditemukan. Pastikan Nomor Pendaftaran (contoh: PSB-TI-2027-0001) atau NIK sudah benar.'
   );
-
-  if (apiRes.isJson) {
-    if (apiRes.ok && apiRes.data?.applicant) {
-      return apiRes.data.applicant;
-    }
-    if (apiRes.status === 404 && apiRes.data?.error) {
-      const localFound = findApplicantInList(getLocalApplicants(), q);
-      if (localFound) return localFound;
-      throw new Error(apiRes.data.error);
-    }
-  }
-
-  const localFound = findApplicantInList(getLocalApplicants(), q);
-  if (!localFound) {
-    throw new Error(
-      'Data calon santri tidak ditemukan. Pastikan Nomor Pendaftaran (contoh: PSB-TI-2027-0001) atau NIK sudah benar.'
-    );
-  }
-  return localFound;
 }
 
 function findApplicantInList(
@@ -775,13 +1011,21 @@ function findApplicantInList(
 
 export function generateNextExamQueueNumber(existingList?: SantriApplicant[]): string {
   const list = existingList || getLocalApplicants();
+  let maxSeq = 0;
+  for (const a of list) {
+    const m = String(a?.examQueueNumber || '').match(/(\d+)$/);
+    if (m) {
+      const val = Number(m[1]);
+      if (Number.isFinite(val) && val > maxSeq) maxSeq = val;
+    }
+  }
   const countWithQueue = list.filter(
     (a) =>
       Boolean(a.examQueueNumber) ||
       Boolean(a.paymentProofUrl) ||
       (a.documents || []).some((d) => d.docType === 'bukti_transfer_adm')
   ).length;
-  const nextSeq = String(countWithQueue + 1).padStart(3, '0');
+  const nextSeq = String(Math.max(maxSeq, countWithQueue) + 1).padStart(3, '0');
   return `TES-2027-${nextSeq}`;
 }
 
@@ -789,8 +1033,11 @@ export async function registerSantriApplicant(
   payload: Partial<SantriApplicant>,
   adminPassword?: string
 ): Promise<SantriApplicant> {
+  const latestCfgBundle = await fetchPSBConfigBundle();
+  const latestCfg = latestCfgBundle.config;
+
   if (!adminPassword) {
-    const schedule = getRegistrationCountdownState(getLocalConfig(), new Date());
+    const schedule = getRegistrationCountdownState(latestCfg, new Date());
     if (!schedule.canPublicInput) {
       throw new Error(
         schedule.phase === 'upcoming'
@@ -800,7 +1047,8 @@ export async function registerSantriApplicant(
     }
   }
 
-  const currentBefore = getLocalApplicants();
+  // Pull newest cloud applicants before allocating reg number & exam queue number
+  const currentBefore = await syncApplicantsWithCloud();
   const hasTransferDoc =
     Boolean(payload.paymentProofUrl) ||
     (Array.isArray(payload.documents) &&
@@ -840,10 +1088,7 @@ export async function registerSantriApplicant(
   if (apiRes.isJson && apiRes.ok && apiRes.data?.applicant) {
     createdApplicant = apiRes.data.applicant;
   } else {
-    const current = getLocalApplicants();
-    const nextIndex = current.length + 1;
-    const padded = String(nextIndex).padStart(4, '0');
-    const registrationNumber = `PSB-TI-2027-${padded}`;
+    const { regNum: registrationNumber, padded } = computeNextRegistrationNumber(currentBefore);
     const now = new Date().toISOString();
 
     const transferDoc = (enrichedPayload.documents || []).find(
@@ -883,15 +1128,15 @@ export async function registerSantriApplicant(
       agreementStatementSnapshot: enrichedPayload.agreementStatementSnapshot || '',
       driveDossierFileId: enrichedPayload.driveDossierFileId || '',
       driveDossierLink: enrichedPayload.driveDossierLink || '',
+      waSentStatus: 'Belum Dikirim',
       createdAt: now,
       updatedAt: now
     };
   }
 
   // Automatically sync all applicant documents & dossier to Supabase
+  const bucketName = latestCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
   try {
-    const cfg = getLocalConfig();
-    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
     const { updatedApplicant } = await syncApplicantAndDocumentsToSupabase(
       createdApplicant,
       bucketName,
@@ -902,11 +1147,17 @@ export async function registerSantriApplicant(
     // ignore background sync warning
   }
 
-  const current = getLocalApplicants();
-  setLocalApplicants([
+  const latestAfter = await syncApplicantsWithCloud();
+  const nextList = [
     createdApplicant,
-    ...current.filter((a) => a.id !== createdApplicant.id)
-  ]);
+    ...latestAfter.filter((a) => a.id !== createdApplicant.id)
+  ];
+  setLocalApplicants(nextList);
+
+  if (isCloudSupabaseConfigured()) {
+    await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
+    void broadcastCloudLiveSync('applicants');
+  }
 
   return createdApplicant;
 }
@@ -916,8 +1167,11 @@ export async function updateSantriApplicant(
   updates: Partial<SantriApplicant>,
   password?: string
 ): Promise<SantriApplicant> {
+  const latestCfgBundle = await fetchPSBConfigBundle();
+  const latestCfg = latestCfgBundle.config;
+
   if (!password) {
-    const schedule = getRegistrationCountdownState(getLocalConfig(), new Date());
+    const schedule = getRegistrationCountdownState(latestCfg, new Date());
     if (!schedule.canPublicInput) {
       throw new Error(
         schedule.phase === 'upcoming'
@@ -927,7 +1181,7 @@ export async function updateSantriApplicant(
     }
   }
 
-  const current = getLocalApplicants();
+  const current = await syncApplicantsWithCloud();
   const idx = current.findIndex((a) => a.id === id || a.registrationNumber === id);
   const existing = idx !== -1 ? current[idx] : undefined;
 
@@ -1000,9 +1254,8 @@ export async function updateSantriApplicant(
   }
 
   // Automatically sync updated applicant dossier & documents to Supabase
+  const bucketName = latestCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
   try {
-    const cfg = getLocalConfig();
-    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
     const { updatedApplicant: synced } = await syncApplicantAndDocumentsToSupabase(
       updatedApplicant,
       bucketName,
@@ -1013,9 +1266,15 @@ export async function updateSantriApplicant(
     // ignore background sync warning
   }
 
-  if (idx !== -1) {
-    current[idx] = updatedApplicant;
-    setLocalApplicants([...current]);
+  const nextList =
+    idx !== -1
+      ? current.map((a) => (a.id === updatedApplicant.id ? updatedApplicant : a))
+      : [updatedApplicant, ...current];
+  setLocalApplicants(nextList);
+
+  if (isCloudSupabaseConfigured()) {
+    await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
+    void broadcastCloudLiveSync('applicants');
   }
 
   return updatedApplicant;
@@ -1030,8 +1289,21 @@ export async function removeSantriApplicant(
     headers: getStaffHeaders(password)
   });
 
-  const current = getLocalApplicants();
-  setLocalApplicants(current.filter((a) => a.id !== id));
+  const deletedMap = {
+    ...getDeletedApplicantsMap(),
+    [id]: new Date().toISOString()
+  };
+  setDeletedApplicantsMap(deletedMap);
+
+  const current = await syncApplicantsWithCloud();
+  const nextList = current.filter((a) => a.id !== id);
+  setLocalApplicants(nextList);
+
+  if (isCloudSupabaseConfigured()) {
+    const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+    await pushCloudApplicantsSnapshot(nextList, deletedMap, bucketName);
+    void broadcastCloudLiveSync('applicants');
+  }
 }
 
 // ============================================================================
@@ -1257,6 +1529,7 @@ export async function enqueueWhatsAppBroadcast(
     if (apiRes.data?.queue && apiRes.data?.applicants) {
       setLocalApplicants(apiRes.data.applicants);
       setLocalWaQueue(apiRes.data.queue);
+      void syncFullStateToCloud();
       return {
         addedCount: apiRes.data.addedCount || 0,
         queue: apiRes.data.queue,
@@ -1293,12 +1566,14 @@ export async function enqueueWhatsAppBroadcast(
     return {
       ...a,
       waSentStatus: 'Antrean' as const,
-      waLastTemplate: payload.templateName
+      waLastTemplate: payload.templateName,
+      updatedAt: now
     };
   });
 
   setLocalApplicants(updatedApplicants);
   setLocalWaQueue(queue);
+  void syncFullStateToCloud();
   return { addedCount, queue, applicants: updatedApplicants };
 }
 
@@ -1329,6 +1604,7 @@ export async function processWhatsAppQueue(
     if (apiRes.data?.queue && apiRes.data?.applicants) {
       setLocalApplicants(apiRes.data.applicants);
       setLocalWaQueue(apiRes.data.queue);
+      void syncFullStateToCloud();
       return {
         sentCount: apiRes.data.sentCount || 0,
         failedCount: apiRes.data.failedCount || 0,
@@ -1365,12 +1641,14 @@ export async function processWhatsAppQueue(
       ...a,
       waSentStatus: 'Sudah Dikirim' as const,
       waSentAt: now,
-      waLastTemplate: tpl
+      waLastTemplate: tpl,
+      updatedAt: now
     };
   });
 
   setLocalWaQueue(nextQueue);
   setLocalApplicants(nextApplicants);
+  void syncFullStateToCloud();
   return { sentCount, failedCount: 0, queue: nextQueue, applicants: nextApplicants };
 }
 
@@ -1394,6 +1672,11 @@ export async function markApplicantWhatsAppSent(
   });
   if (apiRes.isJson && apiRes.ok && apiRes.data?.applicant) {
     if (Array.isArray(apiRes.data.queue)) setLocalWaQueue(apiRes.data.queue);
+    const updatedList = getLocalApplicants().map((a) =>
+      a.id === applicantId ? apiRes.data!.applicant! : a
+    );
+    setLocalApplicants(updatedList);
+    void syncFullStateToCloud();
     return {
       applicant: apiRes.data.applicant,
       queue: apiRes.data.queue || []
@@ -1415,7 +1698,8 @@ export async function markApplicantWhatsAppSent(
     ...applicants[idx],
     waSentStatus: nextStatus,
     waSentAt: nextStatus === 'Sudah Dikirim' ? now : applicants[idx].waSentAt,
-    waLastTemplate: options.templateName || applicants[idx].waLastTemplate || 'Manual wa.me'
+    waLastTemplate: options.templateName || applicants[idx].waLastTemplate || 'Manual wa.me',
+    updatedAt: now
   };
   applicants[idx] = updatedApplicant;
   setLocalApplicants(applicants);
@@ -1441,6 +1725,7 @@ export async function markApplicantWhatsAppSent(
     return item;
   });
   setLocalWaQueue(queue);
+  void syncFullStateToCloud();
   return { applicant: updatedApplicant, queue };
 }
 
@@ -1561,11 +1846,15 @@ export async function restoreFullDatabaseBackup(
   }
 
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
-    const normalized = normalizeConfig(apiRes.data.config);
+    const normalized = normalizeConfig({
+      ...apiRes.data.config,
+      updatedAt: new Date().toISOString()
+    });
     setLocalConfig(normalized);
     if (Array.isArray(apiRes.data.applicants)) {
       setLocalApplicants(apiRes.data.applicants);
     }
+    void syncFullStateToCloud(normalized);
     return {
       mode: apiRes.data.mode || mode,
       addedApplicants: apiRes.data.addedApplicants || 0,
@@ -1582,7 +1871,9 @@ export async function restoreFullDatabaseBackup(
     throw new Error('Format file cadangan JSON tidak dikenali.');
   }
 
-  const nextConfig = rawData.config ? normalizeConfig(rawData.config) : getLocalConfig();
+  const nextConfig = rawData.config
+    ? normalizeConfig({ ...rawData.config, updatedAt: new Date().toISOString() })
+    : getLocalConfig();
   setLocalConfig(nextConfig);
 
   const existingApplicants = getLocalApplicants();
@@ -1615,6 +1906,7 @@ export async function restoreFullDatabaseBackup(
     setLocalWaQueue(incomingQueue);
   }
 
+  void syncFullStateToCloud(nextConfig);
   const bundle = getLocalWebVersionBundle();
   return {
     mode,
@@ -1647,6 +1939,22 @@ export interface WebVersionBundle {
 }
 
 const BASELINE_WEB_VERSIONS: WebVersionEntry[] = [
+  {
+    id: 'rel-2027-11',
+    versionTag: 'v2027.9.1',
+    title: 'Sinkronisasi Data Dinamis Lintas Perangkat & Pencatatan Real-Time Supabase',
+    category: 'Keamanan & Data',
+    summary:
+      'Pembaruan sistem sinkronisasi cloud Supabase dan auto-refresh real-time sehingga seluruh perubahan Panel Admin serta input data pendaftaran santri selalu mutakhir di semua perangkat yang membuka aplikasi secara online.',
+    changes: [
+      'Menambahkan sinkronisasi snapshot konfigurasi & data pendaftar dua arah (push & pull) ke Supabase Storage + Realtime Broadcast serta tabel opsional psb_sync_state dengan cache-busting (cacheControl: 0 / no-store).',
+      'Dashboard utama, Formulir Pendaftaran, Cek Status PSB, dan Panel Admin otomatis menyegarkan pembaruan terbaru dari perangkat mana pun saat online.',
+      'Penomoran pendaftaran (PSB-TI-2027-XXXX) dan Nomor Urut Tes (TES-2027-XXX) kini menghitung nomor urut tertinggi lintas server & Supabase agar bebas bentrok antar perangkat.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:15:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
   {
     id: 'rel-2027-10',
     versionTag: 'v2027.9.0',
@@ -1791,7 +2099,7 @@ function getLocalWebVersionBundle(): WebVersionBundle {
           (a, b) => new Date(b.recordedAt || 0).getTime() - new Date(a.recordedAt || 0).getTime()
         );
         return {
-          currentVersion: merged[0]?.versionTag || 'v2027.8.1',
+          currentVersion: merged[0]?.versionTag || 'v2027.9.1',
           buildFingerprint: buildFp,
           schemaVersion: parsed.schemaVersion || 4,
           versions: merged
@@ -1802,7 +2110,7 @@ function getLocalWebVersionBundle(): WebVersionBundle {
     // ignore
   }
   return {
-    currentVersion: BASELINE_WEB_VERSIONS[0]?.versionTag || 'v2027.8.1',
+    currentVersion: BASELINE_WEB_VERSIONS[0]?.versionTag || 'v2027.9.1',
     buildFingerprint: buildFp,
     schemaVersion: 4,
     versions: [...BASELINE_WEB_VERSIONS]
@@ -1864,6 +2172,8 @@ export async function addWebVersionEntry(
       throw new Error(apiRes.data?.error || 'Gagal menyimpan catatan versi web.');
     }
     if (apiRes.data?.entry && Array.isArray(apiRes.data?.versions)) {
+      void syncFullStateToCloud();
+      void broadcastCloudLiveSync('versions');
       return {
         entry: apiRes.data.entry,
         currentVersion: apiRes.data.currentVersion || apiRes.data.entry.versionTag,
@@ -1875,9 +2185,9 @@ export async function addWebVersionEntry(
 
   // Fallback for static Vercel deployments without Express /api backend
   const bundle = getLocalWebVersionBundle();
-  const topTag = bundle.versions[0]?.versionTag || 'v2027.8.1';
+  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.1';
   const match = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.8.2';
+  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.2';
   const cleanChanges = (payload.changes || []).map((c) => c.trim()).filter(Boolean);
   const entry: WebVersionEntry = {
     id: `ver-${Date.now()}`,
@@ -1902,6 +2212,8 @@ export async function addWebVersionEntry(
   } catch {
     // ignore
   }
+  void syncFullStateToCloud();
+  void broadcastCloudLiveSync('versions');
   return {
     entry,
     currentVersion: entry.versionTag,
@@ -1922,8 +2234,10 @@ export async function deleteWebVersionEntry(
     headers: getStaffHeaders(adminPassword)
   });
   if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.versions)) {
+    void syncFullStateToCloud();
+    void broadcastCloudLiveSync('versions');
     return {
-      currentVersion: apiRes.data.currentVersion || 'v2027.8.1',
+      currentVersion: apiRes.data.currentVersion || 'v2027.9.1',
       versions: apiRes.data.versions
     };
   }
@@ -1937,7 +2251,7 @@ export async function deleteWebVersionEntry(
     throw new Error('Minimal satu catatan versi harus tetap dipertahankan.');
   }
   const nextVersions = bundle.versions.filter((v) => v.id !== id);
-  const currentVersion = nextVersions[0]?.versionTag || 'v2027.8.1';
+  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.1';
   try {
     localStorage.setItem(
       WEB_VERSIONS_STORAGE_KEY,
@@ -1946,6 +2260,8 @@ export async function deleteWebVersionEntry(
   } catch {
     // ignore
   }
+  void syncFullStateToCloud();
+  void broadcastCloudLiveSync('versions');
   return { currentVersion, versions: nextVersions };
 }
 

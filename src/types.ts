@@ -105,6 +105,7 @@ export interface PSBConfig {
     connectedAdminEmail: string;
     lastSyncedAt: string;
   };
+  updatedAt?: string;
 }
 
 export interface UploadedDocumentMeta {

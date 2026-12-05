@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   CheckCircle2,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   FormConfig,
+  PersistenceMetaSummary,
   PSBConfig,
   RequiredDocumentConfig,
   SantriApplicant,
@@ -34,10 +35,12 @@ import {
   SUPABASE_ADMIN_ACCOUNT
 } from '../services/supabaseStorageService';
 import {
+  fetchPSBConfigBundle,
+  generateNextExamQueueNumber,
   lookupSantriApplicant,
   registerSantriApplicant,
-  updateSantriApplicant,
-  generateNextExamQueueNumber
+  syncApplicantsWithCloud,
+  updateSantriApplicant
 } from '../services/psbApiService';
 import {
   downloadBothRegistrationJpegs,
@@ -63,6 +66,7 @@ interface RegistrationModalProps {
   formConfig?: FormConfig;
   config?: PSBConfig;
   scheduleState?: RegistrationCountdownState;
+  onConfigRefreshed?: (cfg: PSBConfig, meta?: PersistenceMetaSummary) => void;
   onApplicantSaved: (applicant: SantriApplicant) => void;
 }
 
@@ -133,6 +137,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   formConfig,
   config,
   scheduleState,
+  onConfigRefreshed,
   onApplicantSaved
 }) => {
   const canPublicInput = scheduleState ? scheduleState.canPublicInput : true;
@@ -198,6 +203,24 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     testCardJpegUrl: string;
   } | null>(null);
   const [confirmOverwriteModal, setConfirmOverwriteModal] = useState(false);
+
+  useEffect(() => {
+    if (!mode) return;
+    let active = true;
+    fetchPSBConfigBundle()
+      .then((bundle) => {
+        if (active) {
+          onConfigRefreshed?.(bundle.config, bundle.persistenceMeta);
+        }
+      })
+      .catch(() => {
+        // ignore offline warning
+      });
+    void syncApplicantsWithCloud();
+    return () => {
+      active = false;
+    };
+  }, [mode]);
 
   if (!mode) return null;
 
@@ -386,8 +409,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           ),
           newDocMeta
         ];
-        const assignedQueue =
-          targetActiveApplicant.examQueueNumber || generateNextExamQueueNumber();
         const nextStage = Math.max(targetActiveApplicant.currentStage || 1, 3) as
           | 1
           | 2
@@ -398,7 +419,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         const updated = await updateSantriApplicant(targetActiveApplicant.id, {
           documents: currentApplicantDocs,
           paymentProofUrl: driveWebViewLink || localDataUrl,
-          examQueueNumber: assignedQueue,
+          examQueueNumber: targetActiveApplicant.examQueueNumber || undefined,
           currentStage: nextStage
         });
         if (foundApplicant && foundApplicant.id === updated.id) {

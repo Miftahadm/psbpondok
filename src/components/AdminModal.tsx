@@ -57,11 +57,13 @@ import {
 } from '../types';
 import {
   verifyAdminPassword,
+  fetchPSBConfigBundle,
   updatePSBConfig,
   fetchAllApplicants,
   updateSantriApplicant,
   removeSantriApplicant,
   registerSantriApplicant,
+  syncFullStateToCloud,
   DEFAULT_ADMIN_PIN,
   DEFAULT_PSB_CONFIG,
   fetchWhatsAppConfig,
@@ -80,6 +82,7 @@ import {
 } from '../services/psbApiService';
 import {
   DEFAULT_SUPABASE_BUCKET,
+  subscribeToCloudLiveSync,
   uploadFileToSupabase
 } from '../services/supabaseStorageService';
 import {
@@ -274,10 +277,38 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [isUnlocked, activeTab]);
 
   useEffect(() => {
-    if (isUnlocked) {
-      loadWebVersions();
-    }
-  }, [isUnlocked]);
+    if (!isOpen || !isUnlocked) return;
+
+    fetchPSBConfigBundle()
+      .then((bundle) => {
+        onConfigUpdated(bundle.config);
+        if (bundle.persistenceMeta) {
+          setBackupMeta(bundle.persistenceMeta);
+          onPersistenceMetaUpdated?.(bundle.persistenceMeta);
+        }
+      })
+      .catch(() => {
+        // ignore offline fallback
+      });
+
+    void loadWebVersions();
+
+    const unsubscribe = subscribeToCloudLiveSync((eventType) => {
+      if (eventType === 'applicants') {
+        void loadApplicants();
+      } else if (eventType === 'config') {
+        fetchPSBConfigBundle()
+          .then((bundle) => onConfigUpdated(bundle.config))
+          .catch(() => {});
+      } else if (eventType === 'versions') {
+        void loadWebVersions();
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [isOpen, isUnlocked]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -3058,8 +3089,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        loadApplicants();
-                        loadWhatsAppState();
+                        void loadApplicants();
+                        void loadWhatsAppState();
+                        void syncFullStateToCloud(draftConfig);
                       }}
                       className="px-3 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-100"
                     >
