@@ -14,9 +14,18 @@ import {
   Camera,
   FileDown,
   Image as ImageIcon,
-  CreditCard
+  CreditCard,
+  Lock,
+  Clock
 } from 'lucide-react';
-import { FormConfig, RequiredDocumentConfig, SantriApplicant, UploadedDocumentMeta } from '../types';
+import {
+  FormConfig,
+  PSBConfig,
+  RequiredDocumentConfig,
+  SantriApplicant,
+  UploadedDocumentMeta
+} from '../types';
+import { RegistrationCountdownState } from '../utils/registrationSchedule';
 import {
   isSupabaseConnected,
   ensureSupabaseBucket,
@@ -51,6 +60,8 @@ interface RegistrationModalProps {
   onSwitchMode?: (nextMode: ModalMode) => void;
   driveFolderName: string;
   formConfig?: FormConfig;
+  config?: PSBConfig;
+  scheduleState?: RegistrationCountdownState;
   onApplicantSaved: (applicant: SantriApplicant) => void;
 }
 
@@ -102,8 +113,11 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   onSwitchMode,
   driveFolderName,
   formConfig,
+  config,
+  scheduleState,
   onApplicantSaved
 }) => {
+  const canPublicInput = scheduleState ? scheduleState.canPublicInput : true;
   const activeRequiredDocs =
     formConfig?.requiredDocuments && formConfig.requiredDocuments.length > 0
       ? formConfig.requiredDocuments
@@ -112,6 +126,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     formConfig?.availableLevels && formConfig.availableLevels.length > 0
       ? formConfig.availableLevels
       : ['SD / MI', 'SMP / MTs', 'SMA / MA'];
+  const synchronizedStages = STAGE_NAMES.map((st, idx) => {
+    const timelineItem = config?.timeline?.[idx];
+    return {
+      id: st.id,
+      title: timelineItem?.title || st.title,
+      desc: timelineItem?.description || timelineItem?.dateRange || st.desc
+    };
+  });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -269,6 +291,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     rawFile: File,
     bgColorUsed?: PasFotoBgColor
   ) => {
+    if (!canPublicInput) {
+      setSubmitError(
+        scheduleState?.phase === 'upcoming'
+          ? 'Waktu mulai pendaftaran belum tiba. Publik belum dapat mengunggah berkas (kecuali Admin).'
+          : 'Pendaftaran Berakhir. Pengunggahan berkas oleh publik telah ditutup (kecuali Admin).'
+      );
+      return;
+    }
     setUploadingDocType(docType);
     setSubmitError(null);
 
@@ -351,7 +381,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         if (registeredResult && registeredResult.id === updated.id) {
           setRegisteredResult(updated);
           try {
-            const jpegs = await downloadBothRegistrationJpegs(updated);
+            const jpegs = await downloadBothRegistrationJpegs(updated, config);
             setGeneratedJpegs(jpegs);
           } catch {
             // ignore auto-download error
@@ -391,6 +421,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
   const executeSaveApplicant = async () => {
     setConfirmOverwriteModal(false);
+    if (!canPublicInput) {
+      setSubmitError(
+        scheduleState?.phase === 'upcoming'
+          ? 'Waktu mulai pendaftaran belum tiba. Publik belum dapat menginput data (kecuali Admin).'
+          : 'Pendaftaran Berakhir. Penginputan data oleh publik telah ditutup (kecuali Admin).'
+      );
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -437,7 +475,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       // 1) File JPEG Pertama: Formulir Resmi Pendaftaran + Foto Santri + Tautan Berkas
       // 2) File JPEG Kedua: Kartu Tes Masuk + Foto Santri
       try {
-        const jpegs = await downloadBothRegistrationJpegs(savedApplicant);
+        const jpegs = await downloadBothRegistrationJpegs(savedApplicant, config);
         setGeneratedJpegs(jpegs);
       } catch (dlErr) {
         console.warn('Auto JPEG download warning:', dlErr);
@@ -487,8 +525,101 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
         {/* Body Content */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
-          {/* Lookup Bar for 'edit' or 'cek' */}
-          {(mode === 'cek' || mode === 'edit') && !registeredResult && (
+          {/* PUBLIC INPUT LOCK BANNER FOR 'pendaftaran' & 'edit' WHEN BEFORE START OR AFTER END */}
+          {!canPublicInput && (mode === 'pendaftaran' || mode === 'edit') && scheduleState && (
+            <div
+              className={`p-6 sm:p-8 rounded-2xl border-2 text-center space-y-4 ${
+                scheduleState.phase === 'upcoming'
+                  ? 'bg-[#FDF8E7] border-[#C59B27]'
+                  : 'bg-red-50/80 border-red-300'
+              }`}
+            >
+              <div
+                className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center shadow-sm ${
+                  scheduleState.phase === 'upcoming'
+                    ? 'bg-[#0B4F32] text-[#E5C158]'
+                    : 'bg-red-600 text-white'
+                }`}
+              >
+                <Lock className="w-7 h-7" />
+              </div>
+
+              <div className="space-y-1.5 max-w-xl mx-auto">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold ${
+                    scheduleState.phase === 'upcoming'
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-red-600 text-white'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{scheduleState.countdownLabel}</span>
+                </span>
+
+                <h3
+                  className={`text-xl sm:text-2xl font-extrabold pt-1 ${
+                    scheduleState.phase === 'upcoming' ? 'text-[#0B4F32]' : 'text-red-700'
+                  }`}
+                >
+                  {scheduleState.phase === 'upcoming'
+                    ? 'Waktu Pendaftaran Belum Dimulai'
+                    : 'Pendaftaran Berakhir'}
+                </h3>
+
+                <div
+                  className={`text-sm sm:text-base font-extrabold font-mono-tabular py-2 px-4 rounded-xl inline-block border ${
+                    scheduleState.phase === 'upcoming'
+                      ? 'bg-white border-[#C59B27] text-[#0B4F32]'
+                      : 'bg-white border-red-300 text-red-700'
+                  }`}
+                >
+                  {scheduleState.countdownText}
+                </div>
+
+                <p className="text-xs sm:text-sm text-stone-700 leading-relaxed pt-1">
+                  {scheduleState.phase === 'upcoming' ? (
+                    <>
+                      Aplikasi PSB dapat dibuka oleh publik untuk melihat informasi, namun{' '}
+                      <strong>penginputan dan perubahan data belum dapat dilakukan</strong>{' '}
+                      hingga waktu mulai pendaftaran tiba pada{' '}
+                      <strong>{scheduleState.openDateFormattedWita}</strong> (kecuali oleh{' '}
+                      <strong>Admin Panitia PSB</strong>).
+                    </>
+                  ) : (
+                    <>
+                      Periode pendaftaran telah berakhir pada{' '}
+                      <strong>{scheduleState.closeDateFormattedWita}</strong>. Penginputan dan
+                      perubahan formulir oleh publik telah ditutup (kecuali oleh{' '}
+                      <strong>Admin Panitia PSB</strong>).
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                {onSwitchMode && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchMode('cek')}
+                    className="px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer"
+                  >
+                    <Search className="w-4 h-4 text-[#E5C158]" />
+                    <span>Buka Cek Status PSB</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 rounded-xl bg-white border border-stone-300 hover:bg-stone-50 text-stone-700 text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  Kembali ke Dashboard
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Lookup Bar for 'cek' (always available) or 'edit' (only when registration window is open) */}
+          {(mode === 'cek' || (mode === 'edit' && canPublicInput)) && !registeredResult && (
             <div className="p-4 rounded-xl bg-[#F6F5F0] border border-stone-200 space-y-3">
               <label className="block text-sm font-bold text-[#0B4F32]">
                 Cari Data Calon Santri (Nomor Pendaftaran / NIK / No. WhatsApp)
@@ -659,7 +790,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => downloadRegistrationFormJpeg(foundApplicant)}
+                            onClick={() => downloadRegistrationFormJpeg(foundApplicant, config)}
                             className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
@@ -667,7 +798,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => downloadEntranceTestCardJpeg(foundApplicant)}
+                            onClick={() => downloadEntranceTestCardJpeg(foundApplicant, config)}
                             className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             <ImageIcon className="w-3.5 h-3.5 text-[#E5C158]" />
@@ -675,7 +806,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => downloadGraduationLetterPdf(foundApplicant)}
+                            onClick={() => downloadGraduationLetterPdf(foundApplicant, config)}
                             className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             <FileDown className="w-3.5 h-3.5" />
@@ -759,46 +890,60 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <label className="cursor-pointer px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md transition-all">
-                            {uploadingDocType === 'bukti_transfer_adm' ? (
-                              <Loader2 className="w-4 h-4 animate-spin text-[#E5C158]" />
-                            ) : (
-                              <Upload className="w-4 h-4 text-[#E5C158]" />
-                            )}
-                            <span>
-                              {hasTransferProofInCek ? 'Ganti adm. PSB 300' : 'adm. PSB 300'}
-                            </span>
-                            <input
-                              type="file"
-                              accept=".jpg,.jpeg,.png,.pdf"
-                              className="hidden"
-                              onChange={(e) => {
-                                handleFileChange(
-                                  'bukti_transfer_adm',
-                                  'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
-                                  e.target.files
-                                );
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
+                          {canPublicInput ? (
+                            <>
+                              <label className="cursor-pointer px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-md transition-all">
+                                {uploadingDocType === 'bukti_transfer_adm' ? (
+                                  <Loader2 className="w-4 h-4 animate-spin text-[#E5C158]" />
+                                ) : (
+                                  <Upload className="w-4 h-4 text-[#E5C158]" />
+                                )}
+                                <span>
+                                  {hasTransferProofInCek ? 'Ganti adm. PSB 300' : 'adm. PSB 300'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept=".jpg,.jpeg,.png,.pdf"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    handleFileChange(
+                                      'bukti_transfer_adm',
+                                      'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                      e.target.files
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setStudioModalState({
-                                isOpen: true,
-                                docType: 'bukti_transfer_adm',
-                                docLabel: 'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
-                                mode: 'camera',
-                                initialFile: null
-                              })
-                            }
-                            className="px-3 py-2.5 rounded-xl bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Camera className="w-4 h-4" />
-                            <span>Kamera</span>
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setStudioModalState({
+                                    isOpen: true,
+                                    docType: 'bukti_transfer_adm',
+                                    docLabel:
+                                      'Bukti Transfer Adm. PSB Rp 300.000 (BSI 7177124359)',
+                                    mode: 'camera',
+                                    initialFile: null
+                                  })
+                                }
+                                className="px-3 py-2.5 rounded-xl bg-white border border-[#0B4F32] text-[#0B4F32] hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Camera className="w-4 h-4" />
+                                <span>Kamera</span>
+                              </button>
+                            </>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-200 text-stone-700 text-xs font-bold">
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>
+                                {scheduleState?.phase === 'upcoming'
+                                  ? 'Upload Belum Dibuka (Admin Only)'
+                                  : 'Pendaftaran Berakhir'}
+                              </span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -809,7 +954,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         Posisi Tahapan Seleksi Santri (6 Tahap Tersinkronisasi Real-Time)
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
-                        {STAGE_NAMES.map((st) => {
+                        {synchronizedStages.map((st) => {
                           const isStage3Adm = st.id === 3;
                           const isStage4Ujian = st.id === 4;
                           const isStage5Penilaian = st.id === 5;
@@ -874,7 +1019,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                                     >
                                       ✓ No. Tes: {foundApplicant.examQueueNumber || 'TES-2027-001'}
                                     </div>
-                                  ) : (
+                                  ) : canPublicInput ? (
                                     <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E5C158] hover:bg-[#d4ae3f] text-[#06301E] text-[10px] font-extrabold shadow-2xs">
                                       <Upload className="w-3 h-3" />
                                       <span>Upload adm. PSB 300</span>
@@ -892,6 +1037,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                                         }}
                                       />
                                     </label>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-500">
+                                      <Lock className="w-3 h-3" />
+                                      <span>
+                                        {scheduleState?.phase === 'upcoming'
+                                          ? 'Belum Dibuka'
+                                          : 'Berakhir'}
+                                      </span>
+                                    </span>
                                   )}
                                 </div>
                               )}
@@ -1089,7 +1243,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() => downloadRegistrationFormJpeg(registeredResult)}
+                  onClick={() => downloadRegistrationFormJpeg(registeredResult, config)}
                   className="px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
                 >
                   <ImageIcon className="w-4 h-4 text-[#E5C158]" />
@@ -1097,7 +1251,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => downloadEntranceTestCardJpeg(registeredResult)}
+                  onClick={() => downloadEntranceTestCardJpeg(registeredResult, config)}
                   className="px-4 py-2.5 rounded-xl bg-[#C59B27] hover:bg-[#b0891e] text-[#06301E] text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
                 >
                   <ImageIcon className="w-4 h-4" />
@@ -1115,7 +1269,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => downloadRegistrationFormJpeg(registeredResult)}
+                      onClick={() => downloadRegistrationFormJpeg(registeredResult, config)}
                       className="text-[11px] font-bold text-[#0B4F32] underline cursor-pointer"
                     >
                       Unduh JPEG
@@ -1185,7 +1339,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => downloadEntranceTestCardJpeg(registeredResult)}
+                      onClick={() => downloadEntranceTestCardJpeg(registeredResult, config)}
                       className="text-[11px] font-bold text-[#0B4F32] underline cursor-pointer"
                     >
                       Unduh JPEG
@@ -1223,8 +1377,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             </div>
           )}
 
-          {/* FORM FOR 'pendaftaran' OR ('edit' once applicant found) */}
-          {!registeredResult &&
+          {/* FORM FOR 'pendaftaran' OR ('edit' once applicant found) — ONLY WHEN PUBLIC INPUT IS OPEN */}
+          {canPublicInput &&
+            !registeredResult &&
             (mode === 'pendaftaran' || (mode === 'edit' && foundApplicant)) && (
               <form onSubmit={handleSubmitForm} className="space-y-6">
                 {/* Biodata Santri */}

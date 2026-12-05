@@ -16,21 +16,30 @@ import {
   Globe,
   ExternalLink,
   CheckCircle2,
-  MessageCircle
+  MessageCircle,
+  Lock,
+  Clock,
+  Image as ImageIcon,
+  X,
+  PlayCircle
 } from 'lucide-react';
-import { PSBConfig, TimelineStage } from './types';
+import { GalleryItem, PSBConfig, TimelineStage } from './types';
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
+import { AudioVisualGuideModal } from './components/AudioVisualGuideModal';
 import { initSupabaseConnection } from './services/supabaseStorageService';
 import { fetchPSBConfig, DEFAULT_PSB_CONFIG } from './services/psbApiService';
+import { getRegistrationCountdownState } from './utils/registrationSchedule';
 
 export default function App() {
   const [config, setConfig] = useState<PSBConfig>(DEFAULT_PSB_CONFIG);
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastRegisteredNumber, setLastRegisteredNumber] = useState<string | null>(null);
   const [logoImgError, setLogoImgError] = useState(false);
+  const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null);
 
   // Real-Time WITA Clock & Countdown State
   const [nowTime, setNowTime] = useState<Date>(() => new Date());
@@ -76,24 +85,8 @@ export default function App() {
     year: 'numeric'
   }).format(nowTime);
 
-  // Compute Countdown to registrationCloseDate
-  const getCountdownString = () => {
-    const targetMs = new Date(config.registrationCloseDate).getTime();
-    const currentMs = nowTime.getTime();
-    const diff = targetMs - currentMs;
-
-    if (isNaN(targetMs) || diff <= 0 || !config.isRegistrationOpen) {
-      return 'Pendaftaran telah ditutup';
-    }
-
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-    const minutes = Math.floor((diff / 1000 / 60) % 60);
-    const seconds = Math.floor((diff / 1000) % 60);
-
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `Pendaftaran ditutup dalam ${days} hari ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-  };
+  // Compute 3-phase registration schedule & countdown state (upcoming -> open -> ended)
+  const scheduleState = getRegistrationCountdownState(config, nowTime);
 
   const renderTimelineIcon = (iconName: TimelineStage['iconName']) => {
     const iconProps = { className: 'w-5 h-5 text-[#B68D1C]' };
@@ -217,28 +210,38 @@ export default function App() {
 
           {/* Right Dynamic Action Buttons: Pendaftaran PSB, Edit Formulir, Cek PSB, Logout */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            {/* Button 1: Pendaftaran PSB with Gold "Dibuka" Tag */}
+            {/* Button 1: Pendaftaran PSB with Dynamic Status Tag (Belum Dibuka / Dibuka / Berakhir) */}
             <div className="relative pt-1.5">
               <span
                 className={`absolute -top-1 left-3 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-2xs ${
-                  config.isRegistrationOpen
+                  scheduleState.phase === 'open'
                     ? 'bg-[#E5C158] text-[#112218]'
+                    : scheduleState.phase === 'upcoming'
+                    ? 'bg-amber-500 text-white'
                     : 'bg-red-600 text-white'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    config.isRegistrationOpen ? 'bg-red-600' : 'bg-white'
+                    scheduleState.phase === 'open' ? 'bg-red-600' : 'bg-white'
                   }`}
                 />
-                <span>{config.isRegistrationOpen ? 'Dibuka' : 'Ditutup'}</span>
+                <span>{scheduleState.badgeLabel}</span>
               </span>
               <button
                 type="button"
                 onClick={() => setModalMode('pendaftaran')}
-                className="px-4 py-2.5 rounded-xl bg-[#0B4F32] hover:bg-[#083b25] text-white text-xs sm:text-sm font-semibold transition-colors flex items-center gap-2 shadow-xs whitespace-nowrap cursor-pointer"
+                className={`px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-semibold transition-colors flex items-center gap-2 shadow-xs whitespace-nowrap cursor-pointer ${
+                  scheduleState.canPublicInput
+                    ? 'bg-[#0B4F32] hover:bg-[#083b25]'
+                    : 'bg-stone-600 hover:bg-stone-700'
+                }`}
               >
-                <SquarePen className="w-4 h-4 text-[#E5C158]" />
+                {scheduleState.canPublicInput ? (
+                  <SquarePen className="w-4 h-4 text-[#E5C158]" />
+                ) : (
+                  <Lock className="w-4 h-4 text-[#E5C158]" />
+                )}
                 <span>Pendaftaran PSB</span>
               </button>
             </div>
@@ -248,9 +251,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setModalMode('edit')}
-                className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-emerald-50/70 text-[#0B4F32] border border-[#0B4F32]/60 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  scheduleState.canPublicInput
+                    ? 'bg-white hover:bg-emerald-50/70 text-[#0B4F32] border-[#0B4F32]/60'
+                    : 'bg-stone-100 hover:bg-stone-200/80 text-stone-600 border-stone-300'
+                }`}
               >
-                <Pencil className="w-3.5 h-3.5" />
+                {scheduleState.canPublicInput ? (
+                  <Pencil className="w-3.5 h-3.5" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
                 <span>Edit Formulir</span>
               </button>
             </div>
@@ -264,6 +275,19 @@ export default function App() {
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>Cek PSB</span>
+              </button>
+            </div>
+
+            {/* Button 4: Petunjuk Penggunaan Aplikasi (Audio-Visual Animatif) */}
+            <div className="pt-1.5">
+              <button
+                type="button"
+                onClick={() => setIsGuideModalOpen(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-[#FDF8E7] hover:bg-[#f7ecc6] text-[#06301E] border border-[#C59B27] text-xs sm:text-sm font-extrabold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-2xs"
+                title="Petunjuk Penggunaan Aplikasi Secara Audio-Visual Animatif"
+              >
+                <PlayCircle className="w-4 h-4 text-[#0B4F32]" />
+                <span>Petunjuk Audio-Visual</span>
               </button>
             </div>
           </div>
@@ -290,18 +314,27 @@ export default function App() {
                 {config.heroSubheading}
               </p>
 
-              {lastRegisteredNumber && (
-                <div className="pt-2">
+              <div className="pt-1 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsGuideModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#E5C158] hover:bg-[#d8b247] text-[#06301E] text-xs sm:text-sm font-extrabold shadow-md transition cursor-pointer"
+                >
+                  <PlayCircle className="w-4 h-4 text-[#0B4F32]" />
+                  <span>Panduan Audio-Visual Animatif Penggunaan Aplikasi</span>
+                </button>
+
+                {lastRegisteredNumber && (
                   <span className="text-xs font-mono-tabular text-[#E5C158]">
                     No. PSB Terakhir: <strong>{lastRegisteredNumber}</strong>
                   </span>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
-            {/* Right Real-Time Clock & Countdown Glass Card */}
+            {/* Right Real-Time Clock & Dynamic 3-Phase Countdown Glass Card */}
             <div className="lg:col-span-5">
-              <div className="rounded-2xl bg-white/12 backdrop-blur-xs border border-white/25 px-6 py-6 text-center shadow-lg space-y-1.5">
+              <div className="rounded-2xl bg-white/12 backdrop-blur-xs border border-white/25 px-6 py-6 text-center shadow-lg space-y-2">
                 <div className="text-2xl sm:text-3xl font-extrabold font-mono-tabular tracking-tight text-white">
                   {witaTimeString}{' '}
                   <span className="text-base sm:text-lg font-bold text-emerald-100">WITA</span>
@@ -309,8 +342,58 @@ export default function App() {
                 <div className="text-sm sm:text-base font-bold text-white">
                   {witaDateString}
                 </div>
-                <div className="pt-1 text-xs sm:text-sm font-bold text-[#E5C158] font-mono-tabular">
-                  {getCountdownString()}
+
+                {/* Phase-Aware Countdown Box */}
+                <div
+                  className={`mt-2 rounded-xl px-4 py-3 border ${
+                    scheduleState.phase === 'ended'
+                      ? 'bg-red-950/60 border-red-400/50'
+                      : scheduleState.phase === 'upcoming'
+                      ? 'bg-amber-950/55 border-[#E5C158]/60'
+                      : 'bg-black/20 border-white/20'
+                  }`}
+                >
+                  <div className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-100/90">
+                    {scheduleState.phase === 'open' ? (
+                      <Clock className="w-3.5 h-3.5 text-[#E5C158]" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[#E5C158]" />
+                    )}
+                    <span>{scheduleState.countdownLabel}</span>
+                  </div>
+
+                  <div
+                    className={`pt-1 font-extrabold font-mono-tabular ${
+                      scheduleState.phase === 'ended'
+                        ? 'text-lg sm:text-xl text-red-200 tracking-wide'
+                        : 'text-xs sm:text-sm text-[#E5C158]'
+                    }`}
+                  >
+                    {scheduleState.countdownText}
+                  </div>
+
+                  {scheduleState.phase === 'upcoming' && (
+                    <div className="pt-1.5 text-[11px] text-amber-100/95 leading-snug">
+                      Dibuka: <strong>{scheduleState.openDateFormattedWita}</strong>
+                      <br />
+                      <span className="text-amber-200/90">
+                        Mode Publik Hanya-Baca · Input data belum dibuka (kecuali Admin)
+                      </span>
+                    </div>
+                  )}
+
+                  {scheduleState.phase === 'open' && (
+                    <div className="pt-1 text-[11px] text-emerald-100/85">
+                      Batas Akhir: <strong>{scheduleState.closeDateFormattedWita}</strong>
+                    </div>
+                  )}
+
+                  {scheduleState.phase === 'ended' && (
+                    <div className="pt-1 text-[11px] text-red-100/90">
+                      Jadwal Berakhir: <strong>{scheduleState.closeDateFormattedWita}</strong> ·
+                      Input publik ditutup
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -318,8 +401,63 @@ export default function App() {
         </div>
       </section>
 
-      {/* 3. MAIN CONTENT: PENGUMUMAN & ALUR PENDAFTARAN (5 TAHAP) */}
+      {/* 3. MAIN CONTENT: GALERI, PENGUMUMAN & ALUR PENDAFTARAN */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
+        {/* SECTION: GALERI (DI ATAS PENGUMUMAN) */}
+        {config.gallery && config.gallery.filter((g) => Boolean(g.imageUrl)).length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-block w-3.5 h-3.5 rotate-45 bg-[#C59B27] rounded-[2px]" />
+                <h3 className="text-lg sm:text-xl font-extrabold text-[#0B4F32]">Galeri</h3>
+              </div>
+              <span className="text-xs font-semibold text-stone-500">
+                Dokumentasi & Kegiatan {config.institutionName}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {config.gallery
+                .filter((g) => Boolean(g.imageUrl))
+                .map((item, idx) => {
+                  const hasDescription = Boolean(item.description && item.description.trim());
+                  return (
+                    <div
+                      key={item.id || idx}
+                      onClick={() => setSelectedGalleryItem(item)}
+                      className="group rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-[#0B4F32] hover:shadow-md transition-all overflow-hidden flex flex-col cursor-pointer"
+                    >
+                      <div className="relative w-full h-52 sm:h-56 bg-stone-100 overflow-hidden">
+                        <img
+                          src={item.imageUrl}
+                          alt={
+                            hasDescription
+                              ? item.description
+                              : `Galeri ${config.institutionName} #${idx + 1}`
+                          }
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-black/55 backdrop-blur-2xs text-white text-[10px] font-bold flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <ImageIcon className="w-3 h-3 text-[#E5C158]" />
+                          <span>Perbesar</span>
+                        </div>
+                      </div>
+
+                      {hasDescription && (
+                        <div className="p-4 border-t border-stone-100 bg-white flex-1 flex items-center">
+                          <p className="text-xs sm:text-sm font-medium text-stone-700 leading-relaxed">
+                            {item.description}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </section>
+        )}
+
         {/* SECTION: PENGUMUMAN */}
         <section className="space-y-4">
           <div className="flex items-center gap-2.5">
@@ -396,16 +534,29 @@ export default function App() {
                     </div>
 
                     {isOpening && (
-                      <div className="pt-2 border-t border-stone-100 flex items-center justify-between">
+                      <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
                         <span className="text-xs text-stone-500">
-                          Seluruh data & berkas otomatis tersimpan di Supabase
+                          {scheduleState.canPublicInput
+                            ? 'Seluruh data & berkas otomatis tersimpan di Supabase'
+                            : scheduleState.phase === 'upcoming'
+                            ? `Input formulir dibuka pada ${scheduleState.openDateFormattedWita}`
+                            : 'Pendaftaran Berakhir · Penginputan publik ditutup'}
                         </span>
                         <button
                           type="button"
                           onClick={() => setModalMode('pendaftaran')}
-                          className="text-xs font-bold text-[#0B4F32] hover:underline cursor-pointer"
+                          className={`text-xs font-bold hover:underline cursor-pointer shrink-0 inline-flex items-center gap-1 ${
+                            scheduleState.canPublicInput ? 'text-[#0B4F32]' : 'text-stone-500'
+                          }`}
                         >
-                          Isi Formulir Sekarang →
+                          {!scheduleState.canPublicInput && <Lock className="w-3 h-3" />}
+                          <span>
+                            {scheduleState.canPublicInput
+                              ? 'Isi Formulir Sekarang →'
+                              : scheduleState.phase === 'upcoming'
+                              ? 'Belum Dibuka'
+                              : 'Pendaftaran Berakhir'}
+                          </span>
                         </button>
                       </div>
                     )}
@@ -587,7 +738,7 @@ export default function App() {
                 <li className="flex items-center gap-3">
                   <Globe className="w-4 h-4 text-[#E5C158] shrink-0" />
                   <a
-                    href={`https://${config.contact.website}`}
+                    href={`https://${config.contact.website.replace(/^https?:\/\//, '')}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[#E5C158] font-medium hover:underline"
@@ -596,6 +747,122 @@ export default function App() {
                   </a>
                 </li>
               </ul>
+
+              {/* Official Social Media Accounts List in Footer */}
+              <div className="pt-3 border-t border-white/15 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#E5C158]">
+                  Media Sosial Resmi
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-50/95">
+                  {(config.socialLinks?.showFacebook ?? true) && (
+                    <a
+                      href={
+                        (config.socialLinks?.facebookUrl ||
+                          'https://www.facebook.com/ponpestrubusiman'
+                        ).startsWith('http')
+                          ? config.socialLinks?.facebookUrl ||
+                            'https://www.facebook.com/ponpestrubusiman'
+                          : `https://${config.socialLinks?.facebookUrl}`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 hover:text-[#E5C158] transition-colors"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-[#1877F2] text-white flex items-center justify-center shrink-0">
+                        <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                        </svg>
+                      </span>
+                      <span className="truncate">
+                        Facebook:{' '}
+                        <strong>
+                          {config.socialLinks?.facebookLabel || 'Pesantren Trubus Iman Paser'}
+                        </strong>
+                      </span>
+                    </a>
+                  )}
+
+                  {(config.socialLinks?.showInstagram ?? true) && (
+                    <a
+                      href={
+                        (config.socialLinks?.instagramUrl ||
+                          'https://www.instagram.com/trubus.iman'
+                        ).startsWith('http')
+                          ? config.socialLinks?.instagramUrl ||
+                            'https://www.instagram.com/trubus.iman'
+                          : `https://${config.socialLinks?.instagramUrl}`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 hover:text-[#E5C158] transition-colors"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-[#E1306C] text-white flex items-center justify-center shrink-0">
+                        <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                          <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
+                        </svg>
+                      </span>
+                      <span className="truncate">
+                        Instagram:{' '}
+                        <strong>{config.socialLinks?.instagramLabel || '@trubus.iman'}</strong>
+                      </span>
+                    </a>
+                  )}
+
+                  {(config.socialLinks?.showYoutube ?? true) && (
+                    <a
+                      href={
+                        (config.socialLinks?.youtubeUrl ||
+                          'https://youtube.com/@ponpestrubusiman2'
+                        ).startsWith('http')
+                          ? config.socialLinks?.youtubeUrl ||
+                            'https://youtube.com/@ponpestrubusiman2'
+                          : `https://${config.socialLinks?.youtubeUrl}`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 hover:text-[#E5C158] transition-colors"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-[#FF0000] text-white flex items-center justify-center shrink-0">
+                        <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                        </svg>
+                      </span>
+                      <span className="truncate">
+                        YouTube:{' '}
+                        <strong>
+                          {config.socialLinks?.youtubeLabel || 'Ponpes Trubus Iman - Official'}
+                        </strong>
+                      </span>
+                    </a>
+                  )}
+
+                  {(config.socialLinks?.showTiktok ?? true) && (
+                    <a
+                      href={
+                        (config.socialLinks?.tiktokUrl ||
+                          'https://www.tiktok.com/@ponpestrubusiman'
+                        ).startsWith('http')
+                          ? config.socialLinks?.tiktokUrl ||
+                            'https://www.tiktok.com/@ponpestrubusiman'
+                          : `https://${config.socialLinks?.tiktokUrl}`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 hover:text-[#E5C158] transition-colors"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-black border border-white/25 text-white flex items-center justify-center shrink-0">
+                        <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
+                        </svg>
+                      </span>
+                      <span className="truncate">
+                        TikTok:{' '}
+                        <strong>{config.socialLinks?.tiktokLabel || '@ponpestrubusiman'}</strong>
+                      </span>
+                    </a>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Right Interactive Google Maps Card */}
@@ -652,13 +919,40 @@ export default function App() {
           </a>
         )}
 
+        {/* Facebook */}
+        {(config.socialLinks?.showFacebook ?? true) && (
+          <a
+            href={
+              (config.socialLinks?.facebookUrl ||
+                'https://www.facebook.com/ponpestrubusiman'
+              ).startsWith('http')
+                ? config.socialLinks?.facebookUrl || 'https://www.facebook.com/ponpestrubusiman'
+                : `https://${config.socialLinks?.facebookUrl}`
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Facebook: ${config.socialLinks?.facebookLabel || 'Pesantren Trubus Iman Paser'}`}
+            className="w-10 h-10 rounded-full bg-[#1877F2] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+          >
+            <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+              <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+            </svg>
+          </a>
+        )}
+
         {/* Instagram */}
         {(config.socialLinks?.showInstagram ?? true) && (
           <a
-            href={config.socialLinks?.instagramUrl || 'https://instagram.com'}
+            href={
+              (config.socialLinks?.instagramUrl ||
+                'https://www.instagram.com/trubus.iman'
+              ).startsWith('http')
+                ? config.socialLinks?.instagramUrl || 'https://www.instagram.com/trubus.iman'
+                : `https://${config.socialLinks?.instagramUrl}`
+            }
             target="_blank"
             rel="noopener noreferrer"
-            title={`Instagram Resmi ${config.institutionName}`}
+            title={`Instagram: ${config.socialLinks?.instagramLabel || '@trubus.iman'}`}
             className="w-10 h-10 rounded-full bg-[#E1306C] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
           >
             <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
@@ -670,10 +964,16 @@ export default function App() {
         {/* YouTube */}
         {(config.socialLinks?.showYoutube ?? true) && (
           <a
-            href={config.socialLinks?.youtubeUrl || 'https://youtube.com'}
+            href={
+              (config.socialLinks?.youtubeUrl ||
+                'https://youtube.com/@ponpestrubusiman2'
+              ).startsWith('http')
+                ? config.socialLinks?.youtubeUrl || 'https://youtube.com/@ponpestrubusiman2'
+                : `https://${config.socialLinks?.youtubeUrl}`
+            }
             target="_blank"
             rel="noopener noreferrer"
-            title={`YouTube Resmi ${config.institutionName}`}
+            title={`YouTube: ${config.socialLinks?.youtubeLabel || 'Ponpes Trubus Iman - Official'}`}
             className="w-10 h-10 rounded-full bg-[#FF0000] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
           >
             <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
@@ -682,21 +982,63 @@ export default function App() {
           </a>
         )}
 
-        {/* Facebook */}
-        {(config.socialLinks?.showFacebook ?? true) && (
+        {/* TikTok */}
+        {(config.socialLinks?.showTiktok ?? true) && (
           <a
-            href={config.socialLinks?.facebookUrl || 'https://facebook.com'}
+            href={
+              (config.socialLinks?.tiktokUrl ||
+                'https://www.tiktok.com/@ponpestrubusiman'
+              ).startsWith('http')
+                ? config.socialLinks?.tiktokUrl || 'https://www.tiktok.com/@ponpestrubusiman'
+                : `https://${config.socialLinks?.tiktokUrl}`
+            }
             target="_blank"
             rel="noopener noreferrer"
-            title={`Facebook Resmi ${config.institutionName}`}
-            className="w-10 h-10 rounded-full bg-[#1877F2] text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center"
+            title={`TikTok: ${config.socialLinks?.tiktokLabel || '@ponpestrubusiman'}`}
+            className="w-10 h-10 rounded-full bg-black text-white shadow-lg hover:scale-105 transition-transform flex items-center justify-center border border-white/20"
           >
             <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-              <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+              <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
             </svg>
           </a>
         )}
       </div>
+
+      {/* LIGHTBOX PREVIEW FOR GALERI */}
+      {selectedGalleryItem && (
+        <div
+          onClick={() => setSelectedGalleryItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl border-2 border-[#C59B27]"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedGalleryItem(null)}
+              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/60 hover:bg-black/80 text-white transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="bg-stone-950 max-h-[75vh] flex items-center justify-center overflow-hidden">
+              <img
+                src={selectedGalleryItem.imageUrl}
+                alt={selectedGalleryItem.description || 'Galeri Pondok Pesantren Trubus Iman'}
+                referrerPolicy="no-referrer"
+                className="max-h-[75vh] w-auto object-contain"
+              />
+            </div>
+            {selectedGalleryItem.description && selectedGalleryItem.description.trim() && (
+              <div className="p-4 sm:p-5 bg-white border-t border-stone-200">
+                <p className="text-sm font-medium text-stone-800 leading-relaxed">
+                  {selectedGalleryItem.description}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MODALS */}
       <RegistrationModal
@@ -705,6 +1047,8 @@ export default function App() {
         onSwitchMode={(nextMode) => setModalMode(nextMode)}
         driveFolderName={config.driveConfig.folderName}
         formConfig={config.formConfig}
+        config={config}
+        scheduleState={scheduleState}
         onApplicantSaved={(app) => {
           setLastRegisteredNumber(app.registrationNumber);
           showToast(`Data pendaftaran ${app.registrationNumber} berhasil disimpan otomatis ke Supabase.`);
@@ -721,6 +1065,15 @@ export default function App() {
           setConfig(newCfg);
           showToast('Konfigurasi PSB Pondok Pesantren Trubus Iman berhasil diperbarui.');
         }}
+      />
+
+      <AudioVisualGuideModal
+        isOpen={isGuideModalOpen}
+        onClose={() => setIsGuideModalOpen(false)}
+        config={config}
+        scheduleState={scheduleState}
+        onOpenFeatureModal={(nextMode) => setModalMode(nextMode)}
+        onOpenAdminModal={() => setIsAdminModalOpen(true)}
       />
     </div>
   );

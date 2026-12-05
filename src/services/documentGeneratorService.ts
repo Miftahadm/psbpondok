@@ -1,4 +1,10 @@
-import { PSBConfig, SantriApplicant } from '../types';
+import {
+  AcademicGradeRecord,
+  ActiveStudentRecord,
+  PSBConfig,
+  SantriApplicant,
+  TahfizhLogRecord
+} from '../types';
 
 /**
  * Helper to trigger a browser file download from a Blob or Data URL.
@@ -742,19 +748,14 @@ export async function downloadBothRegistrationJpegs(
 }
 
 /**
- * Encapsulates a JPEG Data URL into a real, standards-compliant PDF 1.4 binary Blob (A4 595.28 x 841.89 pt).
+ * Encapsulates one or more JPEG Data URLs into a real multi-page PDF 1.4 binary Blob.
  */
-function buildPdfBlobFromJpegDataUrl(
-  jpegDataUrl: string,
-  imgWidth: number,
-  imgHeight: number
+function buildMultiPagePdfBlobFromJpegs(
+  pages: Array<{ jpegDataUrl: string; width: number; height: number }>,
+  orientation: 'portrait' | 'landscape' = 'portrait'
 ): Blob {
-  const base64Data = jpegDataUrl.split(',')[1] || '';
-  const binaryStr = atob(base64Data);
-  const imgBytes = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) {
-    imgBytes[i] = binaryStr.charCodeAt(i);
-  }
+  const pageW = orientation === 'landscape' ? 841.89 : 595.28;
+  const pageH = orientation === 'landscape' ? 595.28 : 841.89;
 
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
@@ -776,6 +777,16 @@ function buildPdfBlobFromJpegDataUrl(
     offsets[objNum] = currentOffset;
   };
 
+  const decodedPages = pages.map((p) => {
+    const base64Data = p.jpegDataUrl.split(',')[1] || '';
+    const binaryStr = atob(base64Data);
+    const imgBytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+      imgBytes[i] = binaryStr.charCodeAt(i);
+    }
+    return { imgBytes, width: p.width, height: p.height };
+  });
+
   // PDF Header
   pushText('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
 
@@ -783,45 +794,58 @@ function buildPdfBlobFromJpegDataUrl(
   markObj(1);
   pushText('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
 
-  // Object 2: Pages
+  // Page objects start at 3, 3 obj per page: Page (3+3i), Image (4+3i), Content (5+3i)
+  const pageObjRefs = decodedPages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
   markObj(2);
-  pushText('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  pushText(`2 0 obj\n<< /Type /Pages /Kids [${pageObjRefs}] /Count ${decodedPages.length} >>\nendobj\n`);
 
-  // Object 3: Page (A4 595.28 x 841.89 pt)
-  markObj(3);
-  pushText(
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n'
-  );
+  decodedPages.forEach((p, idx) => {
+    const pageObj = 3 + idx * 3;
+    const imgObj = pageObj + 1;
+    const contentObj = pageObj + 2;
 
-  // Object 4: Image XObject
-  markObj(4);
-  pushText(
-    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
-  );
-  pushBytes(imgBytes);
-  pushText('\nendstream\nendobj\n');
+    markObj(pageObj);
+    pushText(
+      `${pageObj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(
+        2
+      )} ${pageH.toFixed(2)}] /Resources << /XObject << /Im0 ${imgObj} 0 R >> >> /Contents ${contentObj} 0 R >>\nendobj\n`
+    );
 
-  // Object 5: Page Content Stream
-  const contentStream = 'q\n595.28 0 0 841.89 0 0 cm\n/Im0 Do\nQ\n';
-  markObj(5);
-  pushText(
-    `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
-  );
+    markObj(imgObj);
+    pushText(
+      `${imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.imgBytes.length} >>\nstream\n`
+    );
+    pushBytes(p.imgBytes);
+    pushText('\nendstream\nendobj\n');
 
-  // XRef Table
+    const contentStream = `q\n${pageW.toFixed(2)} 0 0 ${pageH.toFixed(2)} 0 0 cm\n/Im0 Do\nQ\n`;
+    markObj(contentObj);
+    pushText(
+      `${contentObj} 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+    );
+  });
+
+  const totalObjects = 2 + decodedPages.length * 3;
   const xrefOffset = currentOffset;
-  pushText('xref\n0 6\n0000000000 65535 f \n');
-  for (let i = 1; i <= 5; i++) {
+  pushText(`xref\n0 ${totalObjects + 1}\n0000000000 65535 f \n`);
+  for (let i = 1; i <= totalObjects; i++) {
     const padOffset = String(offsets[i] || 0).padStart(10, '0');
     pushText(`${padOffset} 00000 n \n`);
   }
 
-  // Trailer
   pushText(
-    `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+    `trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
   );
 
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
+}
+
+function buildPdfBlobFromJpegDataUrl(
+  jpegDataUrl: string,
+  imgWidth: number,
+  imgHeight: number
+): Blob {
+  return buildMultiPagePdfBlobFromJpegs([{ jpegDataUrl, width: imgWidth, height: imgHeight }], 'portrait');
 }
 
 /**
@@ -1104,4 +1128,493 @@ export function buildGraduationWhatsAppUrl(
   ].join('\n');
 
   return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`;
+}
+
+function escapeXmlCell(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * 5. EKSPOR MASSAL EXCEL (.xls SpreadsheetML XML) - Preserves leading zeros on NIK, NISN, WA, and BSI-VA
+ */
+export function downloadBulkApplicantsExcel(
+  applicants: SantriApplicant[],
+  config?: PSBConfig
+): void {
+  const stageLabels: Record<number, string> = {
+    1: '1. Data Masuk',
+    2: '2. Verifikasi',
+    3: '3. Upload adm. PSB 300',
+    4: '4. Ujian',
+    5: '5. Penilaian',
+    6: '6. Pengumuman'
+  };
+
+  const headers = [
+    'No',
+    'No. Pendaftaran',
+    'No. Urut Tes',
+    'Nama Lengkap Santri',
+    'NIK',
+    'NISN',
+    'L/P',
+    'Jenjang',
+    'Tempat, Tgl Lahir',
+    'Asal Sekolah',
+    'Nama Orang Tua / Wali',
+    'WhatsApp Aktif',
+    'Rekening BSI-VA',
+    'Tahap Seleksi',
+    'Verifikasi Berkas',
+    'Adm. PSB 300',
+    'Nilai Ujian',
+    'Status Kelulusan',
+    'Status Kirim WA'
+  ];
+
+  const rowsXml = applicants
+    .map((a, idx) => {
+      const hasAdm =
+        Boolean(a.paymentProofUrl) ||
+        (a.documents || []).some((d) => d.docType === 'bukti_transfer_adm');
+      const admText = a.isPaymentVerified
+        ? 'Terverifikasi Admin'
+        : hasAdm
+        ? 'Sudah Upload'
+        : 'Belum Upload';
+      const cells = [
+        String(idx + 1),
+        a.registrationNumber,
+        a.examQueueNumber || '-',
+        a.fullName,
+        a.nik || '-',
+        a.nisn || '-',
+        a.gender,
+        a.level,
+        `${a.birthPlace || '-'}, ${a.birthDate || '-'}`,
+        a.previousSchool || '-',
+        a.parentName || '-',
+        a.whatsapp || '-',
+        a.bsiVaNumber || '-',
+        stageLabels[a.currentStage] || String(a.currentStage),
+        a.verificationStatus,
+        admText,
+        a.examScore !== undefined ? String(a.examScore) : '-',
+        a.graduationStatus,
+        a.waSentStatus || 'Belum Dikirim'
+      ];
+      return `<Row ss:Height="22">${cells
+        .map(
+          (cell, cIdx) =>
+            `<Cell ss:StyleID="${cIdx === 0 ? 'CenterCell' : 'BodyCell'}"><Data ss:Type="String">${escapeXmlCell(
+              cell
+            )}</Data></Cell>`
+        )
+        .join('')}</Row>`;
+    })
+    .join('\n');
+
+  const instName = config?.institutionName || 'Pondok Pesantren Trubus Iman';
+  const acadYear = config?.academicYear || '2027–2028';
+  const generatedWita = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    dateStyle: 'long',
+    timeStyle: 'short'
+  }).format(new Date());
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Styles>
+    <Style ss:ID="TitleStyle">
+      <Font ss:Bold="1" ss:Size="13" ss:Color="#06301E"/>
+    </Style>
+    <Style ss:ID="SubStyle">
+      <Font ss:Italic="1" ss:Size="10" ss:Color="#374151"/>
+    </Style>
+    <Style ss:ID="HeaderStyle">
+      <Font ss:Bold="1" ss:Size="10" ss:Color="#FFFFFF"/>
+      <Interior ss:Color="#0B4F32" ss:Pattern="Solid"/>
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/>
+        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/>
+      </Borders>
+    </Style>
+    <Style ss:ID="BodyCell">
+      <Font ss:Size="10"/>
+      <Alignment ss:Vertical="Center"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E7EB"/>
+        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E7EB"/>
+      </Borders>
+    </Style>
+    <Style ss:ID="CenterCell">
+      <Font ss:Size="10"/>
+      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+      <Borders>
+        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E7EB"/>
+        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E7EB"/>
+      </Borders>
+    </Style>
+  </Styles>
+  <Worksheet ss:Name="Data_PSB_Santri">
+    <Table>
+      <Column ss:Width="32"/>
+      <Column ss:Width="120"/>
+      <Column ss:Width="95"/>
+      <Column ss:Width="175"/>
+      <Column ss:Width="125"/>
+      <Column ss:Width="90"/>
+      <Column ss:Width="55"/>
+      <Column ss:Width="85"/>
+      <Column ss:Width="140"/>
+      <Column ss:Width="145"/>
+      <Column ss:Width="145"/>
+      <Column ss:Width="105"/>
+      <Column ss:Width="115"/>
+      <Column ss:Width="130"/>
+      <Column ss:Width="115"/>
+      <Column ss:Width="110"/>
+      <Column ss:Width="70"/>
+      <Column ss:Width="110"/>
+      <Column ss:Width="110"/>
+      <Row ss:Height="24">
+        <Cell ss:StyleID="TitleStyle"><Data ss:Type="String">DATA CALON SANTRI - SANTRIWATI BARU PSB ${escapeXmlCell(
+          acadYear
+        )} — ${escapeXmlCell(instName.toUpperCase())}</Data></Cell>
+      </Row>
+      <Row ss:Height="18">
+        <Cell ss:StyleID="SubStyle"><Data ss:Type="String">Diekspor pada ${escapeXmlCell(
+          generatedWita
+        )} WITA · Total: ${applicants.length} Calon Santri</Data></Cell>
+      </Row>
+      <Row ss:Height="26">
+        ${headers
+          .map(
+            (h) => `<Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">${escapeXmlCell(h)}</Data></Cell>`
+          )
+          .join('')}
+      </Row>
+      ${rowsXml}
+    </Table>
+  </Worksheet>
+</Workbook>`;
+
+  const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  triggerDownload(blob, `Data_PSB_Trubus_Iman_${dateStamp}.xls`);
+}
+
+/**
+ * 6. EKSPOR MASSAL PDF: Rekapitulasi Data Pendaftar & Status Kelulusan dalam PDF Landscape Multi-Halaman
+ */
+export async function downloadBulkApplicantsPdf(
+  applicants: SantriApplicant[],
+  config?: PSBConfig
+): Promise<void> {
+  const rowsPerPage = 16;
+  const totalPages = Math.max(1, Math.ceil(applicants.length / rowsPerPage));
+  const pages: Array<{ jpegDataUrl: string; width: number; height: number }> = [];
+
+  for (let p = 0; p < totalPages; p++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1684;
+    canvas.height = 1190; // High-res A4 Landscape
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#0B4F32';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+
+    await drawOfficialLetterhead(ctx, canvas.width, config);
+
+    ctx.fillStyle = '#0B4F32';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      `REKAPITULASI DATA CALON SANTRI - SANTRIWATI BARU PSB ${config?.academicYear || '2027–2028'}`,
+      55,
+      235
+    );
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '15px sans-serif';
+    ctx.fillText(
+      `Total Data Tereksport: ${applicants.length} Santri   |   Halaman ${p + 1} dari ${totalPages}`,
+      55,
+      262
+    );
+
+    // Table Header
+    const startX = 48;
+    const tableW = canvas.width - 96;
+    const headerY = 285;
+    ctx.fillStyle = '#06301E';
+    ctx.fillRect(startX, headerY, tableW, 44);
+
+    const cols = [
+      { label: 'NO', x: 58 },
+      { label: 'NO. REG / TES', x: 105 },
+      { label: 'NAMA SANTRI & WALI', x: 295 },
+      { label: 'JENJANG', x: 585 },
+      { label: 'WHATSAPP', x: 730 },
+      { label: 'BSI-VA', x: 905 },
+      { label: 'TAHAP / VERIF', x: 1080 },
+      { label: 'NILAI & KELULUSAN', x: 1295 },
+      { label: 'STATUS WA', x: 1500 }
+    ];
+
+    ctx.fillStyle = '#E5C158';
+    ctx.font = 'bold 14px sans-serif';
+    cols.forEach((c) => ctx.fillText(c.label, c.x, headerY + 28));
+
+    const slice = applicants.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
+    slice.forEach((a, i) => {
+      const globalIdx = p * rowsPerPage + i + 1;
+      const y = headerY + 46 + i * 48;
+      ctx.fillStyle = i % 2 === 0 ? '#F9FAFB' : '#FFFFFF';
+      ctx.fillRect(startX, y, tableW, 46);
+      ctx.strokeStyle = '#E5E7EB';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(startX, y, tableW, 46);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(String(globalIdx), 60, y + 27);
+
+      ctx.fillStyle = '#0B4F32';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(a.registrationNumber, 105, y + 19);
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '11px monospace';
+      ctx.fillText(a.examQueueNumber || 'Belum Adm.300', 105, y + 36);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(a.fullName.slice(0, 28), 295, y + 19);
+      ctx.fillStyle = '#4B5563';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(`Wali: ${(a.parentName || '-').slice(0, 24)}`, 295, y + 36);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(`${a.level} (${a.gender})`, 585, y + 27);
+
+      ctx.font = '12px monospace';
+      ctx.fillText((a.whatsapp || '-').slice(0, 15), 730, y + 27);
+      ctx.fillText((a.bsiVaNumber || '-').slice(0, 14), 905, y + 27);
+
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(`Tahap ${a.currentStage} / 6`, 1080, y + 19);
+      ctx.fillStyle = a.verificationStatus === 'Terverifikasi' ? '#047857' : '#B45309';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(a.verificationStatus, 1080, y + 36);
+
+      ctx.fillStyle =
+        a.graduationStatus === 'Lulus Seleksi'
+          ? '#047857'
+          : a.graduationStatus === 'Tidak Lulus'
+          ? '#DC2626'
+          : '#374151';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(
+        `${a.examScore !== undefined ? a.examScore + ' pts · ' : ''}${a.graduationStatus}`,
+        1295,
+        y + 27
+      );
+
+      ctx.fillStyle = a.waSentStatus === 'Sudah Dikirim' ? '#047857' : '#6B7280';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(a.waSentStatus || 'Belum Dikirim', 1500, y + 27);
+    });
+
+    pages.push({
+      jpegDataUrl: canvas.toDataURL('image/jpeg', 0.92),
+      width: canvas.width,
+      height: canvas.height
+    });
+  }
+
+  const pdfBlob = buildMultiPagePdfBlobFromJpegs(pages, 'landscape');
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  triggerDownload(pdfBlob, `Rekap_Data_PSB_Trubus_Iman_${dateStamp}.pdf`);
+}
+
+/**
+ * 7. RAPOR AKADEMIK & MUTABA'AH TAHFIZH PDF (Modul Guru)
+ */
+export async function downloadAcademicReportPdf(
+  student: ActiveStudentRecord,
+  grades: AcademicGradeRecord[],
+  tahfizhLogs: TahfizhLogRecord[],
+  semester: string,
+  config?: PSBConfig
+): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1240;
+  canvas.height = 1754;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context tidak tersedia.');
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#0B4F32';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+  ctx.strokeStyle = '#C59B27';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(32, 32, canvas.width - 64, canvas.height - 64);
+
+  await drawOfficialLetterhead(ctx, canvas.width, config);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#06301E';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('RAPOR AKADEMIK & CAPAIAN TAHFIZHUL QUR’AN SANTRI', canvas.width / 2, 245);
+  ctx.fillStyle = '#C59B27';
+  ctx.fillRect(280, 256, canvas.width - 560, 3);
+  ctx.fillStyle = '#374151';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(`SEMESTER: ${semester.toUpperCase()}  |  TAHUN AJARAN ${config?.academicYear || '2027–2028'}`, canvas.width / 2, 282);
+
+  // Identity grid
+  ctx.textAlign = 'left';
+  const idRows: Array<[string, string]> = [
+    ['Nomor Induk Santri (NIS)', student.nis],
+    ['Nama Lengkap Santri', student.fullName],
+    ['Kelas / Jenjang', `${student.className} (${student.level})`],
+    ['Halaqah & Asrama', `${student.halaqahName} · ${student.dormitoryRoom}`],
+    ['Nama Wali Santri', `${student.parentName} (WA: ${student.whatsapp})`]
+  ];
+  idRows.forEach(([label, val], idx) => {
+    const y = 335 + idx * 36;
+    ctx.fillStyle = idx % 2 === 0 ? '#F3F4F6' : '#FFFFFF';
+    ctx.fillRect(65, y - 22, 1110, 32);
+    ctx.fillStyle = '#374151';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(label, 80, y);
+    ctx.fillStyle = '#06301E';
+    ctx.fillText(`:  ${val}`, 330, y);
+  });
+
+  // Academic Table
+  const acadY = 535;
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('A. CAPAIAN NILAI MATA PELAJARAN AKADEMIK & DINIYAH', 65, acadY);
+
+  ctx.fillStyle = '#0B4F32';
+  ctx.fillRect(65, acadY + 14, 1110, 40);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('NO', 80, acadY + 40);
+  ctx.fillText('MATA PELAJARAN', 135, acadY + 40);
+  ctx.fillText('TUGAS', 540, acadY + 40);
+  ctx.fillText('UTS', 630, acadY + 40);
+  ctx.fillText('UAS', 715, acadY + 40);
+  ctx.fillText('RATA-RATA', 800, acadY + 40);
+  ctx.fillText('PREDIKAT', 915, acadY + 40);
+  ctx.fillText('CATATAN USTADZ', 1010, acadY + 40);
+
+  const studentGrades = grades.filter((g) => g.studentId === student.id && g.semester === semester);
+  if (studentGrades.length === 0) {
+    ctx.fillStyle = '#6B7280';
+    ctx.font = 'italic 15px sans-serif';
+    ctx.fillText('Belum ada nilai mata pelajaran yang diinput untuk semester ini.', 80, acadY + 92);
+  } else {
+    studentGrades.slice(0, 10).forEach((g, idx) => {
+      const y = acadY + 86 + idx * 42;
+      ctx.fillStyle = idx % 2 === 1 ? '#F9FAFB' : '#FFFFFF';
+      ctx.fillRect(65, y - 24, 1110, 40);
+      ctx.strokeStyle = '#E5E7EB';
+      ctx.strokeRect(65, y - 24, 1110, 40);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(String(idx + 1), 84, y);
+      ctx.fillText(g.subject.slice(0, 36), 135, y);
+      ctx.fillText(String(g.taskScore), 550, y);
+      ctx.fillText(String(g.midtermScore), 635, y);
+      ctx.fillText(String(g.finalScore), 720, y);
+      ctx.fillStyle = '#0B4F32';
+      ctx.fillText(String(g.averageScore), 815, y);
+      ctx.fillText(g.predicate, 935, y);
+      ctx.fillStyle = '#4B5563';
+      ctx.font = '12px sans-serif';
+      ctx.fillText((g.teacherNotes || 'Baik').slice(0, 22), 1010, y);
+    });
+  }
+
+  // Tahfizh Section
+  const thfY = 1040;
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText("B. CATATAN TERKINI MUTABA'AH TAHFIZHUL QUR'AN", 65, thfY);
+
+  ctx.fillStyle = '#C59B27';
+  ctx.fillRect(65, thfY + 14, 1110, 38);
+  ctx.fillStyle = '#06301E';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('TANGGAL', 80, thfY + 38);
+  ctx.fillText('KATEGORI', 220, thfY + 38);
+  ctx.fillText('JUZ & SURAH / AYAT', 430, thfY + 38);
+  ctx.fillText('KELANCARAN', 820, thfY + 38);
+  ctx.fillText('TAJWID', 990, thfY + 38);
+
+  const studentLogs = tahfizhLogs.filter((t) => t.studentId === student.id);
+  if (studentLogs.length === 0) {
+    ctx.fillStyle = '#6B7280';
+    ctx.font = 'italic 15px sans-serif';
+    ctx.fillText("Belum ada rekaman setoran mutaba'ah tahfizh.", 80, thfY + 86);
+  } else {
+    studentLogs.slice(0, 6).forEach((log, idx) => {
+      const y = thfY + 84 + idx * 42;
+      ctx.fillStyle = idx % 2 === 1 ? '#F9FAFB' : '#FFFFFF';
+      ctx.fillRect(65, y - 24, 1110, 40);
+      ctx.strokeStyle = '#E5E7EB';
+      ctx.strokeRect(65, y - 24, 1110, 40);
+
+      ctx.fillStyle = '#111827';
+      ctx.font = '13px monospace';
+      ctx.fillText(log.date, 80, y);
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(log.category.slice(0, 22), 220, y);
+      ctx.fillText(`Juz ${log.juzNumber} — ${log.surahAndVerses}`.slice(0, 38), 430, y);
+      ctx.fillStyle = '#047857';
+      ctx.fillText(log.fluencyGrade, 820, y);
+      ctx.fillText(`${log.tajwidScore}`, 1005, y);
+    });
+  }
+
+  // Signature Footer
+  const witaDate = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric'
+  }).format(new Date());
+
+  ctx.fillStyle = '#111827';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('Orang Tua / Wali Santri,', 110, 1445);
+  ctx.fillText(`( ${student.parentName || '__________________'} )`, 110, 1595);
+
+  ctx.fillText(`Tanah Grogot, ${witaDate} WITA`, 790, 1420);
+  ctx.fillText('Wali Kelas / Musyrif Tahfizh,', 790, 1445);
+  ctx.fillStyle = '#0B4F32';
+  ctx.fillText('( Ustadz / Ustadzah Pengampu )', 790, 1595);
+
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  const pdfBlob = buildPdfBlobFromJpegDataUrl(jpegDataUrl, canvas.width, canvas.height);
+  const safeName = student.fullName.replace(/[^a-zA-Z0-9_-]/g, '_');
+  triggerDownload(pdfBlob, `Rapor_Santri_${student.nis}_${safeName}.pdf`);
 }
