@@ -181,5 +181,34 @@ export interface PersistenceMetaSummary {
   totalApplicants?: number;
   totalWaQueue?: number;
   appliedMigrationsCount?: number;
+  currentWebVersion?: string;
+  totalVersionLogs?: number;
 }
+
+export type WebVersionCategory =
+  | 'Pembaruan Sistem'
+  | 'Pembaruan Fitur'
+  | 'Konfigurasi Admin'
+  | 'Keamanan & Data'
+  | 'Perbaikan';
+
+export type WebVersionSource =
+  | 'system_release'
+  | 'auto_build'
+  | 'auto_config'
+  | 'manual_admin';
+
+export interface WebVersionEntry {
+  id: string;
+  versionTag: string;
+  title: string;
+  category: WebVersionCategory;
+  summary: string;
+  changes: string[];
+  source: WebVersionSource;
+  buildFingerprint?: string;
+  recordedAt: string;
+  recordedBy: string;
+}
+
 

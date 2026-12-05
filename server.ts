@@ -20,6 +20,40 @@ const SUPABASE_BUCKET_DIR = path.resolve(DATA_DIR, 'supabase-bucket');
 const REMOTE_STORE_SNAPSHOT_NAME = '_system/psb-full-store-snapshot.json';
 const STORE_SCHEMA_VERSION = 4;
 
+function computeServerBuildFingerprint(): string {
+  try {
+    const hash = crypto.createHash('sha1');
+    const targets = [
+      path.resolve(__dirname, 'package.json'),
+      path.resolve(__dirname, 'server.ts'),
+      path.resolve(__dirname, 'src')
+    ];
+    const walkAndHash = (targetPath: string) => {
+      if (!fs.existsSync(targetPath)) return;
+      const stat = fs.statSync(targetPath);
+      if (stat.isDirectory()) {
+        const entries = fs.readdirSync(targetPath).sort();
+        for (const entry of entries) {
+          if (entry === 'node_modules' || entry === 'dist') continue;
+          walkAndHash(path.join(targetPath, entry));
+        }
+      } else if (stat.isFile()) {
+        hash.update(path.relative(__dirname, targetPath));
+        hash.update(String(stat.size));
+        hash.update(String(Math.floor(stat.mtimeMs)));
+      }
+    };
+    for (const t of targets) {
+      walkAndHash(t);
+    }
+    return hash.digest('hex').slice(0, 10);
+  } catch {
+    return 'dev-server';
+  }
+}
+
+const SERVER_BUILD_FINGERPRINT = computeServerBuildFingerprint();
+
 const ADMIN_PASSWORD = '2022';
 const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
 const DEFAULT_SUPABASE_BUCKET = process.env.SUPABASE_BUCKET_NAME || 'psb-trubus-iman-2027-2028';
@@ -344,8 +378,211 @@ const DEFAULT_STORE = {
     senderName: 'Panitia PSB Trubus Iman',
     apiToken: ''
   },
-  waQueue: [] as any[]
+  waQueue: [] as any[],
+  versionHistory: [] as any[]
 };
+
+const APP_RELEASE_HISTORY = [
+  {
+    id: 'rel-2027-08',
+    versionTag: 'v2027.8.0',
+    title: 'Fitur Versi Web & Log Pembaruan Aplikasi di Panel Admin',
+    category: 'Pembaruan Sistem',
+    summary:
+      'Penambahan menu khusus "Versi Web" di Panel Admin untuk mencatat seluruh riwayat rilis, perubahan konfigurasi Admin otomatis, deteksi pembaruan build aplikasi, serta catatan update manual.',
+    changes: [
+      'Menambahkan tab "7. Versi Web" pada Panel Administrasi PSB.',
+      'Pencatatan otomatis setiap kali kode/build aplikasi diperbarui atau Admin mengubah jadwal, galeri, formulir, tautan, maupun gateway WhatsApp.',
+      'Form pencatatan versi manual oleh Admin serta integrasi penuh dengan sistem ketahanan data permanen & cadangan JSON.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T02:28:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-07',
+    versionTag: 'v2027.7.0',
+    title: 'Petunjuk Audio-Visual Auto-Update & Ketahanan Data Tetap',
+    category: 'Keamanan & Data',
+    summary:
+      'Sinkronisasi otomatis Petunjuk Penggunaan Audio-Visual Animatif saat aplikasi/pengaturan berubah serta penguatan penyimpanan permanen anti-kehilangan data.',
+    changes: [
+      'Mesin panduan dinamis mendeteksi pembaruan fitur & konfigurasi dengan penanda "Diperbarui".',
+      'Penulisan atomik (.tmp + rename) ke psb-store.json, psb-store.backup.json, dan maksimal 15 snapshot bergulir.',
+      'Migrasi skema aditif non-destruktif serta menu Unduh & Pulihkan Cadangan Database (.json) di Panel Admin.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T02:10:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-06',
+    versionTag: 'v2027.6.0',
+    title: 'Fokus Portal PSB Santri Baru & Otorisasi Admin "2022"',
+    category: 'Keamanan & Data',
+    summary:
+      'Penyederhanaan portal agar berfokus penuh pada proses Pendaftaran Santri Baru (PSB) beserta penguncian kode otorisasi Admin Panitia PSB.',
+    changes: [
+      'Menghapus modul Data Induk Santri dan Modul Khusus Login Guru (Presensi, Jadwal, Rapor, Mutabaah).',
+      'Memastikan kode otorisasi Panel Admin Panitia PSB tetap menggunakan PIN "2022".'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T01:45:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-05',
+    versionTag: 'v2027.5.0',
+    title: 'Pencarian, Filter, Paginasi, Ekspor Massal & Antrean WA API Resmi',
+    category: 'Pembaruan Fitur',
+    summary:
+      'Peningkatan manajemen pendaftar di Panel Admin dengan tabel interaktif, ekspor massal Excel/PDF, dan sistem broadcast WhatsApp API resmi.',
+    changes: [
+      'Menambahkan Pencarian Cepat, Filter multi-kriteria (Jenjang, Kategori, Tahap, Kelulusan, Adm. 300, Status WA), dan Paginasi.',
+      'Ekspor Massal Microsoft Excel (.xls) dan Rekap PDF multi-halaman untuk hasil filter atau pendaftar terpilih.',
+      'Modul Antrean Pesan Massal & Integrasi WhatsApp API Resmi (Meta Cloud API, Custom HTTPS Gateway, Semi-Otomatis) + penanda "✓ Sudah Dikirim" per baris santri.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T01:10:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-04',
+    versionTag: 'v2027.4.0',
+    title: 'Petunjuk Penggunaan Aplikasi Audio-Visual Animatif',
+    category: 'Pembaruan Fitur',
+    summary:
+      'Penambahan fitur panduan interaktif bersuara narasi Bahasa Indonesia dan animasi visual yang dapat diputar teratur maupun per topik pilihan.',
+    changes: [
+      'Menambahkan modal Petunjuk Audio-Visual Animatif dengan narasi Web Speech API Bahasa Indonesia.',
+      'Mode Putar Teratur (Semua Topik) dan Mode Pilihan Topik Saja dilengkapi tombol aksi langsung ke fitur terkait.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-04T23:40:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-03',
+    versionTag: 'v2027.3.0',
+    title: 'Tahap 3 Upload adm. PSB 300, 2 File JPEG Otomatis & PDF Kelulusan',
+    category: 'Pembaruan Fitur',
+    summary:
+      'Integrasi bukti transfer biaya pendaftaran BSI 7177124359, penerbitan Nomor Urut Tes otomatis, dan dokumen resmi JPEG & PDF.',
+    changes: [
+      'Menambahkan tahap "3. Upload adm. PSB 300" (BSI 7177124359 Rp 300.000) dengan Nomor Urut Tes otomatis (TES-2027-XXX).',
+      'Auto-download 2 File JPEG setelah pendaftaran: Formulir Resmi PSB berfoto & Kartu Tes Masuk berfoto.',
+      'Menambahkan Rekening BSI Virtual Account dan unduhan Surat Kelulusan Resmi berformat PDF.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-04T21:15:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-02',
+    versionTag: 'v2027.2.0',
+    title: 'Hitung Mundur 3 Fase WITA, Galeri Dashboard & Media Sosial Resmi',
+    category: 'Pembaruan Fitur',
+    summary:
+      'Pengaturan hitung mundur mulai/berakhir pendaftaran WITA, Galeri Pondok di atas Pengumuman, serta tautan Media Sosial resmi Pesantren.',
+    changes: [
+      'Hitung mundur 3 fase WITA: Sebelum mulai (Publik hanya-baca), Sedang berlangsung, dan "Pendaftaran Berakhir".',
+      'Penambahan Galeri foto & deskripsi opsional di atas bagian Pengumuman lengkap dengan lightbox preview.',
+      'Default Media Sosial resmi: Facebook (Pesantren Trubus Iman Paser), Instagram (@trubus.iman), YouTube (Ponpes Trubus Iman - Official), & TikTok (@ponpestrubusiman).'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-04T19:00:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
+    id: 'rel-2027-01',
+    versionTag: 'v2027.1.0',
+    title: 'Rilis Awal Sistem Informasi PSB Pondok Pesantren Trubus Iman 2027–2028',
+    category: 'Pembaruan Sistem',
+    summary:
+      'Peluncuran portal PSB daring lengkap dengan formulir pendaftaran, upload kamera/berkas + Studio Pas Foto, Cek Status PSB, Edit Formulir, dan Supabase Storage.',
+    changes: [
+      'Formulir Pendaftaran Santri - Santriwati Baru, Edit Formulir, dan Cek Status PSB.',
+      'Studio Pas Foto dengan pilihan Background Merah (SD) dan Background Biru (SMP/SMA) + auto-resize kamera.',
+      'Panel Admin tersembunyi melalui klik logo pesantren dengan penyimpanan persisten & sinkronisasi Supabase Storage.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-04T16:00:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  }
+];
+
+function computeNextPatchVersionTag(history: any[]): string {
+  for (const item of history || []) {
+    const tag = String(item?.versionTag || '');
+    const m = tag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+    if (m) {
+      const major = Number(m[1]);
+      const minor = Number(m[2]);
+      const patch = Number(m[3]) + 1;
+      return `v${major}.${minor}.${patch}`;
+    }
+  }
+  return 'v2027.8.1';
+}
+
+function getCurrentWebVersion(history: any[]): string {
+  if (Array.isArray(history) && history.length > 0 && history[0]?.versionTag) {
+    return String(history[0].versionTag);
+  }
+  return 'v2027.8.0';
+}
+
+function describeConfigChanges(prevCfg: any, nextCfg: any): string[] {
+  const diffs: string[] = [];
+  if (!prevCfg || !nextCfg) return diffs;
+  if (
+    prevCfg.institutionName !== nextCfg.institutionName ||
+    prevCfg.institutionSubtitle !== nextCfg.institutionSubtitle ||
+    prevCfg.academicYear !== nextCfg.academicYear ||
+    prevCfg.heroHeading !== nextCfg.heroHeading
+  ) {
+    diffs.push('Identitas Pondok Pesantren / Tahun Ajaran / Judul Hero diperbarui');
+  }
+  if (
+    prevCfg.registrationOpenDate !== nextCfg.registrationOpenDate ||
+    prevCfg.registrationCloseDate !== nextCfg.registrationCloseDate ||
+    prevCfg.isRegistrationOpen !== nextCfg.isRegistrationOpen
+  ) {
+    diffs.push('Jadwal Hitung Mundur Pendaftaran (Mulai / Berakhir WITA / Status) diperbarui');
+  }
+  if (JSON.stringify(prevCfg.gallery || []) !== JSON.stringify(nextCfg.gallery || [])) {
+    diffs.push(`Galeri diperbarui (${Array.isArray(nextCfg.gallery) ? nextCfg.gallery.length : 0} foto)`);
+  }
+  if (JSON.stringify(prevCfg.announcements || []) !== JSON.stringify(nextCfg.announcements || [])) {
+    diffs.push(`Kartu Pengumuman diperbarui (${Array.isArray(nextCfg.announcements) ? nextCfg.announcements.length : 0} kartu)`);
+  }
+  if (JSON.stringify(prevCfg.timeline || []) !== JSON.stringify(nextCfg.timeline || [])) {
+    diffs.push(`Alur Tahapan Pendaftaran diperbarui (${Array.isArray(nextCfg.timeline) ? nextCfg.timeline.length : 0} tahap)`);
+  }
+  if (JSON.stringify(prevCfg.formConfig || {}) !== JSON.stringify(nextCfg.formConfig || {})) {
+    diffs.push('Pengaturan Formulir, Pilihan Jenjang & Berkas Persyaratan diperbarui');
+  }
+  if (JSON.stringify(prevCfg.infoLinks || []) !== JSON.stringify(nextCfg.infoLinks || [])) {
+    diffs.push(`Info Tautan resmi diperbarui (${Array.isArray(nextCfg.infoLinks) ? nextCfg.infoLinks.length : 0} tautan)`);
+  }
+  if (
+    JSON.stringify(prevCfg.contact || {}) !== JSON.stringify(nextCfg.contact || {}) ||
+    JSON.stringify(prevCfg.socialLinks || {}) !== JSON.stringify(nextCfg.socialLinks || {})
+  ) {
+    diffs.push('Profil Kontak, Peta Google Maps & Media Sosial Resmi diperbarui');
+  }
+  return diffs;
+}
+
+function appendVersionEntry(store: any, entry: any) {
+  if (!Array.isArray(store.versionHistory)) {
+    store.versionHistory = [];
+  }
+  store.versionHistory.unshift(entry);
+  if (store.versionHistory.length > 200) {
+    store.versionHistory = store.versionHistory.slice(0, 200);
+  }
+}
 
 let lastRollingBackupAt = 0;
 
@@ -627,6 +864,61 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
     changed = true;
   }
 
+  // Migration 5: Initialize & merge baseline APP_RELEASE_HISTORY additively without wiping Admin logs
+  if (!Array.isArray(parsed.versionHistory)) {
+    parsed.versionHistory = [];
+    changed = true;
+  }
+  const existingRelIds = new Set(parsed.versionHistory.map((v: any) => v?.id));
+  for (const rel of APP_RELEASE_HISTORY) {
+    if (!existingRelIds.has(rel.id)) {
+      const seedEntry =
+        rel.id === 'rel-2027-08'
+          ? { ...rel, buildFingerprint: SERVER_BUILD_FINGERPRINT }
+          : { ...rel };
+      parsed.versionHistory.push(seedEntry);
+      existingRelIds.add(rel.id);
+      changed = true;
+    }
+  }
+  // Keep reverse-chronological order for newly merged baseline entries
+  parsed.versionHistory.sort(
+    (a: any, b: any) =>
+      new Date(b.recordedAt || 0).getTime() - new Date(a.recordedAt || 0).getTime()
+  );
+
+  // Detect actual code/build changes since previous server boot & record automatically
+  const prevFingerprint = parsed._meta.lastBuildFingerprint || '';
+  if (!prevFingerprint) {
+    parsed._meta.lastBuildFingerprint = SERVER_BUILD_FINGERPRINT;
+    changed = true;
+  } else if (prevFingerprint !== SERVER_BUILD_FINGERPRINT) {
+    const alreadyLoggedFp = parsed.versionHistory.some(
+      (v: any) => v?.buildFingerprint === SERVER_BUILD_FINGERPRINT
+    );
+    if (!alreadyLoggedFp) {
+      const nextTag = computeNextPatchVersionTag(parsed.versionHistory);
+      appendVersionEntry(parsed, {
+        id: `build-${Date.now()}`,
+        versionTag: nextTag,
+        title: `Pembaruan Kode / Build Aplikasi (${SERVER_BUILD_FINGERPRINT})`,
+        category: 'Pembaruan Sistem',
+        summary:
+          'Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.',
+        changes: [
+          `Build fingerprint diperbarui dari ${prevFingerprint} ke ${SERVER_BUILD_FINGERPRINT}.`,
+          'Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh.'
+        ],
+        source: 'auto_build',
+        buildFingerprint: SERVER_BUILD_FINGERPRINT,
+        recordedAt: new Date().toISOString(),
+        recordedBy: 'Deteksi Build Otomatis'
+      });
+    }
+    parsed._meta.lastBuildFingerprint = SERVER_BUILD_FINGERPRINT;
+    changed = true;
+  }
+
   if (parsed._meta.schemaVersion !== STORE_SCHEMA_VERSION) {
     parsed._meta.schemaVersion = STORE_SCHEMA_VERSION;
     changed = true;
@@ -710,7 +1002,9 @@ function getPersistenceMeta(store: any) {
     totalWaQueue: Array.isArray(store?.waQueue) ? store.waQueue.length : 0,
     appliedMigrationsCount: Array.isArray(store?._meta?.appliedMigrations)
       ? store._meta.appliedMigrations.length
-      : 0
+      : 0,
+    currentWebVersion: getCurrentWebVersion(store?.versionHistory),
+    totalVersionLogs: Array.isArray(store?.versionHistory) ? store.versionHistory.length : 0
   };
 }
 
@@ -989,10 +1283,29 @@ async function startServer() {
     if (!config) {
       return res.status(400).json({ error: 'Payload konfigurasi tidak ditemukan.' });
     }
-    store.config = {
+    const prevConfig = structuredClone(store.config);
+    const nextConfig = {
       ...store.config,
       ...config
     };
+    const detectedDiffs = describeConfigChanges(prevConfig, nextConfig);
+    store.config = nextConfig;
+
+    if (detectedDiffs.length > 0) {
+      appendVersionEntry(store, {
+        id: `cfg-${Date.now()}`,
+        versionTag: computeNextPatchVersionTag(store.versionHistory),
+        title: 'Pembaruan Pengaturan & Konten Web oleh Admin',
+        category: 'Konfigurasi Admin',
+        summary: `Admin Panitia PSB memperbarui ${detectedDiffs.length} bagian pengaturan web aplikasi.`,
+        changes: detectedDiffs,
+        source: 'auto_config',
+        buildFingerprint: SERVER_BUILD_FINGERPRINT,
+        recordedAt: new Date().toISOString(),
+        recordedBy: 'Panitia PSB (Admin)'
+      });
+    }
+
     saveStore(store);
     res.json({
       config: store.config,
@@ -1281,6 +1594,21 @@ async function startServer() {
       apiToken: apiToken && String(apiToken).trim() ? String(apiToken).trim() : prev.apiToken || ''
     };
     store.whatsappConfig = nextConfig;
+    appendVersionEntry(store, {
+      id: `wacfg-${Date.now()}`,
+      versionTag: computeNextPatchVersionTag(store.versionHistory),
+      title: 'Pembaruan Pengaturan Gateway WhatsApp API',
+      category: 'Konfigurasi Admin',
+      summary: `Mode pengiriman WhatsApp Admin diperbarui ke "${nextConfig.providerMode}".`,
+      changes: [
+        `Mode Gateway: ${nextConfig.providerMode}`,
+        `Nama Pengirim: ${nextConfig.senderName}`
+      ],
+      source: 'auto_config',
+      buildFingerprint: SERVER_BUILD_FINGERPRINT,
+      recordedAt: new Date().toISOString(),
+      recordedBy: 'Panitia PSB (Admin)'
+    });
     saveStore(store);
 
     res.json({
@@ -1646,9 +1974,36 @@ async function startServer() {
           existingFileIds.add(f.id);
         }
       }
+
+      const existingVerIds = new Set((nextStore.versionHistory || []).map((v: any) => v.id));
+      const incomingVers = Array.isArray(rawBackup.versionHistory) ? rawBackup.versionHistory : [];
+      for (const v of incomingVers) {
+        if (v?.id && !existingVerIds.has(v.id)) {
+          nextStore.versionHistory.push(v);
+          existingVerIds.add(v.id);
+        }
+      }
     }
 
     const { store: migrated } = migrateStoreAdditive(nextStore);
+    appendVersionEntry(migrated, {
+      id: `restore-${Date.now()}`,
+      versionTag: computeNextPatchVersionTag(migrated.versionHistory),
+      title: `Pemulihan Database Cadangan (${mode === 'replace' ? 'Penuh' : 'Gabung'})`,
+      category: 'Keamanan & Data',
+      summary:
+        mode === 'replace'
+          ? `Database dipulihkan penuh dari file backup JSON (${migrated.applicants?.length || 0} pendaftar).`
+          : `Penggabungan database cadangan berhasil (${addedApplicants} pendaftar baru ditambahkan).`,
+      changes: [
+        `Mode Pemulihan: ${mode === 'replace' ? 'Pulihkan Penuh' : 'Gabungkan Data Baru'}`,
+        `Total data santri setelah pemulihan: ${migrated.applicants?.length || 0}`
+      ],
+      source: 'auto_config',
+      buildFingerprint: SERVER_BUILD_FINGERPRINT,
+      recordedAt: new Date().toISOString(),
+      recordedBy: 'Panitia PSB (Admin)'
+    });
     saveStore(migrated, { forceSnapshot: true });
 
     res.json({
@@ -1659,6 +2014,93 @@ async function startServer() {
       applicants: migrated.applicants,
       waQueue: migrated.waQueue,
       persistenceMeta: getPersistenceMeta(migrated)
+    });
+  });
+
+  // ============================================================================
+  // 8E. VERSI WEB & LOG PEMBARUAN APLIKASI (ADMIN ONLY)
+  // ============================================================================
+  app.get('/api/admin/versions', (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak.' });
+    }
+    const store = loadStore();
+    const versions = Array.isArray(store.versionHistory) ? store.versionHistory : [];
+    res.json({
+      currentVersion: getCurrentWebVersion(versions),
+      buildFingerprint: SERVER_BUILD_FINGERPRINT,
+      schemaVersion: STORE_SCHEMA_VERSION,
+      versions
+    });
+  });
+
+  app.post('/api/admin/versions', (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak.' });
+    }
+    const store = loadStore();
+    const {
+      versionTag,
+      title,
+      category = 'Pembaruan Fitur',
+      summary,
+      changes
+    } = req.body || {};
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'Judul catatan pembaruan wajib diisi.' });
+    }
+
+    const cleanChanges = Array.isArray(changes)
+      ? changes.map((c: any) => String(c || '').trim()).filter(Boolean)
+      : [];
+
+    const entry = {
+      id: `ver-${Date.now()}`,
+      versionTag:
+        versionTag && String(versionTag).trim()
+          ? String(versionTag).trim()
+          : computeNextPatchVersionTag(store.versionHistory),
+      title: String(title).trim(),
+      category: String(category || 'Pembaruan Fitur'),
+      summary:
+        summary && String(summary).trim()
+          ? String(summary).trim()
+          : String(title).trim(),
+      changes: cleanChanges.length > 0 ? cleanChanges : [String(title).trim()],
+      source: 'manual_admin',
+      buildFingerprint: SERVER_BUILD_FINGERPRINT,
+      recordedAt: new Date().toISOString(),
+      recordedBy: 'Panitia PSB (Admin)'
+    };
+
+    appendVersionEntry(store, entry);
+    saveStore(store);
+
+    res.status(201).json({
+      entry,
+      currentVersion: getCurrentWebVersion(store.versionHistory),
+      versions: store.versionHistory,
+      persistenceMeta: getPersistenceMeta(store)
+    });
+  });
+
+  app.delete('/api/admin/versions/:id', (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak.' });
+    }
+    const store = loadStore();
+    const list = Array.isArray(store.versionHistory) ? store.versionHistory : [];
+    if (list.length <= 1) {
+      return res.status(400).json({
+        error: 'Minimal satu catatan versi harus tetap dipertahankan.'
+      });
+    }
+    store.versionHistory = list.filter((v: any) => v.id !== req.params.id);
+    saveStore(store);
+    res.json({
+      currentVersion: getCurrentWebVersion(store.versionHistory),
+      versions: store.versionHistory
     });
   });
 

@@ -2,6 +2,8 @@ import {
   PersistenceMetaSummary,
   PSBConfig,
   SantriApplicant,
+  WebVersionCategory,
+  WebVersionEntry,
   WhatsAppApiPublicConfig,
   WhatsAppProviderMode,
   WhatsAppQueueItem
@@ -25,6 +27,7 @@ const APPLICANTS_STORAGE_KEY = 'psb_trubus_iman_applicants_v2';
 const LEGACY_APPLICANTS_KEYS = ['psb_trubus_iman_applicants_v1'];
 const WA_QUEUE_STORAGE_KEY = 'psb_trubus_iman_wa_queue_v1';
 const WA_CONFIG_STORAGE_KEY = 'psb_trubus_iman_wa_cfg_v1';
+const WEB_VERSIONS_STORAGE_KEY = 'psb_trubus_iman_web_versions_v1';
 const DEFAULT_ADMIN_PIN = '2022';
 
 // Strictly in-memory admin session storage (never written to localStorage/sessionStorage)
@@ -1256,4 +1259,109 @@ export async function restoreFullDatabaseBackup(
 
   throw new Error('Server cadangan database tidak merespons.');
 }
+
+// ============================================================================
+// VERSI WEB & LOG PEMBARUAN APLIKASI (ADMIN PANEL)
+// ============================================================================
+export interface WebVersionBundle {
+  currentVersion: string;
+  buildFingerprint: string;
+  schemaVersion: number;
+  versions: WebVersionEntry[];
+}
+
+export async function fetchWebVersions(
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<WebVersionBundle> {
+  const apiRes = await safeApiFetch<WebVersionBundle>('/api/admin/versions', {
+    headers: getStaffHeaders(adminPassword)
+  });
+  if (apiRes.isJson && apiRes.ok && apiRes.data && Array.isArray(apiRes.data.versions)) {
+    try {
+      localStorage.setItem(WEB_VERSIONS_STORAGE_KEY, JSON.stringify(apiRes.data));
+    } catch {
+      // ignore
+    }
+    return apiRes.data;
+  }
+  try {
+    const raw = localStorage.getItem(WEB_VERSIONS_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as WebVersionBundle;
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    currentVersion: 'v2027.8.0',
+    buildFingerprint: 'local',
+    schemaVersion: 4,
+    versions: []
+  };
+}
+
+export async function addWebVersionEntry(
+  payload: {
+    versionTag?: string;
+    title: string;
+    category: WebVersionCategory;
+    summary: string;
+    changes: string[];
+  },
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<{
+  entry: WebVersionEntry;
+  currentVersion: string;
+  versions: WebVersionEntry[];
+  persistenceMeta?: PersistenceMetaSummary;
+}> {
+  const apiRes = await safeApiFetch<{
+    entry?: WebVersionEntry;
+    currentVersion?: string;
+    versions?: WebVersionEntry[];
+    persistenceMeta?: PersistenceMetaSummary;
+    error?: string;
+  }>('/api/admin/versions', {
+    method: 'POST',
+    headers: getStaffHeaders(adminPassword),
+    body: JSON.stringify(payload)
+  });
+
+  if (apiRes.isJson) {
+    if (!apiRes.ok) {
+      throw new Error(apiRes.data?.error || 'Gagal menyimpan catatan versi web.');
+    }
+    if (apiRes.data?.entry && Array.isArray(apiRes.data?.versions)) {
+      return {
+        entry: apiRes.data.entry,
+        currentVersion: apiRes.data.currentVersion || apiRes.data.entry.versionTag,
+        versions: apiRes.data.versions,
+        persistenceMeta: apiRes.data.persistenceMeta
+      };
+    }
+  }
+  throw new Error('Server Versi Web tidak merespons.');
+}
+
+export async function deleteWebVersionEntry(
+  id: string,
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<{ currentVersion: string; versions: WebVersionEntry[] }> {
+  const apiRes = await safeApiFetch<{
+    currentVersion?: string;
+    versions?: WebVersionEntry[];
+    error?: string;
+  }>(`/api/admin/versions/${id}`, {
+    method: 'DELETE',
+    headers: getStaffHeaders(adminPassword)
+  });
+  if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.versions)) {
+    return {
+      currentVersion: apiRes.data.currentVersion || 'v2027.8.0',
+      versions: apiRes.data.versions
+    };
+  }
+  throw new Error(apiRes.data?.error || 'Gagal menghapus catatan versi web.');
+}
+
 

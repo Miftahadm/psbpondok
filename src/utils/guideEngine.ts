@@ -50,7 +50,8 @@ export const APP_CAPABILITY_REGISTRY = [
   'edit_formulir_schedule_synchronized',
   'admin_search_filter_pagination_excel_pdf_export',
   'admin_wa_broadcast_queue_official_api_and_sent_badge',
-  'persistent_atomic_store_and_backup_restore'
+  'persistent_atomic_store_and_backup_restore',
+  'admin_web_version_changelog'
 ] as const;
 
 function computeFnv1aHash(input: string): string {
@@ -241,14 +242,14 @@ export function buildDynamicGuideChapters(
     {
       id: 'panel-admin-manajemen',
       stepNumber: 8,
-      title: 'Panel Admin PSB: Kelola Konten, Pencarian, Filter, Paginasi & Ekspor Massal',
-      shortTitle: '8. Admin & Ekspor Excel/PDF',
+      title: 'Panel Admin PSB: Kelola Konten, Pencarian, Ekspor Massal & Versi Web',
+      shortTitle: '8. Admin, Ekspor & Versi Web',
       badge: 'Admin Panitia',
       durationSec: 18,
-      narrationText: `Bagi Panitia PSB, klik Logo Pondok Pesantren Trubus Iman di pojok kiri atas lalu masukkan kode keamanan Admin untuk membuka Panel Administrasi. Panitia dapat mengatur waktu mulai dan berakhir hitung mundur WITA, Galeri, Pengumuman, kolom Formulir, Info Tautan, Profil, Media Sosial, serta Google Maps. Pada tab Data Santri, tersedia fitur pencarian cepat, filter multi-kriteria, paginasi tabel, verifikasi pembayaran adm 300 dan input rekening BSI-VA, ekspor massal ke Microsoft Excel dan PDF multi-halaman, serta unduh surat kelulusan per santri.`,
+      narrationText: `Bagi Panitia PSB, klik Logo Pondok Pesantren Trubus Iman di pojok kiri atas lalu masukkan kode keamanan Admin untuk membuka Panel Administrasi. Panitia dapat mengatur waktu mulai dan berakhir hitung mundur WITA, Galeri, Pengumuman, kolom Formulir, Info Tautan, Profil, Media Sosial, serta Google Maps. Pada tab Data Santri, tersedia fitur pencarian cepat, filter multi-kriteria, paginasi tabel, verifikasi pembayaran adm 300 dan input rekening BSI-VA, ekspor massal ke Excel dan PDF, serta menu Versi Web yang mencatat seluruh riwayat pembaruan dan perubahan aplikasi secara otomatis.`,
       summaryPoints: [
         'Klik Logo Pesantren di pojok kiri atas header dan masukkan Kode Keamanan Admin Panitia PSB.',
-        'Kelola penuh jadwal hitung mundur WITA, Galeri, Pengumuman, Formulir, Info Tautan, Sosmed & Maps.',
+        'Kelola jadwal hitung mundur WITA, Galeri, Pengumuman, Formulir, Info Tautan, Sosmed, Maps & tab Versi Web (riwayat update aplikasi).',
         'Tabel Santri dilengkapi Pencarian, Filter multi-kriteria, Paginasi, serta Ekspor Massal Excel (.xls) & PDF.'
       ],
       actionLabel: 'Buka Panel Admin PSB',
@@ -297,7 +298,7 @@ export function buildDynamicGuideChapters(
     `${timeline.length} Tahapan Seleksi (${admStage?.title || '3. Upload adm. PSB 300'})`,
     `Formulir: ${levels.length} Jenjang & ${requiredDocs.length} Berkas Persyaratan`,
     `Konten: ${galleryItems.length} Galeri · ${announcements.length} Pengumuman · ${infoLinks.length} Info Tautan`,
-    'Admin: Search, Filter, Paginasi, Ekspor Excel/PDF, Antrean WA API Resmi & Data Tetap'
+    'Admin: Search, Filter, Paginasi, Ekspor Excel/PDF, Antrean WA API, Versi Web & Data Tetap'
   ];
 
   return {

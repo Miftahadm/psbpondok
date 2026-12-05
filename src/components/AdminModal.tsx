@@ -34,7 +34,9 @@ import {
   ChevronRight,
   Database,
   Download,
-  RefreshCw
+  RefreshCw,
+  History,
+  GitBranch
 } from 'lucide-react';
 import {
   AnnouncementCardData,
@@ -47,6 +49,8 @@ import {
   SantriApplicant,
   SocialLinksConfig,
   TimelineStage,
+  WebVersionCategory,
+  WebVersionEntry,
   WhatsAppApiPublicConfig,
   WhatsAppProviderMode,
   WhatsAppQueueItem
@@ -68,7 +72,10 @@ import {
   deleteWhatsAppQueueItem,
   fetchPersistenceMeta,
   exportFullDatabaseBackup,
-  restoreFullDatabaseBackup
+  restoreFullDatabaseBackup,
+  fetchWebVersions,
+  addWebVersionEntry,
+  deleteWebVersionEntry
 } from '../services/psbApiService';
 import {
   DEFAULT_SUPABASE_BUCKET,
@@ -118,6 +125,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     | 'info_tautan'
     | 'profil_maps'
     | 'applicants'
+    | 'versi_web'
   >('identitas');
 
   const [draftConfig, setDraftConfig] = useState<PSBConfig>(config);
@@ -193,6 +201,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
 
+  // Versi Web & Log Pembaruan state
+  const [webVersions, setWebVersions] = useState<WebVersionEntry[]>([]);
+  const [currentWebVersion, setCurrentWebVersion] = useState<string>(
+    persistenceMeta?.currentWebVersion || 'v2027.8.0'
+  );
+  const [serverBuildFp, setServerBuildFp] = useState<string>('auto');
+  const [loadingVersions, setLoadingVersions] = useState(false);
+  const [versionFilterCategory, setVersionFilterCategory] = useState<string>('ALL');
+  const [versionSearch, setVersionSearch] = useState('');
+  const [showNewVersionForm, setShowNewVersionForm] = useState(false);
+  const [newVerTag, setNewVerTag] = useState('');
+  const [newVerTitle, setNewVerTitle] = useState('');
+  const [newVerCategory, setNewVerCategory] = useState<WebVersionCategory>('Pembaruan Fitur');
+  const [newVerSummary, setNewVerSummary] = useState('');
+  const [newVerChangesText, setNewVerChangesText] = useState('');
+  const [savingVersion, setSavingVersion] = useState(false);
+  const [versionNotice, setVersionNotice] = useState<string | null>(null);
+
   useEffect(() => {
     setBackupMeta(persistenceMeta);
   }, [persistenceMeta]);
@@ -231,6 +257,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       fetchPersistenceMeta(passwordInput || '2022').then((meta) => {
         if (meta) {
           setBackupMeta(meta);
+          if (meta.currentWebVersion) setCurrentWebVersion(meta.currentWebVersion);
           onPersistenceMetaUpdated?.(meta);
         }
       });
@@ -239,7 +266,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       loadApplicants();
       loadWhatsAppState();
     }
+    if (isUnlocked && activeTab === 'versi_web') {
+      loadWebVersions();
+    }
   }, [isUnlocked, activeTab]);
+
+  useEffect(() => {
+    if (isUnlocked) {
+      loadWebVersions();
+    }
+  }, [isUnlocked]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -300,6 +336,70 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  const loadWebVersions = async () => {
+    setLoadingVersions(true);
+    try {
+      const bundle = await fetchWebVersions(passwordInput || '2022');
+      setWebVersions(bundle.versions);
+      setCurrentWebVersion(bundle.currentVersion);
+      setServerBuildFp(bundle.buildFingerprint);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingVersions(false);
+    }
+  };
+
+  const handleCreateWebVersion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newVerTitle.trim()) return;
+    setSavingVersion(true);
+    setVersionNotice(null);
+    try {
+      const changesList = newVerChangesText
+        .split('\n')
+        .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+        .filter(Boolean);
+      const res = await addWebVersionEntry(
+        {
+          versionTag: newVerTag.trim() || undefined,
+          title: newVerTitle.trim(),
+          category: newVerCategory,
+          summary: newVerSummary.trim() || newVerTitle.trim(),
+          changes: changesList.length > 0 ? changesList : [newVerTitle.trim()]
+        },
+        passwordInput || '2022'
+      );
+      setWebVersions(res.versions);
+      setCurrentWebVersion(res.currentVersion);
+      if (res.persistenceMeta) {
+        setBackupMeta(res.persistenceMeta);
+        onPersistenceMetaUpdated?.(res.persistenceMeta);
+      }
+      setNewVerTag('');
+      setNewVerTitle('');
+      setNewVerSummary('');
+      setNewVerChangesText('');
+      setShowNewVersionForm(false);
+      setVersionNotice(`Catatan update ${res.entry.versionTag} berhasil disimpan permanen.`);
+    } catch (err: any) {
+      setVersionNotice(`Gagal menyimpan catatan versi: ${err.message}`);
+    } finally {
+      setSavingVersion(false);
+    }
+  };
+
+  const handleDeleteWebVersion = async (id: string) => {
+    try {
+      const res = await deleteWebVersionEntry(id, passwordInput || '2022');
+      setWebVersions(res.versions);
+      setCurrentWebVersion(res.currentVersion);
+      setVersionNotice('Catatan versi berhasil dihapus.');
+    } catch (err: any) {
+      setVersionNotice(`Tidak dapat menghapus: ${err.message}`);
+    }
+  };
+
   const handleSaveConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setSavingConfig(true);
@@ -307,8 +407,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     try {
       const updated = await updatePSBConfig(draftConfig, passwordInput || '2022');
       onConfigUpdated(updated);
+      void loadWebVersions();
       setSaveMessage(
-        'Seluruh perubahan konfigurasi & tampilan berhasil disimpan otomatis ke Supabase!'
+        'Seluruh perubahan konfigurasi & tampilan berhasil disimpan otomatis ke Supabase dan dicatat pada Versi Web!'
       );
       setTimeout(() => setSaveMessage(null), 4000);
     } catch (err: any) {
@@ -1163,6 +1264,22 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               >
                 <Users className="w-3.5 h-3.5" />
                 6. Data Santri & WA ({applicants.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('versi_web')}
+                className={`px-3 py-2 text-xs font-bold rounded-t-xl border-b-2 transition flex items-center gap-1.5 ${
+                  activeTab === 'versi_web'
+                    ? 'bg-white text-[#0B4F32] border-[#0B4F32]'
+                    : 'text-gray-500 border-transparent hover:text-gray-800'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>7. Versi Web</span>
+                <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-[#0B4F32] text-[10px] font-extrabold">
+                  {currentWebVersion}
+                </span>
               </button>
             </div>
 
@@ -3896,6 +4013,352 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         </button>
                       </div>
                     </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 7: VERSI WEB & CATATAN PERUBAHAN / UPDATE APLIKASI */}
+            {activeTab === 'versi_web' && (
+              <div className="p-6 max-h-[72vh] overflow-y-auto space-y-5">
+                {/* Header & Summary Banner */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <GitBranch className="w-4 h-4 text-[#0B4F32]" />
+                      <h4 className="text-base font-bold text-[#0B4F32]">
+                        Versi Web &amp; Log Pembaruan Aplikasi
+                      </h4>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#0B4F32] text-[#E5C158] text-xs font-extrabold">
+                        {currentWebVersion}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      Catatan lengkap seluruh pembaruan fitur, deteksi build otomatis, serta
+                      riwayat perubahan pengaturan web oleh Panitia PSB secara permanen.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => loadWebVersions()}
+                      className="px-3 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingVersions ? 'animate-spin' : ''}`} />
+                      <span>Muat Ulang</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewVersionForm((v) => !v)}
+                      className="px-3.5 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4 text-[#E5C158]" />
+                      <span>Tambah Catatan Update</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Info Stats Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                    <div className="text-[11px] text-gray-500">Versi Web Saat Ini</div>
+                    <div className="text-sm font-extrabold text-[#0B4F32] mt-0.5">
+                      {currentWebVersion}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200">
+                    <div className="text-[11px] text-gray-500">Build Fingerprint Server</div>
+                    <div className="text-sm font-mono font-bold text-[#9A7409] mt-0.5">
+                      {serverBuildFp}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                    <div className="text-[11px] text-gray-500">Total Catatan Perubahan</div>
+                    <div className="text-sm font-extrabold text-gray-800 mt-0.5">
+                      {webVersions.length} Catatan
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                    <div className="text-[11px] text-gray-500">Skema Ketahanan Data</div>
+                    <div className="text-sm font-extrabold text-[#0B4F32] mt-0.5">
+                      Skema v{backupMeta?.schemaVersion ?? 4} (Tetap)
+                    </div>
+                  </div>
+                </div>
+
+                {versionNotice && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#0B4F32] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{versionNotice}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setVersionNotice(null)}
+                      className="text-xs font-bold hover:underline"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                )}
+
+                {/* Form Tambah Catatan Versi Manual */}
+                {showNewVersionForm && (
+                  <form
+                    onSubmit={handleCreateWebVersion}
+                    className="p-4 rounded-xl bg-[#FDF8E7] border border-[#C59B27] space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h5 className="text-xs font-extrabold text-[#0B4F32] uppercase tracking-wider">
+                        Catat Pembaruan / Versi Baru Aplikasi
+                      </h5>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewVersionForm(false)}
+                        className="text-xs text-gray-500 hover:text-gray-800 font-bold"
+                      >
+                        Batal
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Nomor Versi (Opsional)
+                        </label>
+                        <input
+                          type="text"
+                          value={newVerTag}
+                          onChange={(e) => setNewVerTag(e.target.value)}
+                          placeholder="Otomatis jika dikosongkan (mis. v2027.8.1)"
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Kategori Perubahan
+                        </label>
+                        <select
+                          value={newVerCategory}
+                          onChange={(e) =>
+                            setNewVerCategory(e.target.value as WebVersionCategory)
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs font-semibold"
+                        >
+                          <option value="Pembaruan Fitur">Pembaruan Fitur</option>
+                          <option value="Pembaruan Sistem">Pembaruan Sistem</option>
+                          <option value="Konfigurasi Admin">Konfigurasi Admin</option>
+                          <option value="Keamanan & Data">Keamanan &amp; Data</option>
+                          <option value="Perbaikan">Perbaikan</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Judul Pembaruan *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={newVerTitle}
+                          onChange={(e) => setNewVerTitle(e.target.value)}
+                          placeholder="Contoh: Pembukaan Gelombang 1 PSB 2027"
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Ringkasan Pembaruan
+                      </label>
+                      <input
+                        type="text"
+                        value={newVerSummary}
+                        onChange={(e) => setNewVerSummary(e.target.value)}
+                        placeholder="Penjelasan singkat mengenai perubahan atau update ini..."
+                        className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Detail Poin Perubahan (Satu poin per baris)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={newVerChangesText}
+                        onChange={(e) => setNewVerChangesText(e.target.value)}
+                        placeholder={'Pembaruan jadwal seleksi gelombang 1\nPenambahan informasi biaya daftar ulang di pengumuman'}
+                        className="w-full px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
+                      />
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={savingVersion}
+                        className="px-4 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {savingVersion ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Save className="w-3.5 h-3.5 text-[#E5C158]" />
+                        )}
+                        <span>Simpan Catatan ke Versi Web</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Filter & Search Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-3 rounded-xl border border-gray-200">
+                  <div className="relative flex-1 min-w-[220px]">
+                    <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={versionSearch}
+                      onChange={(e) => setVersionSearch(e.target.value)}
+                      placeholder="Cari versi, judul perubahan, atau deskripsi..."
+                      className="w-full pl-8 pr-3 py-2 rounded-lg border border-gray-300 bg-white text-xs"
+                    />
+                  </div>
+                  <select
+                    value={versionFilterCategory}
+                    onChange={(e) => setVersionFilterCategory(e.target.value)}
+                    className="px-3 py-2 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-700"
+                  >
+                    <option value="ALL">Semua Kategori ({webVersions.length})</option>
+                    <option value="Pembaruan Sistem">Pembaruan Sistem</option>
+                    <option value="Pembaruan Fitur">Pembaruan Fitur</option>
+                    <option value="Konfigurasi Admin">Konfigurasi Admin</option>
+                    <option value="Keamanan & Data">Keamanan &amp; Data</option>
+                    <option value="Perbaikan">Perbaikan</option>
+                  </select>
+                </div>
+
+                {/* Changelog List */}
+                {loadingVersions ? (
+                  <div className="py-10 text-center text-gray-500 text-xs flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0B4F32]" />
+                    <span>Memuat riwayat versi web...</span>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {webVersions
+                      .filter((v) => {
+                        if (versionFilterCategory !== 'ALL' && v.category !== versionFilterCategory) {
+                          return false;
+                        }
+                        if (versionSearch.trim()) {
+                          const q = versionSearch.toLowerCase();
+                          const blob = `${v.versionTag} ${v.title} ${v.summary} ${(v.changes || []).join(' ')}`.toLowerCase();
+                          return blob.includes(q);
+                        }
+                        return true;
+                      })
+                      .map((entry, idx) => {
+                        const isLatest = idx === 0 && versionFilterCategory === 'ALL' && !versionSearch.trim();
+                        const sourceLabel =
+                          entry.source === 'auto_build'
+                            ? 'Otomatis Build'
+                            : entry.source === 'auto_config'
+                            ? 'Perubahan Admin'
+                            : entry.source === 'manual_admin'
+                            ? 'Catatan Manual'
+                            : 'Rilis Sistem';
+                        return (
+                          <div
+                            key={entry.id}
+                            className={`rounded-xl border p-4 space-y-2.5 transition ${
+                              isLatest
+                                ? 'bg-emerald-50/40 border-[#0B4F32]/50 shadow-2xs'
+                                : 'bg-white border-gray-200'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-lg text-xs font-mono font-extrabold ${
+                                    isLatest
+                                      ? 'bg-[#0B4F32] text-[#E5C158]'
+                                      : 'bg-stone-100 text-stone-800 border border-stone-300'
+                                  }`}
+                                >
+                                  {entry.versionTag}
+                                </span>
+                                {isLatest && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#E5C158] text-[#06301E] text-[10px] font-extrabold">
+                                    Versi Aktif Terbaru
+                                  </span>
+                                )}
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#0B4F32] text-[10px] font-bold">
+                                  {entry.category}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-600 text-[10px] font-semibold">
+                                  {sourceLabel}
+                                </span>
+                                {entry.buildFingerprint && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[#9A7409] text-[10px] font-mono">
+                                    build:{entry.buildFingerprint}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-gray-500">
+                                  {new Date(entry.recordedAt).toLocaleString('id-ID', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                  })}
+                                </span>
+                                {(entry.source === 'manual_admin' || entry.source === 'auto_config') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteWebVersion(entry.id)}
+                                    title="Hapus catatan ini"
+                                    className="p-1 rounded text-red-500 hover:bg-red-50 transition cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div>
+                              <h5 className="text-sm font-extrabold text-[#0B4F32]">
+                                {entry.title}
+                              </h5>
+                              <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
+                                {entry.summary}
+                              </p>
+                            </div>
+
+                            {Array.isArray(entry.changes) && entry.changes.length > 0 && (
+                              <ul className="space-y-1 pt-1 border-t border-gray-100">
+                                {entry.changes.map((chg, cIdx) => (
+                                  <li
+                                    key={cIdx}
+                                    className="text-xs text-gray-700 flex items-start gap-2"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0B4F32] shrink-0 mt-0.5" />
+                                    <span>{chg}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+
+                            <div className="text-[10px] text-gray-400">
+                              Dicatat oleh: <strong className="text-gray-600">{entry.recordedBy}</strong>
+                            </div>
+                          </div>
+                        );
+                      })}
                   </div>
                 )}
               </div>
