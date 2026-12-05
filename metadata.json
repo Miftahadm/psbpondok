@@ -1,6 +1,5 @@
 {
   "name": "PSB Pondok Pesantren Trubus Iman",
-  "description": "Sistem Informasi Pendaftaran Santri Baru (PSB) Pondok Pesantren Trubus Iman Tahun Ajaran 2027-2028 terintegrasi dengan Google Drive.",
-  "requestFramePermissions": ["camera"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "description": "Sistem Informasi Pendaftaran Santri Baru (PSB) Pondok Pesantren Trubus Iman Tahun Ajaran 2027-2028 tersinkronisasi dengan Supabase Cloud.",
+  "requestFramePermissions": ["camera"]
 }

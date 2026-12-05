@@ -41,7 +41,6 @@ export const APP_CAPABILITY_REGISTRY = [
   'wita_3_phase_countdown',
   'gallery_above_announcements',
   'official_social_links_fb_ig_yt_tiktok_wa',
-  'info_links_with_thumbnails',
   'psb_registration_form_dynamic_levels',
   'camera_auto_resize_and_pas_foto_studio',
   'stage_3_upload_adm_psb_300_and_exam_queue',
@@ -82,7 +81,6 @@ export function buildDynamicGuideChapters(
   const buildFingerprint = getBuildFingerprint();
   const galleryItems = (config.gallery || []).filter((g) => Boolean(g.imageUrl));
   const announcements = config.announcements || [];
-  const infoLinks = config.infoLinks || [];
   const levels =
     config.formConfig?.availableLevels && config.formConfig.availableLevels.length > 0
       ? config.formConfig.availableLevels
@@ -134,10 +132,10 @@ export function buildDynamicGuideChapters(
       shortTitle: '1. Dashboard & Hitung Mundur',
       badge: 'WITA · Live',
       durationSec: 17,
-      narrationText: `Selamat datang di Portal Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Halaman utama dilengkapi jam real-time zona waktu WITA beserta hitung mundur tiga fase otomatis. ${phaseNarration} Di halaman ini juga tersedia ${galleryItems.length} foto Galeri kegiatan tepat di atas ${announcements.length} kartu Pengumuman, ${infoLinks.length} Info Tautan resmi, peta interaktif Google Maps, serta media sosial resmi: ${activeSocials.join(', ')}.`,
+      narrationText: `Selamat datang di Portal Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Halaman utama dilengkapi jam real-time zona waktu WITA beserta hitung mundur tiga fase otomatis. ${phaseNarration} Di halaman ini juga tersedia ${galleryItems.length} foto Galeri kegiatan tepat di atas ${announcements.length} kartu Pengumuman, peta interaktif Google Maps, serta media sosial resmi: ${activeSocials.join(', ')}.`,
       summaryPoints: [
         `Jadwal WITA Aktif: Mulai ${scheduleState.openDateFormattedWita} s.d. Berakhir ${scheduleState.closeDateFormattedWita} (Status: ${scheduleState.badgeLabel}).`,
-        `Menampilkan ${galleryItems.length} dokumentasi Galeri di atas ${announcements.length} Pengumuman & ${infoLinks.length} Info Tautan resmi.`,
+        `Menampilkan ${galleryItems.length} dokumentasi Galeri di atas ${announcements.length} Pengumuman resmi.`,
         `Kanal Media Sosial Resmi aktif: ${activeSocials.join(' · ')}.`
       ],
       actionLabel: 'Lihat Halaman Dashboard',
@@ -246,10 +244,10 @@ export function buildDynamicGuideChapters(
       shortTitle: '8. Admin, Ekspor & Versi Web',
       badge: 'Admin Panitia',
       durationSec: 18,
-      narrationText: `Bagi Panitia PSB, klik Logo Pondok Pesantren Trubus Iman di pojok kiri atas lalu masukkan kode keamanan Admin untuk membuka Panel Administrasi. Panitia dapat mengatur waktu mulai dan berakhir hitung mundur WITA, Galeri, Pengumuman, kolom Formulir, Info Tautan, Profil, Media Sosial, serta Google Maps. Pada tab Data Santri, tersedia fitur pencarian cepat, filter multi-kriteria, paginasi tabel, verifikasi pembayaran adm 300 dan input rekening BSI-VA, ekspor massal ke Excel dan PDF, serta menu Versi Web yang mencatat seluruh riwayat pembaruan dan perubahan aplikasi secara otomatis.`,
+      narrationText: `Bagi Panitia PSB, klik Logo Pondok Pesantren Trubus Iman di pojok kiri atas lalu masukkan kode keamanan Admin untuk membuka Panel Administrasi. Panitia dapat mengatur waktu mulai dan berakhir hitung mundur WITA, Galeri, Pengumuman, kolom Formulir, Profil, Media Sosial, serta Google Maps. Pada tab Data Santri, tersedia fitur pencarian cepat, filter multi-kriteria, paginasi tabel, verifikasi pembayaran adm 300 dan input rekening BSI-VA, ekspor massal ke Excel dan PDF, serta menu Versi Web yang mencatat seluruh riwayat pembaruan dan perubahan aplikasi secara otomatis.`,
       summaryPoints: [
         'Klik Logo Pesantren di pojok kiri atas header dan masukkan Kode Keamanan Admin Panitia PSB.',
-        'Kelola jadwal hitung mundur WITA, Galeri, Pengumuman, Formulir, Info Tautan, Sosmed, Maps & tab Versi Web (riwayat update aplikasi).',
+        'Kelola jadwal hitung mundur WITA, Galeri, Pengumuman, Formulir, Sosmed, Maps & tab Versi Web (riwayat update aplikasi).',
         'Tabel Santri dilengkapi Pencarian, Filter multi-kriteria, Paginasi, serta Ekspor Massal Excel (.xls) & PDF.'
       ],
       actionLabel: 'Buka Panel Admin PSB',
@@ -283,7 +281,6 @@ export function buildDynamicGuideChapters(
     isOpen: config.isRegistrationOpen,
     galCount: galleryItems.length,
     annCount: announcements.length,
-    infoCount: infoLinks.length,
     levels,
     docs: requiredDocs.map((d) => `${d.docType}:${d.label}`),
     agreementEnabled: config.formConfig?.agreementEnabled ?? true,
@@ -300,7 +297,7 @@ export function buildDynamicGuideChapters(
     `Jadwal WITA: ${scheduleState.badgeLabel} (${scheduleState.openDateFormattedWita})`,
     `${timeline.length} Tahapan Seleksi (${admStage?.title || '3. Upload adm. PSB 300'})`,
     `Formulir: ${levels.length} Jenjang & ${requiredDocs.length} Berkas Persyaratan`,
-    `Konten: ${galleryItems.length} Galeri · ${announcements.length} Pengumuman · ${infoLinks.length} Info Tautan`,
+    `Konten: ${galleryItems.length} Galeri · ${announcements.length} Pengumuman`,
     'Admin: Search, Filter, Paginasi, Ekspor Excel/PDF, Antrean WA API, Versi Web & Data Tetap'
   ];
 

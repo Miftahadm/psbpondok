@@ -60,14 +60,6 @@ export interface SocialLinksConfig {
   showTiktok?: boolean;
 }
 
-export interface InfoLinkItem {
-  id: string;
-  title: string;
-  url: string;
-  description: string;
-  thumbnailUrl: string;
-}
-
 export interface GalleryItem {
   id: string;
   imageUrl: string;
@@ -87,7 +79,6 @@ export interface PSBConfig {
   gallery?: GalleryItem[];
   announcements: AnnouncementCardData[];
   timeline: TimelineStage[];
-  infoLinks?: InfoLinkItem[];
   contact: {
     address: string;
     email: string;

@@ -31,11 +31,9 @@ import {
   initSupabaseConnection,
   subscribeToCloudLiveSync
 } from './services/supabaseStorageService';
-import { subscribeFirestorePSBConfig } from './services/firebasePsbService';
 import {
   fetchPSBConfigBundle,
-  DEFAULT_PSB_CONFIG,
-  normalizeConfig
+  DEFAULT_PSB_CONFIG
 } from './services/psbApiService';
 import { getRegistrationCountdownState } from './utils/registrationSchedule';
 import {
@@ -85,25 +83,6 @@ export default function App() {
     window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
-    const unsubscribeFirebase = subscribeFirestorePSBConfig(
-      (cloudCfg, currentWebVersion) => {
-        setConfig((prev) => {
-          const prevTs = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
-          const nextTs = cloudCfg.updatedAt ? new Date(cloudCfg.updatedAt).getTime() : 0;
-          if (nextTs >= prevTs) {
-            return normalizeConfig({ ...prev, ...cloudCfg });
-          }
-          return prev;
-        });
-        if (currentWebVersion) {
-          setPersistenceMeta((prev) => ({
-            ...(prev || {}),
-            currentWebVersion
-          }));
-        }
-      }
-    );
-
     const unsubscribeRealtime = subscribeToCloudLiveSync((eventType) => {
       if (eventType === 'config' || eventType === 'versions') {
         void syncLiveConfig();
@@ -114,7 +93,6 @@ export default function App() {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('online', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      unsubscribeFirebase();
       unsubscribeRealtime();
     };
   }, [syncLiveConfig]);
@@ -957,59 +935,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* SECTION: INFO TAUTAN (Managed from Admin Panel: Link/Tautan, Deskripsi & Thumbnail) */}
-        {config.infoLinks && config.infoLinks.length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="inline-block w-3.5 h-3.5 rotate-45 bg-[#C59B27] rounded-[2px]" />
-              <h3 className="text-lg sm:text-xl font-extrabold text-[#0B4F32]">
-                Info Tautan & Informasi Resmi
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {config.infoLinks.map((linkItem) => (
-                <a
-                  key={linkItem.id}
-                  href={linkItem.url || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group rounded-2xl bg-white p-4 border border-stone-200/90 shadow-2xs hover:border-[#0B4F32] hover:shadow-md transition-all flex items-start gap-4"
-                >
-                  {/* Small Thumbnail Image */}
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#F6F5F0] border border-[#C59B27]/40 overflow-hidden shrink-0 flex items-center justify-center p-1.5">
-                    {linkItem.thumbnailUrl ? (
-                      <img
-                        src={linkItem.thumbnailUrl}
-                        alt={linkItem.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain group-hover:scale-105 transition-transform"
-                      />
-                    ) : (
-                      <Globe className="w-7 h-7 text-[#0B4F32]" />
-                    )}
-                  </div>
-
-                  {/* Link Title, Description & URL Indicator */}
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm sm:text-base font-extrabold text-[#0B4F32] group-hover:text-[#06301E] leading-snug line-clamp-2">
-                        {linkItem.title}
-                      </h4>
-                      <ExternalLink className="w-4 h-4 text-[#C59B27] shrink-0 mt-0.5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                    <p className="text-xs text-stone-600 leading-relaxed line-clamp-3">
-                      {linkItem.description}
-                    </p>
-                    <div className="pt-0.5 text-[11px] font-semibold text-[#0B6E4F] truncate">
-                      {linkItem.url}
-                    </div>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </section>
-        )}
       </main>
 
       {/* 4. FOOTER WITH ISLAMIC GEOMETRIC PATTERN & INTERACTIVE GOOGLE MAPS */}

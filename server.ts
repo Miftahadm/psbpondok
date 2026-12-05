@@ -4,7 +4,6 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { GoogleGenAI } from '@google/genai';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 dotenv.config();
@@ -669,9 +668,6 @@ function describeConfigChanges(prevCfg: any, nextCfg: any): string[] {
   if (JSON.stringify(prevCfg.formConfig || {}) !== JSON.stringify(nextCfg.formConfig || {})) {
     diffs.push('Pengaturan Formulir, Pilihan Jenjang & Berkas Persyaratan diperbarui');
   }
-  if (JSON.stringify(prevCfg.infoLinks || []) !== JSON.stringify(nextCfg.infoLinks || [])) {
-    diffs.push(`Info Tautan resmi diperbarui (${Array.isArray(nextCfg.infoLinks) ? nextCfg.infoLinks.length : 0} tautan)`);
-  }
   if (
     JSON.stringify(prevCfg.contact || {}) !== JSON.stringify(nextCfg.contact || {}) ||
     JSON.stringify(prevCfg.socialLinks || {}) !== JSON.stringify(nextCfg.socialLinks || {})
@@ -910,36 +906,8 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
     parsed.config.formConfig = structuredClone(DEFAULT_STORE.config.formConfig);
     changed = true;
   }
-  if (!Array.isArray(parsed.config.infoLinks)) {
-    parsed.config.infoLinks = [
-      {
-        id: 'link-1',
-        title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
-        url: 'https://trubusiman.sch.id',
-        description:
-          'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
-        thumbnailUrl:
-          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-      },
-      {
-        id: 'link-2',
-        title: 'Brosur & Rincian Biaya Pendidikan PSB 2027–2028',
-        url: 'https://trubusiman.sch.id',
-        description:
-          'Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.',
-        thumbnailUrl:
-          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-      },
-      {
-        id: 'link-3',
-        title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
-        url: 'https://wa.me/6281532920683',
-        description:
-          'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
-        thumbnailUrl:
-          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-      }
-    ];
+  if ('infoLinks' in parsed.config) {
+    delete parsed.config.infoLinks;
     changed = true;
   }
   if (!Array.isArray(parsed.config.gallery)) {
@@ -1145,6 +1113,15 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
       parsed.config.gallery = structuredClone(DEFAULT_STORE.config.gallery);
     }
     applied.add('m8_remove_legacy_gallery_2_3_4');
+    changed = true;
+  }
+
+  // Migration 9: Hapus seluruh data Info Tautan & Informasi Resmi
+  if (!applied.has('m9_remove_info_links_2027')) {
+    if (parsed.config && 'infoLinks' in parsed.config) {
+      delete parsed.config.infoLinks;
+    }
+    applied.add('m9_remove_info_links_2027');
     changed = true;
   }
 
@@ -1952,9 +1929,11 @@ async function startServer() {
     }
     const prevConfig = structuredClone(store.config);
     const nowIso = new Date().toISOString();
+    const { infoLinks: _ignoredInfoLinks, ...cleanIncomingConfig } = config as any;
+    const { infoLinks: _ignoredExistingInfoLinks, ...cleanExistingConfig } = (store.config || {}) as any;
     const nextConfig = {
-      ...store.config,
-      ...config,
+      ...cleanExistingConfig,
+      ...cleanIncomingConfig,
       updatedAt: nowIso
     };
     const detectedDiffs = describeConfigChanges(prevConfig, nextConfig);
@@ -3113,45 +3092,6 @@ async function startServer() {
     saveStore(store);
 
     res.json({ success: true });
-  });
-
-  // 10. Gemini AI Smart Assistant endpoint
-  app.post('/api/gemini/chat', async (req, res) => {
-    try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({
-          error: 'GEMINI_API_KEY belum dikonfigurasi pada panel Settings > Secrets.'
-        });
-      }
-
-      const { message } = req.body;
-      if (!message || typeof message !== 'string') {
-        return res.status(400).json({ error: 'Pertanyaan tidak boleh kosong.' });
-      }
-
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build'
-          }
-        }
-      });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: message
-      });
-
-      res.json({
-        reply: response.text || 'Mohon maaf, saya belum dapat memproses jawaban saat ini.'
-      });
-    } catch (error: any) {
-      res.status(500).json({
-        error: error?.message || 'Gagal menghubungi layanan AI.'
-      });
-    }
   });
 
   // Vite middleware in development, static files in production

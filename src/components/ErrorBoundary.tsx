@@ -26,7 +26,7 @@ export class ErrorBoundary extends React.Component<
       if (parsed && typeof parsed === 'object' && parsed.error) {
         if (String(parsed.error).toLowerCase().includes('permission')) {
           readable =
-            'Akses database memerlukan otorisasi akun Google Admin atau pemilik data. Silakan muat ulang dan masuk kembali.';
+            'Akses database memerlukan otorisasi Admin. Silakan muat ulang dan masuk kembali.';
         } else if (String(parsed.error).toLowerCase().includes('quota')) {
           readable =
             'Kuota harian database cloud sementara tercapai dan akan direset otomatis keesokan harinya.';

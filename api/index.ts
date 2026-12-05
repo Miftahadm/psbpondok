@@ -227,17 +227,6 @@ const DEFAULT_CONFIG = {
       isActive: false
     }
   ],
-  infoLinks: [
-    {
-      id: 'link-1',
-      title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
-      url: 'https://trubusiman.sch.id',
-      description:
-        'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
-      thumbnailUrl:
-        'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-    }
-  ],
   contact: {
     address:
       'Jl. Salak Pondoh, Blok C, Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
@@ -606,12 +595,13 @@ router.get('/config', async (_req, res) => {
     readSupabaseJson(CLOUD_VERSIONS_SNAPSHOT)
   ]);
 
-  const config =
+  const rawConfig =
     cfgSnap && cfgSnap.institutionName
       ? { ...DEFAULT_CONFIG, ...cfgSnap }
       : storeSnap?.config
       ? { ...DEFAULT_CONFIG, ...storeSnap.config }
       : DEFAULT_CONFIG;
+  const { infoLinks: _ignoredInfoLinks, ...config } = rawConfig as any;
   const applicants = Array.isArray(appsSnap?.applicants)
     ? appsSnap.applicants
     : Array.isArray(storeSnap?.applicants)
@@ -672,13 +662,14 @@ router.put('/admin/config', async (req, res) => {
     return res.status(400).json({ error: 'Payload konfigurasi tidak ditemukan.' });
   }
   const nowIso = new Date().toISOString();
+  const { infoLinks: _ignoredIncomingInfoLinks, ...cleanConfig } = config as any;
   const nextConfig = {
     ...DEFAULT_CONFIG,
-    ...config,
+    ...cleanConfig,
     updatedAt: nowIso,
     driveConfig: {
       ...DEFAULT_CONFIG.driveConfig,
-      ...(config.driveConfig || {}),
+      ...(cleanConfig.driveConfig || {}),
       connectedAdminEmail: SUPABASE_ADMIN_EMAIL,
       lastSyncedAt: nowIso
     }

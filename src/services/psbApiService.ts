@@ -28,21 +28,6 @@ import {
   testBrowserSupabaseReadWrite,
   BrowserSupabaseDiagnoseResult
 } from './supabaseStorageService';
-import {
-  fetchFirestorePSBConfig,
-  saveFirestorePSBConfig,
-  fetchFirestoreApplicants,
-  lookupFirestorePublicStatus,
-  saveFirestoreApplicant,
-  deleteFirestoreApplicant,
-  fetchFirestoreWebVersions,
-  saveFirestoreWebVersion,
-  deleteFirestoreWebVersion,
-  fetchFirestoreWaQueue,
-  saveFirestoreWaQueueItems,
-  deleteFirestoreWaQueueItem
-} from './firebasePsbService';
-import { isFirebaseConfigured } from '../firebase';
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
 
 declare const __PSB_BUILD_FINGERPRINT__: string;
@@ -208,35 +193,6 @@ export const DEFAULT_PSB_CONFIG: PSBConfig = {
       isActive: false
     }
   ],
-    infoLinks: [
-      {
-        id: 'link-1',
-        title: 'Website & Profil Resmi Pondok Pesantren Trubus Iman',
-        url: 'https://trubusiman.sch.id',
-        description:
-          'Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.',
-        thumbnailUrl:
-          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-      },
-      {
-        id: 'link-2',
-        title: 'Brosur & Rincian Biaya Pendidikan PSB 2027–2028',
-        url: 'https://trubusiman.sch.id',
-        description:
-          'Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.',
-        thumbnailUrl:
-          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-      },
-      {
-        id: 'link-3',
-        title: 'Konsultasi Panitia PSB via WhatsApp Resmi',
-        url: 'https://wa.me/6281532920683',
-        description:
-          'Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.',
-        thumbnailUrl:
-          'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
-      }
-    ],
     contact: {
       address:
         'Jl. Salak Pondoh, Blok C, Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251',
@@ -487,9 +443,11 @@ export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
       ? cfg.announcements
       : DEFAULT_PSB_CONFIG.announcements;
 
+  const { infoLinks: _omittedInfoLinks, ...restCfg } = cfg as any;
+
   const merged: PSBConfig = {
     ...DEFAULT_PSB_CONFIG,
-    ...cfg,
+    ...restCfg,
     heroHeading:
       !cfg.heroHeading ||
       cfg.heroHeading === 'Pendaftaran Santri - Santriwati Baru 2027–2028'
@@ -510,14 +468,6 @@ export function normalizeConfig(cfg: Partial<PSBConfig>): PSBConfig {
     gallery: resolvedGallery,
     announcements: resolvedAnnouncements,
     timeline: resolvedTimeline,
-    infoLinks: (Array.isArray(cfg.infoLinks)
-      ? cfg.infoLinks
-      : DEFAULT_PSB_CONFIG.infoLinks || []
-    ).map((link) =>
-      link?.url === 'https://wa.me/6285645375707'
-        ? { ...link, url: 'https://wa.me/6281532920683' }
-        : link
-    ),
     contact: (() => {
       const rawContact = {
         ...DEFAULT_PSB_CONFIG.contact,
@@ -1027,10 +977,7 @@ export async function fetchPSBConfigBundle(): Promise<{
   const localCfg = getLocalConfig();
   const bucketName = localCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
 
-  const [firebaseRes, apiRes, cloudCfg] = await Promise.all([
-    isFirebaseConfigured()
-      ? fetchFirestorePSBConfig().catch(() => null)
-      : Promise.resolve(null),
+  const [apiRes, cloudCfg] = await Promise.all([
     safeApiFetch<{
       config?: PSBConfig;
       persistenceMeta?: PersistenceMetaSummary;
@@ -1040,7 +987,6 @@ export async function fetchPSBConfigBundle(): Promise<{
       : Promise.resolve(null)
   ]);
 
-  const firebaseCfg = firebaseRes?.config ? normalizeConfig(firebaseRes.config) : null;
   const serverCfg =
     apiRes.isJson && apiRes.ok && apiRes.data?.config
       ? normalizeConfig(apiRes.data.config)
@@ -1048,7 +994,7 @@ export async function fetchPSBConfigBundle(): Promise<{
   const normalizedCloudCfg = cloudCfg ? normalizeConfig(cloudCfg) : null;
 
   let winningCfg: PSBConfig | null = null;
-  for (const candidate of [serverCfg, normalizedCloudCfg, firebaseCfg]) {
+  for (const candidate of [serverCfg, normalizedCloudCfg]) {
     if (candidate) {
       winningCfg = pickNewerConfig(winningCfg, candidate);
     }
@@ -1056,26 +1002,16 @@ export async function fetchPSBConfigBundle(): Promise<{
 
   if (!winningCfg) {
     winningCfg = localCfg;
-  } else if (!serverCfg && !firebaseCfg && normalizedCloudCfg) {
+  } else if (!serverCfg && normalizedCloudCfg) {
     winningCfg = pickNewerConfig(localCfg, normalizedCloudCfg);
   }
 
   const finalCfg = normalizeConfig(winningCfg || localCfg);
   setLocalConfig(finalCfg);
 
-  const mergedMeta: PersistenceMetaSummary | undefined = apiRes.data?.persistenceMeta
-    ? {
-        ...apiRes.data.persistenceMeta,
-        currentWebVersion:
-          firebaseRes?.currentWebVersion || apiRes.data.persistenceMeta.currentWebVersion
-      }
-    : firebaseRes?.currentWebVersion
-    ? { currentWebVersion: firebaseRes.currentWebVersion }
-    : undefined;
-
   return {
     config: finalCfg,
-    persistenceMeta: mergedMeta
+    persistenceMeta: apiRes.data?.persistenceMeta
   };
 }
 
@@ -1087,9 +1023,6 @@ export async function fetchPSBConfig(): Promise<PSBConfig> {
 export interface SavePSBConfigResult {
   config: PSBConfig;
   serverSaved: boolean;
-  firebaseSaved: boolean;
-  firebaseRequiresAdminSignIn?: boolean;
-  firebaseError?: string;
   cloudSaved: boolean;
   cloudConfigured: boolean;
   cloudError?: string;
@@ -1112,29 +1045,18 @@ export async function updatePSBConfigWithStatus(
   });
   setLocalConfig(normalized);
 
-  const currentVersionTag = getLocalWebVersionBundle().currentVersion;
-
-  const [firebaseRes, apiRes] = await Promise.all([
-    isFirebaseConfigured()
-      ? saveFirestorePSBConfig(normalized, currentVersionTag)
-      : Promise.resolve({
-          ok: false,
-          requiresAdminSignIn: false,
-          error: 'Firebase belum aktif.'
-        }),
-    safeApiFetch<{
-      config?: PSBConfig;
-      ephemeralOnly?: boolean;
-      supabaseConfigured?: boolean;
-      supabaseSaved?: boolean;
-      supabaseError?: string;
-      persistenceMeta?: PersistenceMetaSummary;
-    }>('/api/admin/config', {
-      method: 'PUT',
-      headers: getStaffHeaders(password),
-      body: JSON.stringify({ config: normalized })
-    })
-  ]);
+  const apiRes = await safeApiFetch<{
+    config?: PSBConfig;
+    ephemeralOnly?: boolean;
+    supabaseConfigured?: boolean;
+    supabaseSaved?: boolean;
+    supabaseError?: string;
+    persistenceMeta?: PersistenceMetaSummary;
+  }>('/api/admin/config', {
+    method: 'PUT',
+    headers: getStaffHeaders(password),
+    body: JSON.stringify({ config: normalized })
+  });
 
   const apiOk = Boolean(apiRes.isJson && apiRes.ok && apiRes.data?.config);
   const serverSaved = apiOk && !apiRes.data?.ephemeralOnly;
@@ -1147,7 +1069,7 @@ export async function updatePSBConfigWithStatus(
     setLocalConfig(finalConfig);
   }
 
-  // Secondary Supabase sync if configured
+  // Supabase cloud sync
   const cloudRes = isCloudSupabaseConfigured()
     ? await autoBackupConfigToSupabase(finalConfig)
     : { ok: false };
@@ -1156,24 +1078,20 @@ export async function updatePSBConfigWithStatus(
   }
 
   const cloudConfigured = Boolean(
-    isFirebaseConfigured() ||
-      isCloudSupabaseConfigured() ||
+    isCloudSupabaseConfigured() ||
       apiRes.data?.supabaseConfigured ||
       apiRes.data?.persistenceMeta?.supabaseRemoteConfigured
   );
-  const cloudSaved = Boolean(firebaseRes.ok || cloudRes.ok || apiRes.data?.supabaseSaved);
+  const cloudSaved = Boolean(cloudRes.ok || apiRes.data?.supabaseSaved);
 
   return {
     config: finalConfig,
     serverSaved,
-    firebaseSaved: Boolean(firebaseRes.ok),
-    firebaseRequiresAdminSignIn: Boolean(firebaseRes.requiresAdminSignIn),
-    firebaseError: firebaseRes.ok ? undefined : firebaseRes.error,
     cloudSaved,
     cloudConfigured,
     cloudError: cloudSaved
       ? undefined
-      : firebaseRes.error || apiRes.data?.supabaseError || cloudRes.error
+      : apiRes.data?.supabaseError || cloudRes.error
   };
 }
 
@@ -1217,10 +1135,7 @@ export async function fetchAllApplicants(
   password = DEFAULT_ADMIN_PIN
 ): Promise<SantriApplicant[]> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  const [firebaseList, apiRes, cloudSnap] = await Promise.all([
-    isFirebaseConfigured()
-      ? fetchFirestoreApplicants().catch(() => null)
-      : Promise.resolve(null),
+  const [apiRes, cloudSnap] = await Promise.all([
     safeApiFetch<{ applicants?: SantriApplicant[] }>('/api/admin/applicants', {
       headers: getStaffHeaders(password)
     }),
@@ -1248,9 +1163,6 @@ export async function fetchAllApplicants(
   if (cloudList) {
     merged = mergeApplicantsNewestWins(merged, cloudList, deletedMap);
   }
-  if (Array.isArray(firebaseList) && firebaseList.length > 0) {
-    merged = mergeApplicantsNewestWins(firebaseList, merged, deletedMap);
-  }
 
   setLocalApplicants(merged);
   return merged;
@@ -1260,13 +1172,7 @@ export async function lookupSantriApplicant(query: string): Promise<SantriApplic
   const q = query.trim();
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
 
-  const [firebaseOwned, firebasePublicStatus, apiRes, cloudSnap] = await Promise.all([
-    isFirebaseConfigured()
-      ? fetchFirestoreApplicants().catch(() => null)
-      : Promise.resolve(null),
-    isFirebaseConfigured()
-      ? lookupFirestorePublicStatus(q).catch(() => null)
-      : Promise.resolve(null),
+  const [apiRes, cloudSnap] = await Promise.all([
     safeApiFetch<{ applicant?: SantriApplicant; error?: string }>(
       `/api/applicants/lookup?q=${encodeURIComponent(q)}`
     ),
@@ -1282,9 +1188,6 @@ export async function lookupSantriApplicant(query: string): Promise<SantriApplic
   let mergedList = getLocalApplicants();
   if (cloudSnap && Array.isArray(cloudSnap.applicants)) {
     mergedList = mergeApplicantsNewestWins(mergedList, cloudSnap.applicants, mergedDeletes);
-  }
-  if (Array.isArray(firebaseOwned) && firebaseOwned.length > 0) {
-    mergedList = mergeApplicantsNewestWins(firebaseOwned, mergedList, mergedDeletes);
   }
   setLocalApplicants(mergedList);
 
@@ -1303,10 +1206,6 @@ export async function lookupSantriApplicant(query: string): Promise<SantriApplic
 
   if (cloudMatch) {
     return cloudMatch;
-  }
-
-  if (firebasePublicStatus) {
-    return firebasePublicStatus;
   }
 
   if (apiRes.isJson && apiRes.status === 404 && apiRes.data?.error) {
@@ -1479,10 +1378,6 @@ export async function registerSantriApplicant(
   ];
   setLocalApplicants(nextList);
 
-  if (isFirebaseConfigured()) {
-    await saveFirestoreApplicant(createdApplicant, 'create').catch(() => false);
-  }
-
   if (isCloudSupabaseConfigured()) {
     await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
     void broadcastCloudLiveSync('applicants');
@@ -1601,10 +1496,6 @@ export async function updateSantriApplicant(
       : [updatedApplicant, ...current];
   setLocalApplicants(nextList);
 
-  if (isFirebaseConfigured()) {
-    await saveFirestoreApplicant(updatedApplicant, 'update').catch(() => false);
-  }
-
   if (isCloudSupabaseConfigured()) {
     await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
     void broadcastCloudLiveSync('applicants');
@@ -1617,16 +1508,10 @@ export async function removeSantriApplicant(
   id: string,
   password = DEFAULT_ADMIN_PIN
 ): Promise<void> {
-  const existingItem = getLocalApplicants().find((a) => a.id === id);
-
   await safeApiFetch(`/api/admin/applicants/${id}`, {
     method: 'DELETE',
     headers: getStaffHeaders(password)
   });
-
-  if (isFirebaseConfigured()) {
-    await deleteFirestoreApplicant(id, existingItem?.registrationNumber).catch(() => false);
-  }
 
   const deletedMap = {
     ...getDeletedApplicantsMap(),
@@ -1829,10 +1714,7 @@ export async function fetchWhatsAppQueue(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WhatsAppQueueItem[]> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  const [firebaseQueue, apiRes, cloudWa] = await Promise.all([
-    isFirebaseConfigured()
-      ? fetchFirestoreWaQueue().catch(() => null)
-      : Promise.resolve(null),
+  const [apiRes, cloudWa] = await Promise.all([
     safeApiFetch<{ queue?: WhatsAppQueueItem[] }>('/api/admin/whatsapp/queue', {
       headers: getStaffHeaders(adminPassword)
     }),
@@ -1841,10 +1723,6 @@ export async function fetchWhatsAppQueue(
       : Promise.resolve(null)
   ]);
 
-  if (Array.isArray(firebaseQueue) && firebaseQueue.length > 0) {
-    setLocalWaQueue(firebaseQueue);
-    return firebaseQueue;
-  }
   if (cloudWa && Array.isArray(cloudWa.waQueue) && cloudWa.waQueue.length > 0) {
     setLocalWaQueue(cloudWa.waQueue);
     return cloudWa.waQueue;
@@ -1885,9 +1763,6 @@ export async function enqueueWhatsAppBroadcast(
     if (apiRes.data?.queue && apiRes.data?.applicants) {
       setLocalApplicants(apiRes.data.applicants);
       setLocalWaQueue(apiRes.data.queue);
-      if (isFirebaseConfigured()) {
-        void saveFirestoreWaQueueItems(apiRes.data.queue.slice(0, 25)).catch(() => false);
-      }
       void syncFullStateToCloud();
       return {
         addedCount: apiRes.data.addedCount || 0,
@@ -1932,9 +1807,6 @@ export async function enqueueWhatsAppBroadcast(
 
   setLocalApplicants(updatedApplicants);
   setLocalWaQueue(queue);
-  if (isFirebaseConfigured()) {
-    void saveFirestoreWaQueueItems(queue.slice(0, 25)).catch(() => false);
-  }
   void syncFullStateToCloud();
   return { addedCount, queue, applicants: updatedApplicants };
 }
@@ -2010,9 +1882,6 @@ export async function processWhatsAppQueue(
 
   setLocalWaQueue(nextQueue);
   setLocalApplicants(nextApplicants);
-  if (isFirebaseConfigured()) {
-    void saveFirestoreWaQueueItems(nextQueue.slice(0, 25)).catch(() => false);
-  }
   void syncFullStateToCloud();
   return { sentCount, failedCount: 0, queue: nextQueue, applicants: nextApplicants };
 }
@@ -2098,9 +1967,6 @@ export async function deleteWhatsAppQueueItem(
   id: string,
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WhatsAppQueueItem[]> {
-  if (isFirebaseConfigured()) {
-    await deleteFirestoreWaQueueItem(id).catch(() => false);
-  }
   const apiRes = await safeApiFetch<{ queue?: WhatsAppQueueItem[] }>(
     `/api/admin/whatsapp/queue/${id}`,
     {
@@ -2505,10 +2371,7 @@ export async function fetchWebVersions(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WebVersionBundle> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  const [firebaseVersions, apiRes, cloudVers] = await Promise.all([
-    isFirebaseConfigured()
-      ? fetchFirestoreWebVersions().catch(() => null)
-      : Promise.resolve(null),
+  const [apiRes, cloudVers] = await Promise.all([
     safeApiFetch<WebVersionBundle>('/api/admin/versions', {
       headers: getStaffHeaders(adminPassword)
     }),
@@ -2522,8 +2385,7 @@ export async function fetchWebVersions(
   for (const list of [
     baseFallback.versions,
     apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.versions) ? apiRes.data.versions : [],
-    cloudVers && Array.isArray(cloudVers.versions) ? cloudVers.versions : [],
-    Array.isArray(firebaseVersions) ? firebaseVersions : []
+    cloudVers && Array.isArray(cloudVers.versions) ? cloudVers.versions : []
   ]) {
     for (const v of list) {
       if (v?.id) byId.set(v.id, v);
@@ -2582,9 +2444,6 @@ export async function addWebVersionEntry(
       throw new Error(apiRes.data?.error || 'Gagal menyimpan catatan versi web.');
     }
     if (apiRes.data?.entry && Array.isArray(apiRes.data?.versions)) {
-      if (isFirebaseConfigured()) {
-        await saveFirestoreWebVersion(apiRes.data.entry).catch(() => false);
-      }
       if (isCloudSupabaseConfigured()) {
         await pushCloudVersionsSnapshot(apiRes.data.versions, bucketName);
       }
@@ -2628,9 +2487,6 @@ export async function addWebVersionEntry(
   } catch {
     // ignore
   }
-  if (isFirebaseConfigured()) {
-    await saveFirestoreWebVersion(entry).catch(() => false);
-  }
   if (isCloudSupabaseConfigured()) {
     await pushCloudVersionsSnapshot(nextVersions, bucketName);
   }
@@ -2648,9 +2504,6 @@ export async function deleteWebVersionEntry(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<{ currentVersion: string; versions: WebVersionEntry[] }> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  if (isFirebaseConfigured()) {
-    await deleteFirestoreWebVersion(id).catch(() => false);
-  }
   const apiRes = await safeApiFetch<{
     currentVersion?: string;
     versions?: WebVersionEntry[];

@@ -556,7 +556,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'edit' && foundApplicant) {
-      // Mandatory explicit confirmation before mutating/overwriting existing record & Google Drive dossier
+      // Mandatory explicit confirmation before mutating/overwriting existing record & Supabase Storage dossier
       setConfirmOverwriteModal(true);
       return;
     }
@@ -1992,7 +1992,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             )}
         </div>
 
-        {/* Mandatory Confirmation Modal before overwriting existing record/Google Drive file */}
+        {/* Mandatory Confirmation Modal before overwriting existing record/Supabase Storage file */}
         {confirmOverwriteModal && (
           <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-4">
             <div className="bg-white rounded-xl max-w-md w-full p-5 shadow-2xl border border-stone-200 space-y-4">

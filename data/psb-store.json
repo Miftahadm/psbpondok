@@ -190,29 +190,6 @@
       "connectedAdminEmail": "kaizura01@gmail.com",
       "lastSyncedAt": ""
     },
-    "infoLinks": [
-      {
-        "id": "link-1",
-        "title": "Website & Profil Resmi Pondok Pesantren Trubus Iman",
-        "url": "https://trubusiman.sch.id",
-        "description": "Informasi lengkap profil pesantren, kurikulum tahfizh & akademik modern, serta fasilitas asrama santri - santriwati.",
-        "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
-      },
-      {
-        "id": "link-2",
-        "title": "Brosur & Rincian Biaya Pendidikan PSB 2027–2028",
-        "url": "https://trubusiman.sch.id",
-        "description": "Unduh panduan pendaftaran, rincian biaya daftar ulang melalui Rekening BSI-VA, serta jadwal ujian masuk.",
-        "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
-      },
-      {
-        "id": "link-3",
-        "title": "Konsultasi Panitia PSB via WhatsApp Resmi",
-        "url": "https://wa.me/6281532920683",
-        "description": "Layanan tanya jawab langsung bersama panitia PSB Pondok Pesantren Trubus Iman seputar berkas & tes seleksi.",
-        "thumbnailUrl": "https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png"
-      }
-    ],
     "gallery": [
       {
         "id": "galeri-brosur",
@@ -325,11 +302,12 @@
       "m4_applicants_va_and_wa_status",
       "m6_surat_sehat_and_agreement_2027",
       "m7_brochure_2027_2028_defaults",
-      "m8_remove_legacy_gallery_2_3_4"
+      "m8_remove_legacy_gallery_2_3_4",
+      "m9_remove_info_links_2027"
     ],
     "createdAt": "2026-12-05T03:29:12.514Z",
-    "lastSavedAt": "2026-12-05T09:01:04.936Z",
-    "lastBuildFingerprint": "f0aa221b13",
+    "lastSavedAt": "2026-12-05T09:14:54.386Z",
+    "lastBuildFingerprint": "b02670f7cc",
     "deletedApplicantIds": {
       "santri-1796441963404": "2026-12-05T03:39:23.414Z"
     }
@@ -343,6 +321,21 @@
   },
   "waQueue": [],
   "versionHistory": [
+    {
+      "id": "build-1796462094385",
+      "versionTag": "v2027.9.6",
+      "title": "Pembaruan Kode / Build Aplikasi (b02670f7cc)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari f0aa221b13 ke b02670f7cc.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "b02670f7cc",
+      "recordedAt": "2026-12-05T09:14:54.385Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
     {
       "id": "build-1796461264922",
       "versionTag": "v2027.9.5",
