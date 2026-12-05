@@ -70,14 +70,25 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 
 // Optional external Supabase Client if SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY are set
 let serverSupabase: SupabaseClient | null = null;
-const sbUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+const sbUrl =
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  '';
 const sbKey =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
   '';
 
-if (sbUrl && sbKey && sbUrl.startsWith('http') && !sbUrl.includes('your-project-id')) {
+if (
+  sbUrl &&
+  sbKey &&
+  sbUrl.startsWith('http') &&
+  !sbUrl.includes('your-project-id') &&
+  !sbKey.includes('your-supabase')
+) {
   try {
     serverSupabase = createClient(sbUrl, sbKey);
   } catch (err) {
@@ -411,6 +422,22 @@ const DEFAULT_STORE = {
 };
 
 const APP_RELEASE_HISTORY = [
+  {
+    id: 'rel-2027-12',
+    versionTag: 'v2027.9.2',
+    title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
+    category: 'Keamanan & Data',
+    summary:
+      'Menambahkan fungsi serverless /api/* pada Vercel agar pembaruan Panel Admin dan pendaftaran santri langsung tersimpan ke Supabase Cloud dari perangkat mana pun.',
+    changes: [
+      'Menambahkan endpoint serverless Vercel (/api/*) yang terhubung langsung ke Supabase Storage & tabel psb_sync_state.',
+      'Mendukung otomatis variabel lingkungan SUPABASE_URL, NEXT_PUBLIC_SUPABASE_URL, dan VITE_SUPABASE_URL beserta pembuatan bucket publik otomatis.',
+      'Menambahkan sinkronisasi cloud untuk Riwayat Versi Web dan Antrean WhatsApp.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:40:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
   {
     id: 'rel-2027-11',
     versionTag: 'v2027.9.1',
@@ -1046,6 +1073,8 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
 const CLOUD_CONFIG_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Config_Snapshot.json';
 const CLOUD_APPLICANTS_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Applicants_Snapshot.json';
 const CLOUD_STORE_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Store_Snapshot.json';
+const CLOUD_VERSIONS_SNAPSHOT_NAME = 'PSB_Trubus_Iman_Versions_Snapshot.json';
+const CLOUD_WA_SNAPSHOT_NAME = 'PSB_Trubus_Iman_WA_Snapshot.json';
 
 function toTimestampMs(iso?: string): number {
   if (!iso) return 0;
@@ -1111,20 +1140,47 @@ async function downloadServerRemoteJson(bucketName: string, fileName: string): P
   return null;
 }
 
-async function uploadServerRemoteJson(bucketName: string, fileName: string, payload: unknown) {
-  if (!serverSupabase) return;
+async function uploadServerRemoteJson(
+  bucketName: string,
+  fileName: string,
+  payload: unknown
+): Promise<{ ok: boolean; error?: string }> {
+  if (!serverSupabase) {
+    return { ok: false, error: 'Supabase belum dikonfigurasi di server.' };
+  }
+  let storageOk = false;
+  let tableOk = false;
+  let storageErr: string | undefined;
+  let tableErr: string | undefined;
+
   try {
     const buffer = Buffer.from(JSON.stringify(payload, null, 2), 'utf-8');
-    await serverSupabase.storage.from(bucketName).upload(fileName, buffer, {
+    const uploadOpts = {
       contentType: 'application/json',
       cacheControl: '0',
       upsert: true
-    });
-  } catch {
-    // silent storage upload error
+    };
+    let { error } = await serverSupabase.storage.from(bucketName).upload(fileName, buffer, uploadOpts);
+    if (error && /bucket.*not.*found|not found/i.test(error.message || '')) {
+      try {
+        await serverSupabase.storage.createBucket(bucketName, { public: true });
+        const retry = await serverSupabase.storage.from(bucketName).upload(fileName, buffer, uploadOpts);
+        error = retry.error;
+      } catch {
+        // ignore createBucket error if anon key
+      }
+    }
+    if (!error) {
+      storageOk = true;
+    } else {
+      storageErr = error.message;
+    }
+  } catch (err: any) {
+    storageErr = err?.message || 'Storage upload error';
   }
+
   try {
-    await serverSupabase.from('psb_sync_state').upsert(
+    const { error } = await serverSupabase.from('psb_sync_state').upsert(
       {
         id: fileName,
         payload,
@@ -1132,40 +1188,76 @@ async function uploadServerRemoteJson(bucketName: string, fileName: string, payl
       },
       { onConflict: 'id' }
     );
-  } catch {
-    // optional table may not exist
+    if (!error) {
+      tableOk = true;
+    } else {
+      tableErr = error.message;
+    }
+  } catch (err: any) {
+    tableErr = err?.message || 'Table upsert error';
   }
+
+  if (storageOk || tableOk) {
+    return { ok: true };
+  }
+  return { ok: false, error: storageErr || tableErr || 'Gagal menulis ke Supabase.' };
 }
 
-async function syncStoreSnapshotToRemoteSupabase(store: any) {
-  if (!serverSupabase) return;
+async function syncStoreSnapshotToRemoteSupabase(
+  store: any
+): Promise<{ ok: boolean; error?: string }> {
+  if (!serverSupabase) {
+    return { ok: false, error: 'Supabase belum dikonfigurasi di server.' };
+  }
   try {
     const bucketName = (store?.config?.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET)
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9-_]/g, '-');
     const sanitized = sanitizeStoreForRemoteSnapshot(store);
+    const nowIso = new Date().toISOString();
     const configPayload = {
       ...sanitized.config,
       updatedAt:
         sanitized.config?.updatedAt ||
         sanitized._meta?.configUpdatedAt ||
         sanitized._meta?.lastSavedAt ||
-        new Date().toISOString()
+        nowIso
     };
     const applicantsPayload = {
-      updatedAt: sanitized._meta?.lastSavedAt || new Date().toISOString(),
+      updatedAt: sanitized._meta?.lastSavedAt || nowIso,
       applicants: Array.isArray(sanitized.applicants) ? sanitized.applicants : [],
       deletedApplicantIds: sanitized._meta?.deletedApplicantIds || {}
     };
-    await Promise.all([
+    const versionsPayload = {
+      updatedAt: sanitized._meta?.lastSavedAt || nowIso,
+      currentVersion: getCurrentWebVersion(sanitized.versionHistory),
+      versions: Array.isArray(sanitized.versionHistory) ? sanitized.versionHistory : []
+    };
+    const waPayload = {
+      updatedAt: sanitized._meta?.lastSavedAt || nowIso,
+      waQueue: Array.isArray(sanitized.waQueue) ? sanitized.waQueue : [],
+      whatsappConfig: {
+        providerMode: sanitized.whatsappConfig?.providerMode || 'manual_wa_me',
+        apiUrl: sanitized.whatsappConfig?.apiUrl || '',
+        phoneNumberId: sanitized.whatsappConfig?.phoneNumberId || '',
+        senderName: sanitized.whatsappConfig?.senderName || 'Panitia PSB Trubus Iman',
+        hasApiToken: Boolean(process.env.WHATSAPP_API_TOKEN || sanitized.whatsappConfig?.apiToken)
+      }
+    };
+    const results = await Promise.all([
       uploadServerRemoteJson(bucketName, REMOTE_STORE_SNAPSHOT_NAME, sanitized),
       uploadServerRemoteJson(bucketName, CLOUD_STORE_SNAPSHOT_NAME, sanitized),
       uploadServerRemoteJson(bucketName, CLOUD_CONFIG_SNAPSHOT_NAME, configPayload),
-      uploadServerRemoteJson(bucketName, CLOUD_APPLICANTS_SNAPSHOT_NAME, applicantsPayload)
+      uploadServerRemoteJson(bucketName, CLOUD_APPLICANTS_SNAPSHOT_NAME, applicantsPayload),
+      uploadServerRemoteJson(bucketName, CLOUD_VERSIONS_SNAPSHOT_NAME, versionsPayload),
+      uploadServerRemoteJson(bucketName, CLOUD_WA_SNAPSHOT_NAME, waPayload)
     ]);
-  } catch {
-    // Silent background remote backup sync
+    const anyOk = results.some((r) => r.ok);
+    const firstErr = results.find((r) => !r.ok)?.error;
+    return anyOk ? { ok: true } : { ok: false, error: firstErr };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Gagal sinkronisasi Supabase.' };
   }
 }
 
@@ -1644,10 +1736,14 @@ async function startServer() {
     }
 
     saveStore(store);
+    const sbSync = await syncStoreSnapshotToRemoteSupabase(store);
     res.json({
       config: store.config,
       serverTime: nowIso,
-      persistenceMeta: getPersistenceMeta(store)
+      persistenceMeta: getPersistenceMeta(store),
+      supabaseConfigured: Boolean(serverSupabase),
+      supabaseSaved: sbSync.ok,
+      supabaseError: sbSync.ok ? undefined : sbSync.error
     });
   });
 
@@ -1758,6 +1854,7 @@ async function startServer() {
 
     store.applicants.unshift(newApplicant);
     saveStore(store);
+    await syncStoreSnapshotToRemoteSupabase(store);
 
     res.status(201).json({
       applicant: newApplicant,
@@ -1870,6 +1967,7 @@ async function startServer() {
 
     store.applicants[idx] = updatedApplicant;
     saveStore(store);
+    await syncStoreSnapshotToRemoteSupabase(store);
 
     res.json({
       applicant: updatedApplicant,
@@ -1894,6 +1992,7 @@ async function startServer() {
       }
     };
     saveStore(store);
+    await syncStoreSnapshotToRemoteSupabase(store);
     res.json({ success: true });
   });
 

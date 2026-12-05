@@ -8,11 +8,20 @@ import {
   WhatsAppQueueItem
 } from '../types';
 
+declare const __PSB_SUPABASE_URL__: string;
+declare const __PSB_SUPABASE_ANON_KEY__: string;
+declare const __PSB_SUPABASE_BUCKET__: string;
+
 export const SUPABASE_ADMIN_ACCOUNT = 'kaizura01@gmail.com';
-export const DEFAULT_SUPABASE_BUCKET = 'psb-trubus-iman-2027-2028';
+export const DEFAULT_SUPABASE_BUCKET =
+  (typeof __PSB_SUPABASE_BUCKET__ !== 'undefined' && __PSB_SUPABASE_BUCKET__) ||
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_SUPABASE_BUCKET_NAME) ||
+  'psb-trubus-iman-2027-2028';
 export const CLOUD_CONFIG_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Config_Snapshot.json';
 export const CLOUD_APPLICANTS_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Applicants_Snapshot.json';
 export const CLOUD_STORE_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Store_Snapshot.json';
+export const CLOUD_VERSIONS_SNAPSHOT_FILE = 'PSB_Trubus_Iman_Versions_Snapshot.json';
+export const CLOUD_WA_SNAPSHOT_FILE = 'PSB_Trubus_Iman_WA_Snapshot.json';
 
 const LOCAL_SUPABASE_FILES_KEY = 'psb_trubus_iman_supabase_files_v1';
 const LOCAL_SUPABASE_CONNECTED_KEY = 'psb_trubus_iman_supabase_connected_v1';
@@ -29,18 +38,27 @@ export interface SupabaseFileItem {
   dataUrl?: string;
 }
 
-// Initialize @supabase/supabase-js client if VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are configured
+// Initialize @supabase/supabase-js client if VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL are configured
 const envSupabaseUrl =
-  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_SUPABASE_URL) || '';
+  (typeof import.meta !== 'undefined' &&
+    ((import.meta as any).env?.VITE_SUPABASE_URL ||
+      (import.meta as any).env?.NEXT_PUBLIC_SUPABASE_URL)) ||
+  (typeof __PSB_SUPABASE_URL__ !== 'undefined' ? __PSB_SUPABASE_URL__ : '') ||
+  '';
 const envSupabaseAnonKey =
-  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_SUPABASE_ANON_KEY) || '';
+  (typeof import.meta !== 'undefined' &&
+    ((import.meta as any).env?.VITE_SUPABASE_ANON_KEY ||
+      (import.meta as any).env?.NEXT_PUBLIC_SUPABASE_ANON_KEY)) ||
+  (typeof __PSB_SUPABASE_ANON_KEY__ !== 'undefined' ? __PSB_SUPABASE_ANON_KEY__ : '') ||
+  '';
 
 let supabaseClient: SupabaseClient | null = null;
 if (
   envSupabaseUrl &&
   envSupabaseAnonKey &&
   envSupabaseUrl.startsWith('http') &&
-  !envSupabaseUrl.includes('your-project-id')
+  !envSupabaseUrl.includes('your-project-id') &&
+  !envSupabaseAnonKey.includes('your-supabase-anon-key')
 ) {
   try {
     supabaseClient = createClient(envSupabaseUrl, envSupabaseAnonKey);
@@ -980,6 +998,93 @@ export async function fetchCloudFullStoreSnapshot(
     CLOUD_STORE_SNAPSHOT_FILE,
     bucketName
   );
+}
+
+export interface CloudVersionsPayload {
+  updatedAt: string;
+  currentVersion: string;
+  versions: WebVersionEntry[];
+}
+
+export async function pushCloudVersionsSnapshot(
+  versions: WebVersionEntry[],
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  if (!supabaseClient) return false;
+  const payload: CloudVersionsPayload = {
+    updatedAt: new Date().toISOString(),
+    currentVersion: versions[0]?.versionTag || 'v2027.9.2',
+    versions
+  };
+  const ok = await uploadCloudJsonObject(CLOUD_VERSIONS_SNAPSHOT_FILE, payload, bucketName);
+  if (ok) {
+    void broadcastCloudLiveSync('versions');
+  }
+  return ok;
+}
+
+export async function fetchCloudVersionsSnapshot(
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<CloudVersionsPayload | null> {
+  const snap = await downloadCloudJsonObject<CloudVersionsPayload>(
+    CLOUD_VERSIONS_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (snap && Array.isArray(snap.versions)) return snap;
+  const storeSnap = await downloadCloudJsonObject<CloudFullStorePayload>(
+    CLOUD_STORE_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (storeSnap && Array.isArray(storeSnap.versionHistory)) {
+    return {
+      updatedAt: storeSnap._meta?.lastSavedAt || new Date().toISOString(),
+      currentVersion: storeSnap.versionHistory[0]?.versionTag || 'v2027.9.2',
+      versions: storeSnap.versionHistory
+    };
+  }
+  return null;
+}
+
+export interface CloudWaPayload {
+  updatedAt: string;
+  waQueue: WhatsAppQueueItem[];
+  whatsappConfig?: WhatsAppApiPublicConfig;
+}
+
+export async function pushCloudWaSnapshot(
+  waQueue: WhatsAppQueueItem[],
+  whatsappConfig?: WhatsAppApiPublicConfig,
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<boolean> {
+  if (!supabaseClient) return false;
+  const payload: CloudWaPayload = {
+    updatedAt: new Date().toISOString(),
+    waQueue,
+    whatsappConfig
+  };
+  return uploadCloudJsonObject(CLOUD_WA_SNAPSHOT_FILE, payload, bucketName);
+}
+
+export async function fetchCloudWaSnapshot(
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<CloudWaPayload | null> {
+  const snap = await downloadCloudJsonObject<CloudWaPayload>(
+    CLOUD_WA_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (snap && Array.isArray(snap.waQueue)) return snap;
+  const storeSnap = await downloadCloudJsonObject<CloudFullStorePayload>(
+    CLOUD_STORE_SNAPSHOT_FILE,
+    bucketName
+  );
+  if (storeSnap && Array.isArray(storeSnap.waQueue)) {
+    return {
+      updatedAt: storeSnap._meta?.lastSavedAt || new Date().toISOString(),
+      waQueue: storeSnap.waQueue,
+      whatsappConfig: storeSnap.whatsappConfig
+    };
+  }
+  return null;
 }
 
 export async function broadcastCloudLiveSync(

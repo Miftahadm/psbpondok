@@ -42,10 +42,28 @@ function computeSourceFingerprint(): string {
 
 export default defineConfig(() => {
   const buildFingerprint = computeSourceFingerprint();
+  const publicSupabaseUrl =
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    '';
+  const publicSupabaseAnonKey =
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    '';
+  const publicSupabaseBucket =
+    process.env.VITE_SUPABASE_BUCKET_NAME ||
+    process.env.NEXT_PUBLIC_SUPABASE_BUCKET_NAME ||
+    process.env.SUPABASE_BUCKET_NAME ||
+    'psb-trubus-iman-2027-2028';
 
   return {
     define: {
       __PSB_BUILD_FINGERPRINT__: JSON.stringify(buildFingerprint),
+      __PSB_SUPABASE_URL__: JSON.stringify(publicSupabaseUrl),
+      __PSB_SUPABASE_ANON_KEY__: JSON.stringify(publicSupabaseAnonKey),
+      __PSB_SUPABASE_BUCKET__: JSON.stringify(publicSupabaseBucket),
     },
     plugins: [
       react(),

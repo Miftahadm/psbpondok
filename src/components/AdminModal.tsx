@@ -464,12 +464,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       } else if (!result.cloudConfigured) {
         setSaveMessage({
           type: 'warning',
-          text: 'PERHATIAN: Perubahan HANYA tersimpan di browser perangkat ini (localStorage) dan BELUM tampil di perangkat orang lain! Penyebab: hosting statis (seperti Vercel) belum memiliki Environment Variable VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.'
+          text: 'PERHATIAN: Perubahan HANYA tersimpan lokal di browser ini dan BELUM sinkron lintas perangkat. Agar sinkron di semua perangkat (termasuk Vercel), hubungkan Supabase dengan menambahkan SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (atau VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY) pada Environment Variables hosting lalu Redeploy.'
         });
       } else {
         setSaveMessage({
           type: 'warning',
-          text: `PERHATIAN: Perubahan HANYA tersimpan di browser perangkat ini karena sinkronisasi ke Cloud Supabase gagal (${result.cloudError || 'periksa bucket / policy akses Supabase'}). Perangkat lain belum dapat melihat pembaruan ini.`
+          text: `PERHATIAN: Perubahan HANYA tersimpan lokal karena penulisan ke Supabase gagal (${result.cloudError || 'periksa bucket / policy RLS Supabase'}). Jalankan SQL setup pada panel Ketahanan Data di Tab Identitas lalu simpan ulang.`
         });
       }
     } catch (err: any) {
@@ -1811,6 +1811,53 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {!backupMeta?.supabaseRemoteConfigured && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2 text-[11px] text-amber-950">
+                      <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Aktivasi Sinkronisasi Supabase Lintas Perangkat (Vercel &amp; Server)</span>
+                      </div>
+                      <p className="leading-relaxed">
+                        Untuk menghubungkan seluruh perangkat online via Supabase: (1) Jalankan SQL setup di Supabase SQL Editor, lalu (2) Pastikan integrasi Supabase / Environment Variables (
+                        <span className="font-mono font-semibold">SUPABASE_URL</span>,{' '}
+                        <span className="font-mono font-semibold">SUPABASE_SERVICE_ROLE_KEY</span>,{' '}
+                        <span className="font-mono font-semibold">VITE_SUPABASE_URL</span>,{' '}
+                        <span className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</span>) terpasang di hosting lalu Redeploy.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const sqlText = [
+                            '-- 1. Tabel sinkronisasi lintas perangkat PSB Trubus Iman',
+                            'create table if not exists public.psb_sync_state (',
+                            '  id text primary key,',
+                            '  payload jsonb not null,',
+                            '  updated_at timestamptz not null default now()',
+                            ');',
+                            'alter table public.psb_sync_state enable row level security;',
+                            'drop policy if exists "psb_sync_public_all" on public.psb_sync_state;',
+                            'create policy "psb_sync_public_all" on public.psb_sync_state for all to anon, authenticated using (true) with check (true);',
+                            '',
+                            '-- 2. Bucket Storage Publik PSB',
+                            "insert into storage.buckets (id, name, public) values ('psb-trubus-iman-2027-2028', 'psb-trubus-iman-2027-2028', true) on conflict (id) do update set public = true;",
+                            'drop policy if exists "psb_bucket_public_all" on storage.objects;',
+                            "create policy \"psb_bucket_public_all\" on storage.objects for all to anon, authenticated using (bucket_id = 'psb-trubus-iman-2027-2028') with check (bucket_id = 'psb-trubus-iman-2027-2028');"
+                          ].join('\n');
+                          try {
+                            await navigator.clipboard.writeText(sqlText);
+                            setBackupNotice('Perintah SQL Setup Supabase berhasil disalin! Tempel & jalankan di SQL Editor Supabase Anda.');
+                          } catch {
+                            setBackupNotice('Salin SQL gagal otomatis; silakan buat tabel psb_sync_state & bucket publik psb-trubus-iman-2027-2028 di Supabase.');
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Database className="w-3.5 h-3.5" />
+                        <span>Salin SQL Setup Tabel &amp; Bucket Supabase</span>
+                      </button>
+                    </div>
+                  )}
 
                   {backupNotice && (
                     <div className="p-2.5 rounded-lg bg-white border border-[#C59B27] text-xs font-semibold text-[#0B4F32] flex items-center gap-2">

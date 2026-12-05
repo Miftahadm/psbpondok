@@ -20,6 +20,10 @@ import {
   pushCloudApplicantsSnapshot,
   fetchCloudApplicantsSnapshot,
   pushCloudFullStoreSnapshot,
+  pushCloudVersionsSnapshot,
+  fetchCloudVersionsSnapshot,
+  pushCloudWaSnapshot,
+  fetchCloudWaSnapshot,
   broadcastCloudLiveSync
 } from './supabaseStorageService';
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
@@ -701,6 +705,8 @@ export async function syncFullStateToCloud(overrideConfig?: PSBConfig): Promise<
     const [cfgOk, appsOk, fullOk] = await Promise.all([
       pushCloudConfigSnapshot(cfg, bucketName),
       pushCloudApplicantsSnapshot(applicants, deletedMap, bucketName),
+      pushCloudWaSnapshot(waQueue, undefined, bucketName),
+      pushCloudVersionsSnapshot(versionBundle.versions, bucketName),
       pushCloudFullStoreSnapshot(
         {
           config: cfg,
@@ -863,15 +869,23 @@ export async function updatePSBConfigWithStatus(
   });
   setLocalConfig(normalized);
 
-  const apiRes = await safeApiFetch<{ config?: PSBConfig }>('/api/admin/config', {
+  const apiRes = await safeApiFetch<{
+    config?: PSBConfig;
+    ephemeralOnly?: boolean;
+    supabaseConfigured?: boolean;
+    supabaseSaved?: boolean;
+    supabaseError?: string;
+    persistenceMeta?: PersistenceMetaSummary;
+  }>('/api/admin/config', {
     method: 'PUT',
     headers: getStaffHeaders(password),
     body: JSON.stringify({ config: normalized })
   });
 
-  const serverSaved = Boolean(apiRes.isJson && apiRes.ok && apiRes.data?.config);
+  const apiOk = Boolean(apiRes.isJson && apiRes.ok && apiRes.data?.config);
+  const serverSaved = apiOk && !apiRes.data?.ephemeralOnly;
   let finalConfig = normalized;
-  if (serverSaved && apiRes.data?.config) {
+  if (apiOk && apiRes.data?.config) {
     finalConfig = normalizeConfig({
       ...apiRes.data.config,
       updatedAt: apiRes.data.config.updatedAt || nowIso
@@ -879,16 +893,25 @@ export async function updatePSBConfigWithStatus(
     setLocalConfig(finalConfig);
   }
 
-  // Push config + full snapshot directly to Supabase Cloud so any device online sees the update immediately
+  // Push config + full snapshot directly from browser SDK too when configured
   const cloudRes = await autoBackupConfigToSupabase(finalConfig);
   void syncFullStateToCloud(finalConfig);
+
+  const cloudConfigured = Boolean(
+    isCloudSupabaseConfigured() ||
+      apiRes.data?.supabaseConfigured ||
+      apiRes.data?.persistenceMeta?.supabaseRemoteConfigured
+  );
+  const cloudSaved = Boolean(cloudRes.ok || apiRes.data?.supabaseSaved);
 
   return {
     config: finalConfig,
     serverSaved,
-    cloudSaved: cloudRes.ok,
-    cloudConfigured: isCloudSupabaseConfigured(),
-    cloudError: cloudRes.error
+    cloudSaved,
+    cloudConfigured,
+    cloudError: cloudSaved
+      ? undefined
+      : apiRes.data?.supabaseError || cloudRes.error
   };
 }
 
@@ -1515,10 +1538,20 @@ function renderLocalWaTemplate(
 export async function fetchWhatsAppQueue(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WhatsAppQueueItem[]> {
-  const apiRes = await safeApiFetch<{ queue?: WhatsAppQueueItem[] }>(
-    '/api/admin/whatsapp/queue',
-    { headers: getStaffHeaders(adminPassword) }
-  );
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+  const [apiRes, cloudWa] = await Promise.all([
+    safeApiFetch<{ queue?: WhatsAppQueueItem[] }>('/api/admin/whatsapp/queue', {
+      headers: getStaffHeaders(adminPassword)
+    }),
+    isCloudSupabaseConfigured()
+      ? fetchCloudWaSnapshot(bucketName).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  if (cloudWa && Array.isArray(cloudWa.waQueue) && cloudWa.waQueue.length > 0) {
+    setLocalWaQueue(cloudWa.waQueue);
+    return cloudWa.waQueue;
+  }
   if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.queue)) {
     setLocalWaQueue(apiRes.data.queue);
     return apiRes.data.queue;
@@ -1966,6 +1999,22 @@ export interface WebVersionBundle {
 
 const BASELINE_WEB_VERSIONS: WebVersionEntry[] = [
   {
+    id: 'rel-2027-12',
+    versionTag: 'v2027.9.2',
+    title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
+    category: 'Keamanan & Data',
+    summary:
+      'Menambahkan fungsi serverless /api/* pada Vercel agar pembaruan Panel Admin dan pendaftaran santri langsung tersimpan ke Supabase Cloud dari perangkat mana pun.',
+    changes: [
+      'Menambahkan endpoint serverless Vercel (/api/*) yang terhubung langsung ke Supabase Storage & tabel psb_sync_state.',
+      'Mendukung otomatis variabel lingkungan SUPABASE_URL, NEXT_PUBLIC_SUPABASE_URL, dan VITE_SUPABASE_URL beserta pembuatan bucket publik otomatis.',
+      'Menambahkan sinkronisasi cloud untuk Riwayat Versi Web dan Antrean WhatsApp.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:40:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
     id: 'rel-2027-11',
     versionTag: 'v2027.9.1',
     title: 'Sinkronisasi Data Dinamis Lintas Perangkat & Pencatatan Real-Time Supabase',
@@ -2146,9 +2195,33 @@ function getLocalWebVersionBundle(): WebVersionBundle {
 export async function fetchWebVersions(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WebVersionBundle> {
-  const apiRes = await safeApiFetch<WebVersionBundle>('/api/admin/versions', {
-    headers: getStaffHeaders(adminPassword)
-  });
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+  const [apiRes, cloudVers] = await Promise.all([
+    safeApiFetch<WebVersionBundle>('/api/admin/versions', {
+      headers: getStaffHeaders(adminPassword)
+    }),
+    isCloudSupabaseConfigured()
+      ? fetchCloudVersionsSnapshot(bucketName).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  if (cloudVers && Array.isArray(cloudVers.versions) && cloudVers.versions.length > 0) {
+    const merged: WebVersionBundle = {
+      currentVersion: cloudVers.currentVersion || cloudVers.versions[0]?.versionTag || 'v2027.9.2',
+      buildFingerprint:
+        (apiRes.isJson && apiRes.ok && apiRes.data?.buildFingerprint) ||
+        (typeof __PSB_BUILD_FINGERPRINT__ !== 'undefined' ? __PSB_BUILD_FINGERPRINT__ : 'cloud'),
+      schemaVersion: 4,
+      versions: cloudVers.versions
+    };
+    try {
+      localStorage.setItem(WEB_VERSIONS_STORAGE_KEY, JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+    return merged;
+  }
+
   if (apiRes.isJson && apiRes.ok && apiRes.data && Array.isArray(apiRes.data.versions)) {
     try {
       localStorage.setItem(WEB_VERSIONS_STORAGE_KEY, JSON.stringify(apiRes.data));
@@ -2181,6 +2254,7 @@ export async function addWebVersionEntry(
   versions: WebVersionEntry[];
   persistenceMeta?: PersistenceMetaSummary;
 }> {
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
   const apiRes = await safeApiFetch<{
     entry?: WebVersionEntry;
     currentVersion?: string;
@@ -2198,6 +2272,9 @@ export async function addWebVersionEntry(
       throw new Error(apiRes.data?.error || 'Gagal menyimpan catatan versi web.');
     }
     if (apiRes.data?.entry && Array.isArray(apiRes.data?.versions)) {
+      if (isCloudSupabaseConfigured()) {
+        await pushCloudVersionsSnapshot(apiRes.data.versions, bucketName);
+      }
       void syncFullStateToCloud();
       void broadcastCloudLiveSync('versions');
       return {
@@ -2211,9 +2288,9 @@ export async function addWebVersionEntry(
 
   // Fallback for static Vercel deployments without Express /api backend
   const bundle = getLocalWebVersionBundle();
-  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.1';
+  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.2';
   const match = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.2';
+  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.3';
   const cleanChanges = (payload.changes || []).map((c) => c.trim()).filter(Boolean);
   const entry: WebVersionEntry = {
     id: `ver-${Date.now()}`,
@@ -2238,6 +2315,9 @@ export async function addWebVersionEntry(
   } catch {
     // ignore
   }
+  if (isCloudSupabaseConfigured()) {
+    await pushCloudVersionsSnapshot(nextVersions, bucketName);
+  }
   void syncFullStateToCloud();
   void broadcastCloudLiveSync('versions');
   return {
@@ -2251,6 +2331,7 @@ export async function deleteWebVersionEntry(
   id: string,
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<{ currentVersion: string; versions: WebVersionEntry[] }> {
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
   const apiRes = await safeApiFetch<{
     currentVersion?: string;
     versions?: WebVersionEntry[];
@@ -2260,10 +2341,13 @@ export async function deleteWebVersionEntry(
     headers: getStaffHeaders(adminPassword)
   });
   if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.versions)) {
+    if (isCloudSupabaseConfigured()) {
+      await pushCloudVersionsSnapshot(apiRes.data.versions, bucketName);
+    }
     void syncFullStateToCloud();
     void broadcastCloudLiveSync('versions');
     return {
-      currentVersion: apiRes.data.currentVersion || 'v2027.9.1',
+      currentVersion: apiRes.data.currentVersion || 'v2027.9.2',
       versions: apiRes.data.versions
     };
   }
@@ -2277,7 +2361,7 @@ export async function deleteWebVersionEntry(
     throw new Error('Minimal satu catatan versi harus tetap dipertahankan.');
   }
   const nextVersions = bundle.versions.filter((v) => v.id !== id);
-  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.1';
+  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.2';
   try {
     localStorage.setItem(
       WEB_VERSIONS_STORAGE_KEY,
@@ -2285,6 +2369,9 @@ export async function deleteWebVersionEntry(
     );
   } catch {
     // ignore
+  }
+  if (isCloudSupabaseConfigured()) {
+    await pushCloudVersionsSnapshot(nextVersions, bucketName);
   }
   void syncFullStateToCloud();
   void broadcastCloudLiveSync('versions');
