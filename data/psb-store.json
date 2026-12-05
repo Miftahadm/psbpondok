@@ -317,8 +317,8 @@
       "m6_surat_sehat_and_agreement_2027"
     ],
     "createdAt": "2026-12-05T03:29:12.514Z",
-    "lastSavedAt": "2026-12-05T03:39:23.414Z",
-    "lastBuildFingerprint": "749937fa6b",
+    "lastSavedAt": "2026-12-05T04:23:20.041Z",
+    "lastBuildFingerprint": "1debb5ed17",
     "deletedApplicantIds": {
       "santri-1796441963404": "2026-12-05T03:39:23.414Z"
     }
@@ -332,6 +332,51 @@
   },
   "waQueue": [],
   "versionHistory": [
+    {
+      "id": "build-1796444600041",
+      "versionTag": "v2027.9.3",
+      "title": "Pembaruan Kode / Build Aplikasi (1debb5ed17)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari 0da6cd5c19 ke 1debb5ed17.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "1debb5ed17",
+      "recordedAt": "2026-12-05T04:23:20.041Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
+    {
+      "id": "rel-2027-12",
+      "versionTag": "v2027.9.2",
+      "title": "Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat",
+      "category": "Keamanan & Data",
+      "summary": "Menambahkan fungsi serverless /api/* pada Vercel agar pembaruan Panel Admin dan pendaftaran santri langsung tersimpan ke Supabase Cloud dari perangkat mana pun.",
+      "changes": [
+        "Menambahkan endpoint serverless Vercel (/api/*) yang terhubung langsung ke Supabase Storage & tabel psb_sync_state.",
+        "Mendukung otomatis variabel lingkungan SUPABASE_URL, NEXT_PUBLIC_SUPABASE_URL, dan VITE_SUPABASE_URL beserta pembuatan bucket publik otomatis.",
+        "Menambahkan sinkronisasi cloud untuk Riwayat Versi Web dan Antrean WhatsApp."
+      ],
+      "source": "system_release",
+      "recordedAt": "2026-12-05T04:40:00.000Z",
+      "recordedBy": "Sistem Aplikasi PSB"
+    },
+    {
+      "id": "build-1796444134942",
+      "versionTag": "v2027.9.2",
+      "title": "Pembaruan Kode / Build Aplikasi (0da6cd5c19)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari 749937fa6b ke 0da6cd5c19.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "0da6cd5c19",
+      "recordedAt": "2026-12-05T04:15:34.942Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
     {
       "id": "rel-2027-11",
       "versionTag": "v2027.9.1",

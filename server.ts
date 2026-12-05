@@ -423,6 +423,21 @@ const DEFAULT_STORE = {
 
 const APP_RELEASE_HISTORY = [
   {
+    id: 'rel-2027-13',
+    versionTag: 'v2027.9.3',
+    title: 'Sinkronisasi Penuh Supabase Cloud & Vercel Serverless (v2027.9.3)',
+    category: 'Keamanan & Data',
+    summary:
+      'Versi stabil v2027.9.3 dengan integrasi penuh Supabase Storage + psb_sync_state lintas perangkat dan dukungan penuh Vercel Serverless.',
+    changes: [
+      'Menyatukan sinkronisasi Panel Admin, Pendaftar, Antrean WhatsApp, dan Riwayat Versi Web ke Supabase Cloud.',
+      'Menjaga seluruh data pendaftaran, galeri, dan konfigurasi Admin tetap aman & utuh lintas perangkat.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:45:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
     id: 'rel-2027-12',
     versionTag: 'v2027.9.2',
     title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
@@ -975,7 +990,7 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
   for (const rel of APP_RELEASE_HISTORY) {
     if (!existingRelIds.has(rel.id)) {
       const seedEntry =
-        rel.id === 'rel-2027-10'
+        rel.id === 'rel-2027-13'
           ? { ...rel, buildFingerprint: SERVER_BUILD_FINGERPRINT }
           : { ...rel };
       parsed.versionHistory.push(seedEntry);

@@ -1999,6 +1999,21 @@ export interface WebVersionBundle {
 
 const BASELINE_WEB_VERSIONS: WebVersionEntry[] = [
   {
+    id: 'rel-2027-13',
+    versionTag: 'v2027.9.3',
+    title: 'Sinkronisasi Penuh Supabase Cloud & Vercel Serverless (v2027.9.3)',
+    category: 'Keamanan & Data',
+    summary:
+      'Versi stabil v2027.9.3 dengan integrasi penuh Supabase Storage + psb_sync_state lintas perangkat dan dukungan penuh Vercel Serverless.',
+    changes: [
+      'Menyatukan sinkronisasi Panel Admin, Pendaftar, Antrean WhatsApp, dan Riwayat Versi Web ke Supabase Cloud.',
+      'Menjaga seluruh data pendaftaran, galeri, dan konfigurasi Admin tetap aman & utuh lintas perangkat.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:45:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
     id: 'rel-2027-12',
     versionTag: 'v2027.9.2',
     title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
@@ -2207,7 +2222,7 @@ export async function fetchWebVersions(
 
   if (cloudVers && Array.isArray(cloudVers.versions) && cloudVers.versions.length > 0) {
     const merged: WebVersionBundle = {
-      currentVersion: cloudVers.currentVersion || cloudVers.versions[0]?.versionTag || 'v2027.9.2',
+      currentVersion: cloudVers.currentVersion || cloudVers.versions[0]?.versionTag || 'v2027.9.3',
       buildFingerprint:
         (apiRes.isJson && apiRes.ok && apiRes.data?.buildFingerprint) ||
         (typeof __PSB_BUILD_FINGERPRINT__ !== 'undefined' ? __PSB_BUILD_FINGERPRINT__ : 'cloud'),
@@ -2288,9 +2303,9 @@ export async function addWebVersionEntry(
 
   // Fallback for static Vercel deployments without Express /api backend
   const bundle = getLocalWebVersionBundle();
-  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.2';
+  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.3';
   const match = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.3';
+  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.4';
   const cleanChanges = (payload.changes || []).map((c) => c.trim()).filter(Boolean);
   const entry: WebVersionEntry = {
     id: `ver-${Date.now()}`,
@@ -2347,7 +2362,7 @@ export async function deleteWebVersionEntry(
     void syncFullStateToCloud();
     void broadcastCloudLiveSync('versions');
     return {
-      currentVersion: apiRes.data.currentVersion || 'v2027.9.2',
+      currentVersion: apiRes.data.currentVersion || 'v2027.9.3',
       versions: apiRes.data.versions
     };
   }
@@ -2361,7 +2376,7 @@ export async function deleteWebVersionEntry(
     throw new Error('Minimal satu catatan versi harus tetap dipertahankan.');
   }
   const nextVersions = bundle.versions.filter((v) => v.id !== id);
-  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.2';
+  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.3';
   try {
     localStorage.setItem(
       WEB_VERSIONS_STORAGE_KEY,

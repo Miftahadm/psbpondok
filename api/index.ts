@@ -333,6 +333,21 @@ const DEFAULT_CONFIG = {
 
 const BASELINE_VERSIONS = [
   {
+    id: 'rel-2027-13',
+    versionTag: 'v2027.9.3',
+    title: 'Sinkronisasi Penuh Supabase Cloud & Vercel Serverless (v2027.9.3)',
+    category: 'Keamanan & Data',
+    summary:
+      'Versi stabil v2027.9.3 dengan integrasi penuh Supabase Storage + psb_sync_state lintas perangkat dan dukungan penuh Vercel Serverless.',
+    changes: [
+      'Menyatukan sinkronisasi Panel Admin, Pendaftar, Antrean WhatsApp, dan Riwayat Versi Web ke Supabase Cloud.',
+      'Menjaga seluruh data pendaftaran, galeri, dan konfigurasi Admin tetap aman & utuh lintas perangkat.'
+    ],
+    source: 'system_release',
+    recordedAt: '2026-12-05T04:45:00.000Z',
+    recordedBy: 'Sistem Aplikasi PSB'
+  },
+  {
     id: 'rel-2027-12',
     versionTag: 'v2027.9.2',
     title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
@@ -585,7 +600,7 @@ router.get('/config', async (_req, res) => {
       totalApplicants: applicants.length,
       totalWaQueue: Array.isArray(storeSnap?.waQueue) ? storeSnap.waQueue.length : 0,
       appliedMigrationsCount: 5,
-      currentWebVersion: versions[0]?.versionTag || 'v2027.9.2',
+      currentWebVersion: versions[0]?.versionTag || 'v2027.9.3',
       totalVersionLogs: versions.length
     }
   });
@@ -886,7 +901,7 @@ router.get('/admin/versions', async (req, res) => {
   const snap = await readSupabaseJson(CLOUD_VERSIONS_SNAPSHOT);
   const versions = Array.isArray(snap?.versions) ? snap.versions : BASELINE_VERSIONS;
   res.json({
-    currentVersion: versions[0]?.versionTag || 'v2027.9.2',
+    currentVersion: versions[0]?.versionTag || 'v2027.9.3',
     buildFingerprint: 'vercel-cloud',
     schemaVersion: 4,
     versions
@@ -905,9 +920,9 @@ router.post('/admin/versions', async (req, res) => {
   const existingVersions: any[] = Array.isArray(snap?.versions)
     ? [...snap.versions]
     : [...BASELINE_VERSIONS];
-  const topTag = String(existingVersions[0]?.versionTag || 'v2027.9.2');
+  const topTag = String(existingVersions[0]?.versionTag || 'v2027.9.3');
   const m = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-  const autoTag = m ? `v${m[1]}.${m[2]}.${Number(m[3]) + 1}` : 'v2027.9.3';
+  const autoTag = m ? `v${m[1]}.${m[2]}.${Number(m[3]) + 1}` : 'v2027.9.4';
   const cleanChanges = Array.isArray(changes)
     ? changes.map((c: any) => String(c || '').trim()).filter(Boolean)
     : [];
@@ -949,11 +964,11 @@ router.delete('/admin/versions/:id', async (req, res) => {
   const nextVersions = list.filter((v) => v.id !== req.params.id);
   await writeSupabaseJson(CLOUD_VERSIONS_SNAPSHOT, {
     updatedAt: new Date().toISOString(),
-    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.2',
+    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.3',
     versions: nextVersions
   });
   res.json({
-    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.2',
+    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.3',
     versions: nextVersions
   });
 });
@@ -978,7 +993,7 @@ router.get('/admin/backup/meta', async (req, res) => {
       totalApplicants: Array.isArray(appsSnap?.applicants) ? appsSnap.applicants.length : 0,
       totalWaQueue: Array.isArray(waSnap?.waQueue) ? waSnap.waQueue.length : 0,
       appliedMigrationsCount: 5,
-      currentWebVersion: versions[0]?.versionTag || 'v2027.9.2',
+      currentWebVersion: versions[0]?.versionTag || 'v2027.9.3',
       totalVersionLogs: versions.length
     }
   });

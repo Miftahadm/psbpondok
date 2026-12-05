@@ -1013,7 +1013,7 @@ export async function pushCloudVersionsSnapshot(
   if (!supabaseClient) return false;
   const payload: CloudVersionsPayload = {
     updatedAt: new Date().toISOString(),
-    currentVersion: versions[0]?.versionTag || 'v2027.9.2',
+    currentVersion: versions[0]?.versionTag || 'v2027.9.3',
     versions
   };
   const ok = await uploadCloudJsonObject(CLOUD_VERSIONS_SNAPSHOT_FILE, payload, bucketName);
@@ -1038,7 +1038,7 @@ export async function fetchCloudVersionsSnapshot(
   if (storeSnap && Array.isArray(storeSnap.versionHistory)) {
     return {
       updatedAt: storeSnap._meta?.lastSavedAt || new Date().toISOString(),
-      currentVersion: storeSnap.versionHistory[0]?.versionTag || 'v2027.9.2',
+      currentVersion: storeSnap.versionHistory[0]?.versionTag || 'v2027.9.3',
       versions: storeSnap.versionHistory
     };
   }
