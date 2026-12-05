@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Lock,
@@ -79,10 +79,13 @@ import {
   restoreFullDatabaseBackup,
   fetchWebVersions,
   addWebVersionEntry,
-  deleteWebVersionEntry
+  deleteWebVersionEntry,
+  diagnoseSupabaseCrossDeviceSync,
+  SupabaseDiagnoseSummary
 } from '../services/psbApiService';
 import {
   DEFAULT_SUPABASE_BUCKET,
+  isCloudSupabaseConfigured,
   subscribeToCloudLiveSync,
   uploadFileToSupabase
 } from '../services/supabaseStorageService';
@@ -209,11 +212,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+  const [diagnosingSupabase, setDiagnosingSupabase] = useState(false);
+  const [supabaseDiagnose, setSupabaseDiagnose] = useState<SupabaseDiagnoseSummary | null>(null);
+
+  const lastAppliedConfigRef = useRef<PSBConfig>(config);
+  const wasUnlockedOpenRef = useRef<boolean>(false);
 
   // Versi Web & Log Pembaruan state
   const [webVersions, setWebVersions] = useState<WebVersionEntry[]>([]);
   const [currentWebVersion, setCurrentWebVersion] = useState<string>(
-    persistenceMeta?.currentWebVersion || 'v2027.8.0'
+    persistenceMeta?.currentWebVersion || 'v2027.9.2'
   );
   const [serverBuildFp, setServerBuildFp] = useState<string>('auto');
   const [loadingVersions, setLoadingVersions] = useState(false);
@@ -233,7 +241,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [persistenceMeta]);
 
   useEffect(() => {
-    setDraftConfig({
+    const isNowUnlockedOpen = Boolean(isOpen && isUnlocked);
+    const justOpenedOrUnlocked = isNowUnlockedOpen && !wasUnlockedOpenRef.current;
+    wasUnlockedOpenRef.current = isNowUnlockedOpen;
+
+    let hasUnsavedLocalEdits = false;
+    try {
+      hasUnsavedLocalEdits =
+        isNowUnlockedOpen &&
+        JSON.stringify(draftConfig) !== JSON.stringify(lastAppliedConfigRef.current);
+    } catch {
+      hasUnsavedLocalEdits = false;
+    }
+
+    if (hasUnsavedLocalEdits && !justOpenedOrUnlocked) {
+      return;
+    }
+
+    const normalizedIncoming: PSBConfig = {
       ...config,
       gallery: Array.isArray(config.gallery)
         ? config.gallery
@@ -258,8 +283,10 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             ? config.formConfig.requiredDocuments
             : DEFAULT_PSB_CONFIG.formConfig!.requiredDocuments
       }
-    });
-  }, [config]);
+    };
+    lastAppliedConfigRef.current = normalizedIncoming;
+    setDraftConfig(normalizedIncoming);
+  }, [config, isOpen, isUnlocked]);
 
   useEffect(() => {
     if (isUnlocked && activeTab === 'identitas') {
@@ -446,6 +473,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({
         draftConfig,
         passwordInput || DEFAULT_ADMIN_PIN
       );
+      lastAppliedConfigRef.current = result.config;
+      setDraftConfig(result.config);
       onConfigUpdated(result.config);
       void loadWebVersions();
 
@@ -1812,19 +1841,71 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     </div>
                   </div>
 
-                  {!backupMeta?.supabaseRemoteConfigured && (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2 text-[11px] text-amber-950">
-                      <div className="font-bold flex items-center gap-1.5 text-amber-900">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>Aktivasi Sinkronisasi Supabase Lintas Perangkat (Vercel &amp; Server)</span>
+                  <div
+                    className={`p-3.5 rounded-xl border space-y-2.5 text-[11px] ${
+                      supabaseDiagnose?.overallReady ||
+                      backupMeta?.supabaseRemoteConfigured ||
+                      isCloudSupabaseConfigured()
+                        ? 'bg-white border-emerald-300 text-stone-800'
+                        : 'bg-amber-50 border-amber-300 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold flex items-center gap-1.5 text-[#0B4F32]">
+                        {supabaseDiagnose?.overallReady || backupMeta?.supabaseRemoteConfigured ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        )}
+                        <span>
+                          Sinkronisasi Online Storage Supabase Lintas Perangkat (Semua Browser)
+                        </span>
                       </div>
-                      <p className="leading-relaxed">
-                        Untuk menghubungkan seluruh perangkat online via Supabase: (1) Jalankan SQL setup di Supabase SQL Editor, lalu (2) Pastikan integrasi Supabase / Environment Variables (
-                        <span className="font-mono font-semibold">SUPABASE_URL</span>,{' '}
-                        <span className="font-mono font-semibold">SUPABASE_SERVICE_ROLE_KEY</span>,{' '}
-                        <span className="font-mono font-semibold">VITE_SUPABASE_URL</span>,{' '}
-                        <span className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</span>) terpasang di hosting lalu Redeploy.
-                      </p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isCloudSupabaseConfigured()
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        Browser SDK: {isCloudSupabaseConfigured() ? 'Aktif' : 'Belum Aktif'}
+                      </span>
+                    </div>
+
+                    <p className="leading-relaxed">
+                      Agar perubahan di Panel Admin dan data pendaftar tersimpan online ke Supabase dan langsung tampil di semua browser/HP orang lain:
+                      <br />
+                      <strong>1.</strong> Buat Bucket Publik &amp; Tabel <span className="font-mono font-semibold">psb_sync_state</span> dengan menyalin &amp; menjalankan SQL Setup di SQL Editor Supabase.
+                      <br />
+                      <strong>2.</strong> Pastikan 4 Environment Variables terpasang di Settings &rarr; Environment Variables pada Vercel/hosting Anda (<span className="font-mono font-semibold">SUPABASE_URL</span>, <span className="font-mono font-semibold">SUPABASE_SERVICE_ROLE_KEY</span>, <span className="font-mono font-semibold">VITE_SUPABASE_URL</span>, <span className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</span>) lalu klik <strong>Redeploy</strong>.
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={diagnosingSupabase}
+                        onClick={async () => {
+                          setDiagnosingSupabase(true);
+                          setBackupNotice(null);
+                          try {
+                            const diag = await diagnoseSupabaseCrossDeviceSync(
+                              passwordInput || DEFAULT_ADMIN_PIN
+                            );
+                            setSupabaseDiagnose(diag);
+                          } finally {
+                            setDiagnosingSupabase(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {diagnosingSupabase ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5 text-[#E5C158]" />
+                        )}
+                        <span>Uji Koneksi &amp; Penulisan Supabase</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={async () => {
@@ -1846,9 +1927,13 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           ].join('\n');
                           try {
                             await navigator.clipboard.writeText(sqlText);
-                            setBackupNotice('Perintah SQL Setup Supabase berhasil disalin! Tempel & jalankan di SQL Editor Supabase Anda.');
+                            setBackupNotice(
+                              'Perintah SQL Setup Supabase berhasil disalin! Tempel & jalankan di SQL Editor Supabase Anda.'
+                            );
                           } catch {
-                            setBackupNotice('Salin SQL gagal otomatis; silakan buat tabel psb_sync_state & bucket publik psb-trubus-iman-2027-2028 di Supabase.');
+                            setBackupNotice(
+                              'Salin SQL gagal otomatis; silakan buat tabel psb_sync_state & bucket publik psb-trubus-iman-2027-2028 di Supabase.'
+                            );
                           }
                         }}
                         className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer"
@@ -1857,7 +1942,29 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                         <span>Salin SQL Setup Tabel &amp; Bucket Supabase</span>
                       </button>
                     </div>
-                  )}
+
+                    {supabaseDiagnose && (
+                      <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200 space-y-1.5">
+                        <div className="font-bold text-stone-800">
+                          {supabaseDiagnose.recommendation}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px]">
+                          <div className="p-1.5 rounded bg-white border border-stone-200">
+                            <span className="font-bold">Jalur Server API:</span>{' '}
+                            {supabaseDiagnose.server.serverEnvConfigured
+                              ? `Env Aktif · Storage ${supabaseDiagnose.server.storageOk ? 'OK' : 'Gagal'} · Tabel ${supabaseDiagnose.server.tableOk ? 'OK' : 'Gagal'}`
+                              : 'Belum terpasang di Environment Variables hosting'}
+                          </div>
+                          <div className="p-1.5 rounded bg-white border border-stone-200">
+                            <span className="font-bold">Jalur Browser Langsung:</span>{' '}
+                            {supabaseDiagnose.browser.clientEnvConfigured
+                              ? `Env Aktif · Storage ${supabaseDiagnose.browser.storageOk ? 'OK' : 'Gagal'} · Tabel ${supabaseDiagnose.browser.tableOk ? 'OK' : 'Gagal'}`
+                              : 'VITE_SUPABASE_URL / ANON_KEY belum aktif di build'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   {backupNotice && (
                     <div className="p-2.5 rounded-lg bg-white border border-[#C59B27] text-xs font-semibold text-[#0B4F32] flex items-center gap-2">

@@ -24,7 +24,9 @@ import {
   fetchCloudVersionsSnapshot,
   pushCloudWaSnapshot,
   fetchCloudWaSnapshot,
-  broadcastCloudLiveSync
+  broadcastCloudLiveSync,
+  testBrowserSupabaseReadWrite,
+  BrowserSupabaseDiagnoseResult
 } from './supabaseStorageService';
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
 
@@ -694,10 +696,31 @@ async function autoBackupConfigToSupabase(config: PSBConfig): Promise<CloudSyncR
 export async function syncFullStateToCloud(overrideConfig?: PSBConfig): Promise<boolean> {
   if (!isCloudSupabaseConfigured()) return false;
   try {
-    const cfg = normalizeConfig(overrideConfig || getLocalConfig());
-    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-    const applicants = getLocalApplicants();
-    const deletedMap = getDeletedApplicantsMap();
+    const localCfg = normalizeConfig(overrideConfig || getLocalConfig());
+    const bucketName = localCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+
+    const [remoteCfg, remoteAppsSnap] = await Promise.all([
+      fetchCloudConfigSnapshot(bucketName).catch(() => null),
+      fetchCloudApplicantsSnapshot(bucketName).catch(() => null)
+    ]);
+
+    const cfg = overrideConfig
+      ? localCfg
+      : normalizeConfig(pickNewerConfig(localCfg, remoteCfg ? normalizeConfig(remoteCfg) : null) || localCfg);
+
+    const deletedMap = {
+      ...getDeletedApplicantsMap(),
+      ...(remoteAppsSnap?.deletedApplicantIds || {})
+    };
+    setDeletedApplicantsMap(deletedMap);
+
+    const applicants = mergeApplicantsNewestWins(
+      getLocalApplicants(),
+      remoteAppsSnap?.applicants || [],
+      deletedMap
+    );
+    setLocalApplicants(applicants);
+
     const waQueue = getLocalWaQueue();
     const versionBundle = getLocalWebVersionBundle();
     const nowIso = new Date().toISOString();
@@ -726,6 +749,76 @@ export async function syncFullStateToCloud(overrideConfig?: PSBConfig): Promise<
   } catch {
     return false;
   }
+}
+
+export interface SupabaseDiagnoseSummary {
+  server: {
+    reachable: boolean;
+    serverEnvConfigured: boolean;
+    hasServiceRoleKey: boolean;
+    storageOk: boolean;
+    tableOk: boolean;
+    storageError?: string;
+    tableError?: string;
+  };
+  browser: BrowserSupabaseDiagnoseResult;
+  overallReady: boolean;
+  recommendation: string;
+}
+
+export async function diagnoseSupabaseCrossDeviceSync(
+  adminPassword = DEFAULT_ADMIN_PIN
+): Promise<SupabaseDiagnoseSummary> {
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+  const [serverRes, browserRes] = await Promise.all([
+    safeApiFetch<{
+      serverEnvConfigured?: boolean;
+      hasServiceRoleKey?: boolean;
+      storageOk?: boolean;
+      tableOk?: boolean;
+      storageError?: string;
+      tableError?: string;
+    }>(`/api/supabase/diagnose?bucket=${encodeURIComponent(bucketName)}`, {
+      headers: getStaffHeaders(adminPassword)
+    }),
+    testBrowserSupabaseReadWrite(bucketName)
+  ]);
+
+  const server = {
+    reachable: Boolean(serverRes.isJson && serverRes.ok),
+    serverEnvConfigured: Boolean(serverRes.data?.serverEnvConfigured),
+    hasServiceRoleKey: Boolean(serverRes.data?.hasServiceRoleKey),
+    storageOk: Boolean(serverRes.data?.storageOk),
+    tableOk: Boolean(serverRes.data?.tableOk),
+    storageError: serverRes.data?.storageError,
+    tableError: serverRes.data?.tableError
+  };
+
+  const serverWritable = server.serverEnvConfigured && (server.storageOk || server.tableOk);
+  const browserWritable = browserRes.clientEnvConfigured && (browserRes.storageOk || browserRes.tableOk);
+  const overallReady = serverWritable || browserWritable;
+
+  let recommendation = '';
+  if (overallReady && (server.storageOk || browserRes.storageOk) && (server.tableOk || browserRes.tableOk)) {
+    recommendation =
+      'Sinkronisasi Supabase Cloud aktif penuh! Setiap pembaruan Admin di browser mana pun otomatis tersimpan online dan langsung tampil di semua perangkat.';
+  } else if (!server.serverEnvConfigured && !browserRes.clientEnvConfigured) {
+    recommendation =
+      server.storageError ||
+      'Environment Variable Supabase (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY) belum diatur atau formatnya belum valid pada hosting (Vercel / server). Perbaiki Environment Variables lalu Redeploy.';
+  } else if (!server.storageOk && !browserRes.storageOk && !server.tableOk && !browserRes.tableOk) {
+    recommendation = `Penulisan ke Supabase belum berhasil (${server.storageError || browserRes.storageError || server.tableError || browserRes.tableError || 'periksa RLS / SQL Setup'}). Salin & jalankan SQL Setup di SQL Editor Supabase Anda.`;
+  } else {
+    recommendation =
+      'Sebagian jalur Supabase sudah aktif. Pastikan SQL Setup (bucket publik & tabel psb_sync_state) sudah dijalankan agar Storage dan tabel sinkronisasi berfungsi penuh.';
+  }
+
+  return {
+    server,
+    browser: browserRes,
+    overallReady,
+    recommendation
+  };
 }
 
 async function safeApiFetch<T = any>(
@@ -893,9 +986,11 @@ export async function updatePSBConfigWithStatus(
     setLocalConfig(finalConfig);
   }
 
-  // Push config + full snapshot directly from browser SDK too when configured
+  // Push config directly from browser SDK too when configured (without clobbering newer applicants)
   const cloudRes = await autoBackupConfigToSupabase(finalConfig);
-  void syncFullStateToCloud(finalConfig);
+  if (isCloudSupabaseConfigured()) {
+    void broadcastCloudLiveSync('config');
+  }
 
   const cloudConfigured = Boolean(
     isCloudSupabaseConfigured() ||
@@ -1999,21 +2094,6 @@ export interface WebVersionBundle {
 
 const BASELINE_WEB_VERSIONS: WebVersionEntry[] = [
   {
-    id: 'rel-2027-13',
-    versionTag: 'v2027.9.3',
-    title: 'Sinkronisasi Penuh Supabase Cloud & Vercel Serverless (v2027.9.3)',
-    category: 'Keamanan & Data',
-    summary:
-      'Versi stabil v2027.9.3 dengan integrasi penuh Supabase Storage + psb_sync_state lintas perangkat dan dukungan penuh Vercel Serverless.',
-    changes: [
-      'Menyatukan sinkronisasi Panel Admin, Pendaftar, Antrean WhatsApp, dan Riwayat Versi Web ke Supabase Cloud.',
-      'Menjaga seluruh data pendaftaran, galeri, dan konfigurasi Admin tetap aman & utuh lintas perangkat.'
-    ],
-    source: 'system_release',
-    recordedAt: '2026-12-05T04:45:00.000Z',
-    recordedBy: 'Sistem Aplikasi PSB'
-  },
-  {
     id: 'rel-2027-12',
     versionTag: 'v2027.9.2',
     title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
@@ -2222,7 +2302,7 @@ export async function fetchWebVersions(
 
   if (cloudVers && Array.isArray(cloudVers.versions) && cloudVers.versions.length > 0) {
     const merged: WebVersionBundle = {
-      currentVersion: cloudVers.currentVersion || cloudVers.versions[0]?.versionTag || 'v2027.9.3',
+      currentVersion: cloudVers.currentVersion || cloudVers.versions[0]?.versionTag || 'v2027.9.2',
       buildFingerprint:
         (apiRes.isJson && apiRes.ok && apiRes.data?.buildFingerprint) ||
         (typeof __PSB_BUILD_FINGERPRINT__ !== 'undefined' ? __PSB_BUILD_FINGERPRINT__ : 'cloud'),
@@ -2303,9 +2383,9 @@ export async function addWebVersionEntry(
 
   // Fallback for static Vercel deployments without Express /api backend
   const bundle = getLocalWebVersionBundle();
-  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.3';
+  const topTag = bundle.versions[0]?.versionTag || 'v2027.9.2';
   const match = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.4';
+  const nextAutoTag = match ? `v${match[1]}.${match[2]}.${Number(match[3]) + 1}` : 'v2027.9.3';
   const cleanChanges = (payload.changes || []).map((c) => c.trim()).filter(Boolean);
   const entry: WebVersionEntry = {
     id: `ver-${Date.now()}`,
@@ -2362,7 +2442,7 @@ export async function deleteWebVersionEntry(
     void syncFullStateToCloud();
     void broadcastCloudLiveSync('versions');
     return {
-      currentVersion: apiRes.data.currentVersion || 'v2027.9.3',
+      currentVersion: apiRes.data.currentVersion || 'v2027.9.2',
       versions: apiRes.data.versions
     };
   }
@@ -2376,7 +2456,7 @@ export async function deleteWebVersionEntry(
     throw new Error('Minimal satu catatan versi harus tetap dipertahankan.');
   }
   const nextVersions = bundle.versions.filter((v) => v.id !== id);
-  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.3';
+  const currentVersion = nextVersions[0]?.versionTag || 'v2027.9.2';
   try {
     localStorage.setItem(
       WEB_VERSIONS_STORAGE_KEY,

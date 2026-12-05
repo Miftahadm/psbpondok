@@ -65,7 +65,18 @@ function isValidAdminPassword(rawPin: unknown): boolean {
   return DEFAULT_ADMIN_PASSCODES.includes(pin);
 }
 const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
-const DEFAULT_SUPABASE_BUCKET = process.env.SUPABASE_BUCKET_NAME || 'psb-trubus-iman-2027-2028';
+const rawBucketEnv = (
+  process.env.SUPABASE_BUCKET_NAME ||
+  process.env.VITE_SUPABASE_BUCKET_NAME ||
+  ''
+)
+  .trim()
+  .toLowerCase()
+  .replace(/[^a-z0-9-_]/g, '-');
+const DEFAULT_SUPABASE_BUCKET =
+  rawBucketEnv.length >= 4 && !/^\d+$/.test(rawBucketEnv)
+    ? rawBucketEnv
+    : 'psb-trubus-iman-2027-2028';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 // Optional external Supabase Client if SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY are set
@@ -422,21 +433,6 @@ const DEFAULT_STORE = {
 };
 
 const APP_RELEASE_HISTORY = [
-  {
-    id: 'rel-2027-13',
-    versionTag: 'v2027.9.3',
-    title: 'Sinkronisasi Penuh Supabase Cloud & Vercel Serverless (v2027.9.3)',
-    category: 'Keamanan & Data',
-    summary:
-      'Versi stabil v2027.9.3 dengan integrasi penuh Supabase Storage + psb_sync_state lintas perangkat dan dukungan penuh Vercel Serverless.',
-    changes: [
-      'Menyatukan sinkronisasi Panel Admin, Pendaftar, Antrean WhatsApp, dan Riwayat Versi Web ke Supabase Cloud.',
-      'Menjaga seluruh data pendaftaran, galeri, dan konfigurasi Admin tetap aman & utuh lintas perangkat.'
-    ],
-    source: 'system_release',
-    recordedAt: '2026-12-05T04:45:00.000Z',
-    recordedBy: 'Sistem Aplikasi PSB'
-  },
   {
     id: 'rel-2027-12',
     versionTag: 'v2027.9.2',
@@ -990,7 +986,7 @@ function migrateStoreAdditive(parsed: any): { store: any; changed: boolean } {
   for (const rel of APP_RELEASE_HISTORY) {
     if (!existingRelIds.has(rel.id)) {
       const seedEntry =
-        rel.id === 'rel-2027-13'
+        rel.id === 'rel-2027-12'
           ? { ...rel, buildFingerprint: SERVER_BUILD_FINGERPRINT }
           : { ...rel };
       parsed.versionHistory.push(seedEntry);
@@ -1131,28 +1127,74 @@ function computeNextExamQueueNumber(applicants: any[]): string {
 
 async function downloadServerRemoteJson(bucketName: string, fileName: string): Promise<any | null> {
   if (!serverSupabase) return null;
-  try {
-    const { data, error } = await serverSupabase.storage.from(bucketName).download(fileName);
-    if (!error && data) {
-      const text = await data.text();
-      return JSON.parse(text);
+  const cleanBucket = String(bucketName || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+
+  const storageTask = (async (): Promise<any | null> => {
+    try {
+      const { data: pubData } = serverSupabase!.storage.from(cleanBucket).getPublicUrl(fileName);
+      if (pubData?.publicUrl) {
+        const sep = pubData.publicUrl.includes('?') ? '&' : '?';
+        const resp = await fetch(`${pubData.publicUrl}${sep}t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (resp.ok) {
+          const parsed = await resp.json();
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      }
+    } catch {
+      // fall through to SDK download
     }
-  } catch {
-    // ignore storage download error
-  }
-  try {
-    const { data, error } = await serverSupabase
-      .from('psb_sync_state')
-      .select('payload')
-      .eq('id', fileName)
-      .maybeSingle();
-    if (!error && data?.payload) {
-      return data.payload;
+    try {
+      const { data, error } = await serverSupabase!.storage.from(cleanBucket).download(fileName);
+      if (!error && data) {
+        const text = await data.text();
+        return JSON.parse(text);
+      }
+    } catch {
+      // ignore storage download error
     }
-  } catch {
-    // optional table may not exist
+    return null;
+  })();
+
+  const tableTask = (async (): Promise<{ data: any; updatedAt?: string } | null> => {
+    try {
+      const { data, error } = await serverSupabase!
+        .from('psb_sync_state')
+        .select('payload, updated_at')
+        .eq('id', fileName)
+        .maybeSingle();
+      if (!error && data?.payload && typeof data.payload === 'object') {
+        return { data: data.payload, updatedAt: data.updated_at };
+      }
+    } catch {
+      // optional table may not exist
+    }
+    return null;
+  })();
+
+  const [storagePayload, tableRow] = await Promise.all([storageTask, tableTask]);
+  if (storagePayload && tableRow?.data) {
+    const sTs = toTimestampMs(
+      storagePayload?.updatedAt ||
+        storagePayload?._meta?.configUpdatedAt ||
+        storagePayload?._meta?.lastSavedAt ||
+        storagePayload?.driveConfig?.lastSyncedAt
+    );
+    const tTs = toTimestampMs(
+      tableRow.data?.updatedAt ||
+        tableRow.data?._meta?.configUpdatedAt ||
+        tableRow.data?._meta?.lastSavedAt ||
+        tableRow.data?.driveConfig?.lastSyncedAt ||
+        tableRow.updatedAt
+    );
+    return tTs > sTs ? tableRow.data : storagePayload;
   }
-  return null;
+  return storagePayload || tableRow?.data || null;
 }
 
 async function uploadServerRemoteJson(
@@ -1291,16 +1333,18 @@ async function pullRemoteSupabaseIfNewer(force = false): Promise<void> {
       .toLowerCase()
       .replace(/[^a-z0-9-_]/g, '-');
 
-    const [remoteCfg, remoteAppsSnap] = await Promise.all([
+    const [remoteCfg, remoteAppsSnap, remoteVersSnap, remoteWaSnap] = await Promise.all([
       downloadServerRemoteJson(bucketName, CLOUD_CONFIG_SNAPSHOT_NAME),
-      downloadServerRemoteJson(bucketName, CLOUD_APPLICANTS_SNAPSHOT_NAME)
+      downloadServerRemoteJson(bucketName, CLOUD_APPLICANTS_SNAPSHOT_NAME),
+      downloadServerRemoteJson(bucketName, CLOUD_VERSIONS_SNAPSHOT_NAME),
+      downloadServerRemoteJson(bucketName, CLOUD_WA_SNAPSHOT_NAME)
     ]);
 
     let dirty = false;
 
     if (remoteCfg && remoteCfg.institutionName) {
       const localCfgTs = toTimestampMs(store.config?.updatedAt || store._meta?.configUpdatedAt);
-      const remoteCfgTs = toTimestampMs(remoteCfg.updatedAt);
+      const remoteCfgTs = toTimestampMs(remoteCfg.updatedAt || remoteCfg.driveConfig?.lastSyncedAt);
       if (remoteCfgTs > localCfgTs) {
         store.config = {
           ...store.config,
@@ -1308,7 +1352,7 @@ async function pullRemoteSupabaseIfNewer(force = false): Promise<void> {
         };
         store._meta = {
           ...(store._meta || {}),
-          configUpdatedAt: remoteCfg.updatedAt
+          configUpdatedAt: remoteCfg.updatedAt || remoteCfg.driveConfig?.lastSyncedAt
         };
         dirty = true;
       }
@@ -1358,6 +1402,45 @@ async function pullRemoteSupabaseIfNewer(force = false): Promise<void> {
           ...(store._meta || {}),
           deletedApplicantIds: mergedDeletes
         };
+        dirty = true;
+      }
+    }
+
+    if (remoteVersSnap && Array.isArray(remoteVersSnap.versions) && remoteVersSnap.versions.length > 0) {
+      const existingIds = new Set((store.versionHistory || []).map((v: any) => v?.id));
+      let addedVer = false;
+      for (const rv of remoteVersSnap.versions) {
+        if (rv?.id && !existingIds.has(rv.id)) {
+          store.versionHistory.push(rv);
+          existingIds.add(rv.id);
+          addedVer = true;
+        }
+      }
+      if (addedVer) {
+        store.versionHistory.sort(
+          (a: any, b: any) =>
+            new Date(b.recordedAt || 0).getTime() - new Date(a.recordedAt || 0).getTime()
+        );
+        dirty = true;
+      }
+    }
+
+    if (remoteWaSnap && Array.isArray(remoteWaSnap.waQueue) && remoteWaSnap.waQueue.length > 0) {
+      const existingWa = new Map<string, any>();
+      for (const q of store.waQueue || []) {
+        if (q?.id) existingWa.set(q.id, q);
+      }
+      let waChanged = false;
+      for (const rq of remoteWaSnap.waQueue) {
+        if (!rq?.id) continue;
+        const cur = existingWa.get(rq.id);
+        if (!cur || toTimestampMs(rq.sentAt || rq.createdAt) > toTimestampMs(cur.sentAt || cur.createdAt)) {
+          existingWa.set(rq.id, rq);
+          waChanged = true;
+        }
+      }
+      if (waChanged) {
+        store.waQueue = Array.from(existingWa.values());
         dirty = true;
       }
     }
@@ -2725,6 +2808,120 @@ async function startServer() {
       adminEmail: SUPABASE_ADMIN_EMAIL,
       bucketName: cleanBucket,
       files
+    });
+  });
+
+  app.get('/api/supabase/diagnose', async (req, res) => {
+    if (!verifyAdminHeader(req)) {
+      return res.status(403).json({ error: 'Akses ditolak.' });
+    }
+    const bucketName = String(req.query.bucket || DEFAULT_SUPABASE_BUCKET)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-');
+
+    const urlTrimmed = sbUrl.trim();
+    const keyTrimmed = sbKey.trim();
+    const hasUrl = Boolean(urlTrimmed);
+    const urlValidFormat = Boolean(
+      urlTrimmed && urlTrimmed.startsWith('https://') && !urlTrimmed.includes('your-project-id')
+    );
+    const hasKey = Boolean(keyTrimmed);
+    const keyLooksValid = Boolean(
+      keyTrimmed &&
+        !keyTrimmed.includes('your-supabase') &&
+        (keyTrimmed.startsWith('eyJ') || keyTrimmed.startsWith('sb_') || keyTrimmed.length > 30)
+    );
+
+    if (!serverSupabase || !urlValidFormat || !keyLooksValid) {
+      const missingHints: string[] = [];
+      if (!hasUrl || !urlValidFormat) {
+        missingHints.push('SUPABASE_URL harus diisi URL proyek Supabase (https://xxxx.supabase.co)');
+      }
+      if (!hasKey || !keyLooksValid) {
+        missingHints.push(
+          'SUPABASE_SERVICE_ROLE_KEY atau VITE_SUPABASE_ANON_KEY belum diisi API Key Supabase yang valid (diawali eyJ... atau sb_...)'
+        );
+      }
+      const errMsg =
+        missingHints.join('; ') ||
+        'Environment Variable SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY (atau SUPABASE_ANON_KEY) belum diatur di server/hosting.';
+      return res.json({
+        serverEnvConfigured: false,
+        hasUrl,
+        urlValidFormat,
+        hasKey,
+        keyLooksValid,
+        hasServiceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+        bucketName,
+        storageOk: false,
+        tableOk: false,
+        storageError: errMsg,
+        tableError: errMsg
+      });
+    }
+
+    const probePayload = { ok: true, checkedAt: new Date().toISOString() };
+    let storageOk = false;
+    let storageError: string | undefined;
+    let tableOk = false;
+    let tableError: string | undefined;
+
+    try {
+      const buffer = Buffer.from(JSON.stringify(probePayload), 'utf-8');
+      let { error } = await serverSupabase.storage.from(bucketName).upload('_health.json', buffer, {
+        contentType: 'application/json',
+        cacheControl: '0',
+        upsert: true
+      });
+      if (error && /bucket.*not.*found|not found/i.test(error.message || '')) {
+        try {
+          await serverSupabase.storage.createBucket(bucketName, { public: true });
+          const retry = await serverSupabase.storage
+            .from(bucketName)
+            .upload('_health.json', buffer, {
+              contentType: 'application/json',
+              cacheControl: '0',
+              upsert: true
+            });
+          error = retry.error;
+        } catch {
+          // keep original error
+        }
+      }
+      if (!error) storageOk = true;
+      else storageError = error.message;
+    } catch (err: any) {
+      storageError = err?.message || 'Storage error';
+    }
+
+    try {
+      const { error } = await serverSupabase.from('psb_sync_state').upsert(
+        {
+          id: '_health_probe',
+          payload: probePayload,
+          updated_at: probePayload.checkedAt
+        },
+        { onConflict: 'id' }
+      );
+      if (!error) tableOk = true;
+      else tableError = error.message;
+    } catch (err: any) {
+      tableError = err?.message || 'Table error';
+    }
+
+    return res.json({
+      serverEnvConfigured: true,
+      hasUrl,
+      urlValidFormat,
+      hasKey,
+      keyLooksValid,
+      hasServiceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      bucketName,
+      storageOk,
+      tableOk,
+      storageError,
+      tableError
     });
   });
 

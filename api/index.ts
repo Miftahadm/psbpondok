@@ -4,14 +4,18 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 const DEFAULT_ADMIN_PASSCODES = ['2011', '2022'];
 const SUPABASE_ADMIN_EMAIL = process.env.SUPABASE_ADMIN_EMAIL || 'kaizura01@gmail.com';
-const DEFAULT_SUPABASE_BUCKET = (
+const rawBucketEnv = (
   process.env.SUPABASE_BUCKET_NAME ||
   process.env.VITE_SUPABASE_BUCKET_NAME ||
-  'psb-trubus-iman-2027-2028'
+  ''
 )
   .trim()
   .toLowerCase()
   .replace(/[^a-z0-9-_]/g, '-');
+const DEFAULT_SUPABASE_BUCKET =
+  rawBucketEnv.length >= 4 && !/^\d+$/.test(rawBucketEnv)
+    ? rawBucketEnv
+    : 'psb-trubus-iman-2027-2028';
 
 const CLOUD_CONFIG_SNAPSHOT = 'PSB_Trubus_Iman_Config_Snapshot.json';
 const CLOUD_APPLICANTS_SNAPSHOT = 'PSB_Trubus_Iman_Applicants_Snapshot.json';
@@ -333,21 +337,6 @@ const DEFAULT_CONFIG = {
 
 const BASELINE_VERSIONS = [
   {
-    id: 'rel-2027-13',
-    versionTag: 'v2027.9.3',
-    title: 'Sinkronisasi Penuh Supabase Cloud & Vercel Serverless (v2027.9.3)',
-    category: 'Keamanan & Data',
-    summary:
-      'Versi stabil v2027.9.3 dengan integrasi penuh Supabase Storage + psb_sync_state lintas perangkat dan dukungan penuh Vercel Serverless.',
-    changes: [
-      'Menyatukan sinkronisasi Panel Admin, Pendaftar, Antrean WhatsApp, dan Riwayat Versi Web ke Supabase Cloud.',
-      'Menjaga seluruh data pendaftaran, galeri, dan konfigurasi Admin tetap aman & utuh lintas perangkat.'
-    ],
-    source: 'system_release',
-    recordedAt: '2026-12-05T04:45:00.000Z',
-    recordedBy: 'Sistem Aplikasi PSB'
-  },
-  {
     id: 'rel-2027-12',
     versionTag: 'v2027.9.2',
     title: 'Dukungan Serverless API Vercel + Supabase Cloud Lintas Perangkat',
@@ -400,9 +389,30 @@ function extractTs(obj: any, fallbackIso?: string): number {
 
 async function readSupabaseJson<T = any>(fileName: string, bucket = DEFAULT_SUPABASE_BUCKET): Promise<T | null> {
   if (!serverSupabase) return null;
+  const cleanBucket = String(bucket || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+
   const storageTask = (async (): Promise<T | null> => {
     try {
-      const { data, error } = await serverSupabase!.storage.from(bucket).download(fileName);
+      const { data: pubData } = serverSupabase!.storage.from(cleanBucket).getPublicUrl(fileName);
+      if (pubData?.publicUrl) {
+        const sep = pubData.publicUrl.includes('?') ? '&' : '?';
+        const resp = await fetch(`${pubData.publicUrl}${sep}t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (resp.ok) {
+          const parsed = (await resp.json()) as T;
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      }
+    } catch {
+      // fall through to SDK download
+    }
+    try {
+      const { data, error } = await serverSupabase!.storage.from(cleanBucket).download(fileName);
       if (!error && data) {
         const text = await data.text();
         return JSON.parse(text) as T;
@@ -600,7 +610,7 @@ router.get('/config', async (_req, res) => {
       totalApplicants: applicants.length,
       totalWaQueue: Array.isArray(storeSnap?.waQueue) ? storeSnap.waQueue.length : 0,
       appliedMigrationsCount: 5,
-      currentWebVersion: versions[0]?.versionTag || 'v2027.9.3',
+      currentWebVersion: versions[0]?.versionTag || 'v2027.9.2',
       totalVersionLogs: versions.length
     }
   });
@@ -901,7 +911,7 @@ router.get('/admin/versions', async (req, res) => {
   const snap = await readSupabaseJson(CLOUD_VERSIONS_SNAPSHOT);
   const versions = Array.isArray(snap?.versions) ? snap.versions : BASELINE_VERSIONS;
   res.json({
-    currentVersion: versions[0]?.versionTag || 'v2027.9.3',
+    currentVersion: versions[0]?.versionTag || 'v2027.9.2',
     buildFingerprint: 'vercel-cloud',
     schemaVersion: 4,
     versions
@@ -920,9 +930,9 @@ router.post('/admin/versions', async (req, res) => {
   const existingVersions: any[] = Array.isArray(snap?.versions)
     ? [...snap.versions]
     : [...BASELINE_VERSIONS];
-  const topTag = String(existingVersions[0]?.versionTag || 'v2027.9.3');
+  const topTag = String(existingVersions[0]?.versionTag || 'v2027.9.2');
   const m = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
-  const autoTag = m ? `v${m[1]}.${m[2]}.${Number(m[3]) + 1}` : 'v2027.9.4';
+  const autoTag = m ? `v${m[1]}.${m[2]}.${Number(m[3]) + 1}` : 'v2027.9.3';
   const cleanChanges = Array.isArray(changes)
     ? changes.map((c: any) => String(c || '').trim()).filter(Boolean)
     : [];
@@ -964,11 +974,11 @@ router.delete('/admin/versions/:id', async (req, res) => {
   const nextVersions = list.filter((v) => v.id !== req.params.id);
   await writeSupabaseJson(CLOUD_VERSIONS_SNAPSHOT, {
     updatedAt: new Date().toISOString(),
-    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.3',
+    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.2',
     versions: nextVersions
   });
   res.json({
-    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.3',
+    currentVersion: nextVersions[0]?.versionTag || 'v2027.9.2',
     versions: nextVersions
   });
 });
@@ -993,7 +1003,7 @@ router.get('/admin/backup/meta', async (req, res) => {
       totalApplicants: Array.isArray(appsSnap?.applicants) ? appsSnap.applicants.length : 0,
       totalWaQueue: Array.isArray(waSnap?.waQueue) ? waSnap.waQueue.length : 0,
       appliedMigrationsCount: 5,
-      currentWebVersion: versions[0]?.versionTag || 'v2027.9.3',
+      currentWebVersion: versions[0]?.versionTag || 'v2027.9.2',
       totalVersionLogs: versions.length
     }
   });
@@ -1073,6 +1083,118 @@ router.post('/supabase/storage/upload', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Gagal mengunggah berkas ke Supabase.' });
   }
+});
+
+router.get('/supabase/diagnose', async (req, res) => {
+  if (!verifyAdminHeader(req)) {
+    return res.status(403).json({ error: 'Akses ditolak.' });
+  }
+  const bucketName = String(req.query.bucket || DEFAULT_SUPABASE_BUCKET)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-');
+
+  const urlTrimmed = sbUrl.trim();
+  const keyTrimmed = sbKey.trim();
+  const hasUrl = Boolean(urlTrimmed);
+  const urlValidFormat = Boolean(
+    urlTrimmed && urlTrimmed.startsWith('https://') && !urlTrimmed.includes('your-project-id')
+  );
+  const hasKey = Boolean(keyTrimmed);
+  const keyLooksValid = Boolean(
+    keyTrimmed &&
+      !keyTrimmed.includes('your-supabase') &&
+      (keyTrimmed.startsWith('eyJ') || keyTrimmed.startsWith('sb_') || keyTrimmed.length > 30)
+  );
+
+  if (!serverSupabase || !urlValidFormat || !keyLooksValid) {
+    const missingHints: string[] = [];
+    if (!hasUrl || !urlValidFormat) {
+      missingHints.push('SUPABASE_URL harus diisi URL proyek Supabase (https://xxxx.supabase.co)');
+    }
+    if (!hasKey || !keyLooksValid) {
+      missingHints.push(
+        'SUPABASE_SERVICE_ROLE_KEY atau VITE_SUPABASE_ANON_KEY belum diisi API Key Supabase yang valid (diawali eyJ... atau sb_...)'
+      );
+    }
+    const errMsg =
+      missingHints.join('; ') ||
+      'Environment Variable SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY (atau SUPABASE_ANON_KEY) belum diatur di Vercel / server.';
+    return res.json({
+      serverEnvConfigured: false,
+      hasUrl,
+      urlValidFormat,
+      hasKey,
+      keyLooksValid,
+      hasServiceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      bucketName,
+      storageOk: false,
+      tableOk: false,
+      storageError: errMsg,
+      tableError: errMsg
+    });
+  }
+
+  const probePayload = { ok: true, checkedAt: new Date().toISOString() };
+  let storageOk = false;
+  let storageError: string | undefined;
+  let tableOk = false;
+  let tableError: string | undefined;
+
+  try {
+    const buffer = Buffer.from(JSON.stringify(probePayload), 'utf-8');
+    let { error } = await serverSupabase.storage.from(bucketName).upload('_health.json', buffer, {
+      contentType: 'application/json',
+      cacheControl: '0',
+      upsert: true
+    });
+    if (error && /bucket.*not.*found|not found/i.test(error.message || '')) {
+      try {
+        await serverSupabase.storage.createBucket(bucketName, { public: true });
+        const retry = await serverSupabase.storage.from(bucketName).upload('_health.json', buffer, {
+          contentType: 'application/json',
+          cacheControl: '0',
+          upsert: true
+        });
+        error = retry.error;
+      } catch {
+        // keep original error
+      }
+    }
+    if (!error) storageOk = true;
+    else storageError = error.message;
+  } catch (err: any) {
+    storageError = err?.message || 'Storage error';
+  }
+
+  try {
+    const { error } = await serverSupabase.from('psb_sync_state').upsert(
+      {
+        id: '_health_probe',
+        payload: probePayload,
+        updated_at: probePayload.checkedAt
+      },
+      { onConflict: 'id' }
+    );
+    if (!error) tableOk = true;
+    else tableError = error.message;
+  } catch (err: any) {
+    tableError = err?.message || 'Table error';
+  }
+
+  return res.json({
+    serverEnvConfigured: true,
+    hasUrl,
+    urlValidFormat,
+    hasKey,
+    keyLooksValid,
+    hasServiceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    bucketName,
+    storageOk,
+    tableOk,
+    storageError,
+    tableError
+  });
 });
 
 app.use('/api', router);

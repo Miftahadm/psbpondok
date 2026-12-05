@@ -1013,7 +1013,7 @@ export async function pushCloudVersionsSnapshot(
   if (!supabaseClient) return false;
   const payload: CloudVersionsPayload = {
     updatedAt: new Date().toISOString(),
-    currentVersion: versions[0]?.versionTag || 'v2027.9.3',
+    currentVersion: versions[0]?.versionTag || 'v2027.9.2',
     versions
   };
   const ok = await uploadCloudJsonObject(CLOUD_VERSIONS_SNAPSHOT_FILE, payload, bucketName);
@@ -1038,7 +1038,7 @@ export async function fetchCloudVersionsSnapshot(
   if (storeSnap && Array.isArray(storeSnap.versionHistory)) {
     return {
       updatedAt: storeSnap._meta?.lastSavedAt || new Date().toISOString(),
-      currentVersion: storeSnap.versionHistory[0]?.versionTag || 'v2027.9.3',
+      currentVersion: storeSnap.versionHistory[0]?.versionTag || 'v2027.9.2',
       versions: storeSnap.versionHistory
     };
   }
@@ -1130,4 +1130,90 @@ export function subscribeToCloudLiveSync(
     return () => {};
   }
 }
+
+export interface BrowserSupabaseDiagnoseResult {
+  clientEnvConfigured: boolean;
+  bucketName: string;
+  storageOk: boolean;
+  tableOk: boolean;
+  storageError?: string;
+  tableError?: string;
+}
+
+export async function testBrowserSupabaseReadWrite(
+  bucketName = DEFAULT_SUPABASE_BUCKET
+): Promise<BrowserSupabaseDiagnoseResult> {
+  const cleanBucket = normalizeBucketName(bucketName);
+  if (!supabaseClient) {
+    return {
+      clientEnvConfigured: false,
+      bucketName: cleanBucket,
+      storageOk: false,
+      tableOk: false,
+      storageError:
+        'VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum terpasang pada build frontend.',
+      tableError:
+        'VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum terpasang pada build frontend.'
+    };
+  }
+
+  const probePayload = { ok: true, source: 'browser', checkedAt: new Date().toISOString() };
+  let storageOk = false;
+  let storageError: string | undefined;
+  let tableOk = false;
+  let tableError: string | undefined;
+
+  try {
+    const blob = new Blob([JSON.stringify(probePayload)], { type: 'application/json' });
+    let { error } = await supabaseClient.storage.from(cleanBucket).upload('_health_browser.json', blob, {
+      contentType: 'application/json',
+      cacheControl: '0',
+      upsert: true
+    });
+    if (error && /bucket.*not.*found|not found/i.test(error.message || '')) {
+      try {
+        await supabaseClient.storage.createBucket(cleanBucket, { public: true });
+        const retry = await supabaseClient.storage
+          .from(cleanBucket)
+          .upload('_health_browser.json', blob, {
+            contentType: 'application/json',
+            cacheControl: '0',
+            upsert: true
+          });
+        error = retry.error;
+      } catch {
+        // keep original error
+      }
+    }
+    if (!error) storageOk = true;
+    else storageError = error.message;
+  } catch (err: any) {
+    storageError = err?.message || 'Storage browser error';
+  }
+
+  try {
+    const { error } = await supabaseClient.from('psb_sync_state').upsert(
+      {
+        id: '_health_probe_browser',
+        payload: probePayload,
+        updated_at: probePayload.checkedAt
+      },
+      { onConflict: 'id' }
+    );
+    if (!error) tableOk = true;
+    else tableError = error.message;
+  } catch (err: any) {
+    tableError = err?.message || 'Table browser error';
+  }
+
+  return {
+    clientEnvConfigured: true,
+    bucketName: cleanBucket,
+    storageOk,
+    tableOk,
+    storageError,
+    tableError
+  };
+}
+
 
