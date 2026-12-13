@@ -100,6 +100,7 @@ import {
 import {
   downloadGraduationLetterPdf,
   downloadAgreementStatementPdf,
+  downloadCompleteDossierPdf,
   downloadBothRegistrationJpegs,
   buildGraduationWhatsAppUrl,
   downloadBulkApplicantsExcel,
@@ -217,13 +218,53 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     nisn: '',
     gender: 'Putra' as 'Putra' | 'Putri',
     level: 'MTs',
+    targetClass: '',
     birthPlace: '',
     birthDate: '',
     parentName: '',
     whatsapp: '',
     email: '',
     address: '',
+    city: '',
+    province: '',
     previousSchool: '',
+    previousSchoolNpsn: '',
+    previousSchoolAddress: '',
+    fatherName: '',
+    fatherBirthPlace: '',
+    fatherBirthDate: '',
+    fatherProfession: '',
+    fatherEducation: '',
+    fatherIncome: '',
+    motherName: '',
+    motherBirthPlace: '',
+    motherBirthDate: '',
+    motherProfession: '',
+    motherEducation: '',
+    motherIncome: '',
+    organization: 'Tidak Ada',
+    angketTujuan: '',
+    angketKemauan: '',
+    angketPernahPondok: '',
+    angketPernahUjian: '',
+    angketSaudara: '',
+    angketPenanggungJawab: '',
+    angketPenyakitDahulu: '',
+    angketPenyakitMenular: '',
+    angketBelumDiterima: '',
+    healthPenyakitTertentu: 'Tidak',
+    healthRawatInap: 'Tidak',
+    healthRawatInapKapan: '-',
+    healthDiagnosa: '-',
+    healthOperasi: 'Tidak',
+    healthAlergi: 'Tidak',
+    healthKulit: 'Tidak',
+    healthEpilepsi: 'Tidak',
+    healthPengobatan: 'Tidak',
+    healthObatRutin: 'Tidak',
+    healthRiwayatMenular: 'Tidak',
+    healthPenyakitBawaan: 'Tidak',
+    healthGigi: 'Tidak',
     bsiVaNumber: ''
   });
   const [savingSantri, setSavingSantri] = useState(false);
@@ -921,13 +962,53 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       nisn: '',
       gender: 'Putra',
       level: currentFormConfig.availableLevels[0] || 'MTs',
+      targetClass: '',
       birthPlace: '',
       birthDate: '',
       parentName: '',
       whatsapp: '',
       email: '',
       address: '',
+      city: '',
+      province: '',
       previousSchool: '',
+      previousSchoolNpsn: '',
+      previousSchoolAddress: '',
+      fatherName: '',
+      fatherBirthPlace: '',
+      fatherBirthDate: '',
+      fatherProfession: '',
+      fatherEducation: '',
+      fatherIncome: '',
+      motherName: '',
+      motherBirthPlace: '',
+      motherBirthDate: '',
+      motherProfession: '',
+      motherEducation: '',
+      motherIncome: '',
+      organization: 'Tidak Ada',
+      angketTujuan: '',
+      angketKemauan: '',
+      angketPernahPondok: '',
+      angketPernahUjian: '',
+      angketSaudara: '',
+      angketPenanggungJawab: 'ORANG TUA KANDUNG',
+      angketPenyakitDahulu: '',
+      angketPenyakitMenular: '',
+      angketBelumDiterima: '',
+      healthPenyakitTertentu: 'Tidak',
+      healthRawatInap: 'Tidak',
+      healthRawatInapKapan: '-',
+      healthDiagnosa: '-',
+      healthOperasi: 'Tidak',
+      healthAlergi: 'Tidak',
+      healthKulit: 'Tidak',
+      healthEpilepsi: 'Tidak',
+      healthPengobatan: 'Tidak',
+      healthObatRutin: 'Tidak',
+      healthRiwayatMenular: 'Tidak',
+      healthPenyakitBawaan: 'Tidak',
+      healthGigi: 'Tidak',
       bsiVaNumber: `90012027${nextNum}`
     });
     setShowSantriForm(true);
@@ -941,13 +1022,53 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       nisn: applicant.nisn,
       gender: applicant.gender,
       level: applicant.level,
+      targetClass: applicant.targetClass || '',
       birthPlace: applicant.birthPlace,
       birthDate: applicant.birthDate,
       parentName: applicant.parentName,
       whatsapp: applicant.whatsapp,
       email: applicant.email,
       address: applicant.address,
+      city: applicant.city || '',
+      province: applicant.province || '',
       previousSchool: applicant.previousSchool,
+      previousSchoolNpsn: applicant.previousSchoolNpsn || '',
+      previousSchoolAddress: applicant.previousSchoolAddress || '',
+      fatherName: applicant.fatherName || '',
+      fatherBirthPlace: applicant.fatherBirthPlace || '',
+      fatherBirthDate: applicant.fatherBirthDate || '',
+      fatherProfession: applicant.fatherProfession || '',
+      fatherEducation: applicant.fatherEducation || '',
+      fatherIncome: applicant.fatherIncome || '',
+      motherName: applicant.motherName || '',
+      motherBirthPlace: applicant.motherBirthPlace || '',
+      motherBirthDate: applicant.motherBirthDate || '',
+      motherProfession: applicant.motherProfession || '',
+      motherEducation: applicant.motherEducation || '',
+      motherIncome: applicant.motherIncome || '',
+      organization: applicant.organization || 'Tidak Ada',
+      angketTujuan: applicant.angketTujuan || '',
+      angketKemauan: applicant.angketKemauan || '',
+      angketPernahPondok: applicant.angketPernahPondok || '',
+      angketPernahUjian: applicant.angketPernahUjian || '',
+      angketSaudara: applicant.angketSaudara || '',
+      angketPenanggungJawab: applicant.angketPenanggungJawab || 'ORANG TUA KANDUNG',
+      angketPenyakitDahulu: applicant.angketPenyakitDahulu || '',
+      angketPenyakitMenular: applicant.angketPenyakitMenular || '',
+      angketBelumDiterima: applicant.angketBelumDiterima || '',
+      healthPenyakitTertentu: applicant.healthPenyakitTertentu || 'Tidak',
+      healthRawatInap: applicant.healthRawatInap || 'Tidak',
+      healthRawatInapKapan: applicant.healthRawatInapKapan || '-',
+      healthDiagnosa: applicant.healthDiagnosa || '-',
+      healthOperasi: applicant.healthOperasi || 'Tidak',
+      healthAlergi: applicant.healthAlergi || 'Tidak',
+      healthKulit: applicant.healthKulit || 'Tidak',
+      healthEpilepsi: applicant.healthEpilepsi || 'Tidak',
+      healthPengobatan: applicant.healthPengobatan || 'Tidak',
+      healthObatRutin: applicant.healthObatRutin || 'Tidak',
+      healthRiwayatMenular: applicant.healthRiwayatMenular || 'Tidak',
+      healthPenyakitBawaan: applicant.healthPenyakitBawaan || 'Tidak',
+      healthGigi: applicant.healthGigi || 'Tidak',
       bsiVaNumber: applicant.bsiVaNumber || '900120270001'
     });
     setShowSantriForm(true);
@@ -984,6 +1105,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setBusyActionId(`pdf-${applicant.id}`);
     try {
       await downloadGraduationLetterPdf(applicant, draftConfig);
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleDownloadCompleteFormPdfAction = async (applicant: SantriApplicant) => {
+    setBusyActionId(`form-pdf-${applicant.id}`);
+    try {
+      await downloadCompleteDossierPdf(applicant, draftConfig);
     } finally {
       setBusyActionId(null);
     }
@@ -3795,6 +3925,85 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-mono bg-white"
                         />
                       </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Kelas yang Dituju
+                        </label>
+                        <input
+                          type="text"
+                          value={santriForm.targetClass}
+                          onChange={(e) =>
+                            setSantriForm({ ...santriForm, targetClass: e.target.value })
+                          }
+                          placeholder={`Contoh: KELAS 7 ${santriForm.level}`}
+                          className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Kota / Kabupaten
+                        </label>
+                        <input
+                          type="text"
+                          value={santriForm.city}
+                          onChange={(e) =>
+                            setSantriForm({ ...santriForm, city: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Provinsi
+                        </label>
+                        <input
+                          type="text"
+                          value={santriForm.province}
+                          onChange={(e) =>
+                            setSantriForm({ ...santriForm, province: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Nama Ayah
+                        </label>
+                        <input
+                          type="text"
+                          value={santriForm.fatherName}
+                          onChange={(e) =>
+                            setSantriForm({ ...santriForm, fatherName: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Nama Ibu
+                        </label>
+                        <input
+                          type="text"
+                          value={santriForm.motherName}
+                          onChange={(e) =>
+                            setSantriForm({ ...santriForm, motherName: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          NPSN Sekolah Asal
+                        </label>
+                        <input
+                          type="text"
+                          value={santriForm.previousSchoolNpsn}
+                          onChange={(e) =>
+                            setSantriForm({ ...santriForm, previousSchoolNpsn: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-xl border border-gray-300 text-xs bg-white"
+                        />
+                      </div>
                       <div className="sm:col-span-3">
                         <label className="block text-[11px] font-bold text-gray-700 mb-1">
                           Alamat Domisili
@@ -4213,6 +4422,22 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                                   </div>
                                 ) : (
                                   <div className="flex flex-wrap items-center justify-center gap-1 min-w-[210px]">
+                                    {/* Tombol Formulir PDF: Unduh Dossier Lengkap 9 Halaman */}
+                                    <button
+                                      type="button"
+                                      disabled={busyActionId === `form-pdf-${applicant.id}`}
+                                      onClick={() => handleDownloadCompleteFormPdfAction(applicant)}
+                                      title="Unduh PDF Formulir Pendaftaran Lengkap & Lampiran Berkas (9 Halaman)"
+                                      className="px-2 py-1 rounded-lg bg-[#06301E] hover:bg-[#0B4F32] text-[#E5C158] border border-[#C59B27] text-[10px] font-extrabold flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                                    >
+                                      {busyActionId === `form-pdf-${applicant.id}` ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <FileDown className="w-3 h-3" />
+                                      )}
+                                      <span>Formulir PDF</span>
+                                    </button>
+
                                     {/* Tombol PDF: Unduh Surat Kelulusan Resmi PDF + Foto + Data */}
                                     <button
                                       type="button"

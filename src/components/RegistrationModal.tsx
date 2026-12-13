@@ -54,6 +54,7 @@ import {
   downloadEntranceTestCardJpeg,
   downloadGraduationLetterPdf,
   downloadAgreementStatementPdf,
+  downloadCompleteDossierPdf,
   PONDOK_ADM_BSI_NUMBER,
   PONDOK_ADM_BSI_HOLDER
 } from '../services/documentGeneratorService';
@@ -181,13 +182,60 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [nisn, setNisn] = useState('');
   const [gender, setGender] = useState<'Putra' | 'Putri'>('Putra');
   const [level, setLevel] = useState<string>(activeLevels[0] || 'MTs');
+  const [targetClass, setTargetClass] = useState('');
   const [birthPlace, setBirthPlace] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [parentName, setParentName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [previousSchool, setPreviousSchool] = useState('');
+  const [previousSchoolNpsn, setPreviousSchoolNpsn] = useState('');
+  const [previousSchoolAddress, setPreviousSchoolAddress] = useState('');
   const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [province, setProvince] = useState('');
+
+  // Data Diri Orang Tua & Organisasi
+  const [fatherName, setFatherName] = useState('');
+  const [fatherBirthPlace, setFatherBirthPlace] = useState('');
+  const [fatherBirthDate, setFatherBirthDate] = useState('');
+  const [fatherProfession, setFatherProfession] = useState('');
+  const [fatherEducation, setFatherEducation] = useState('');
+  const [fatherIncome, setFatherIncome] = useState('');
+  const [motherName, setMotherName] = useState('');
+  const [motherBirthPlace, setMotherBirthPlace] = useState('');
+  const [motherBirthDate, setMotherBirthDate] = useState('');
+  const [motherProfession, setMotherProfession] = useState('');
+  const [motherEducation, setMotherEducation] = useState('');
+  const [motherIncome, setMotherIncome] = useState('');
+  const [organization, setOrganization] = useState('Tidak Ada');
+
+  // Angket Data Tambahan (Rows 34-42)
+  const [angketTujuan, setAngketTujuan] = useState('');
+  const [angketKemauan, setAngketKemauan] = useState('');
+  const [angketPernahPondok, setAngketPernahPondok] = useState('');
+  const [angketPernahUjian, setAngketPernahUjian] = useState('');
+  const [angketSaudara, setAngketSaudara] = useState('');
+  const [angketPenanggungJawab, setAngketPenanggungJawab] = useState('ORANG TUA KANDUNG');
+  const [angketPenyakitDahulu, setAngketPenyakitDahulu] = useState('');
+  const [angketPenyakitMenular, setAngketPenyakitMenular] = useState('');
+  const [angketBelumDiterima, setAngketBelumDiterima] = useState('');
+
+  // Formulir Kesehatan (Rows 43, 47, 48, 49, 50, 53, 54, 55, 59, 61, 63, 64, 65)
+  const [healthPenyakitTertentu, setHealthPenyakitTertentu] = useState('Tidak');
+  const [healthRawatInap, setHealthRawatInap] = useState('Tidak');
+  const [healthRawatInapKapan, setHealthRawatInapKapan] = useState('-');
+  const [healthDiagnosa, setHealthDiagnosa] = useState('-');
+  const [healthOperasi, setHealthOperasi] = useState('Tidak');
+  const [healthAlergi, setHealthAlergi] = useState('Tidak');
+  const [healthKulit, setHealthKulit] = useState('Tidak');
+  const [healthEpilepsi, setHealthEpilepsi] = useState('Tidak');
+  const [healthPengobatan, setHealthPengobatan] = useState('Tidak');
+  const [healthObatRutin, setHealthObatRutin] = useState('Tidak');
+  const [healthRiwayatMenular, setHealthRiwayatMenular] = useState('Tidak');
+  const [healthPenyakitBawaan, setHealthPenyakitBawaan] = useState('Tidak');
+  const [healthGigi, setHealthGigi] = useState('Tidak');
+
   const [documents, setDocuments] = useState<UploadedDocumentMeta[]>([]);
   const [agreementAccepted, setAgreementAccepted] = useState(false);
 
@@ -341,13 +389,57 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setNisn(app.nisn);
     setGender(app.gender);
     setLevel(app.level);
+    setTargetClass(app.targetClass || '');
     setBirthPlace(app.birthPlace);
     setBirthDate(app.birthDate);
     setParentName(app.parentName);
     setWhatsapp(app.whatsapp);
     setEmail(app.email);
     setPreviousSchool(app.previousSchool);
+    setPreviousSchoolNpsn(app.previousSchoolNpsn || '');
+    setPreviousSchoolAddress(app.previousSchoolAddress || '');
     setAddress(app.address);
+    setCity(app.city || '');
+    setProvince(app.province || '');
+
+    setFatherName(app.fatherName || '');
+    setFatherBirthPlace(app.fatherBirthPlace || '');
+    setFatherBirthDate(app.fatherBirthDate || '');
+    setFatherProfession(app.fatherProfession || '');
+    setFatherEducation(app.fatherEducation || '');
+    setFatherIncome(app.fatherIncome || '');
+    setMotherName(app.motherName || '');
+    setMotherBirthPlace(app.motherBirthPlace || '');
+    setMotherBirthDate(app.motherBirthDate || '');
+    setMotherProfession(app.motherProfession || '');
+    setMotherEducation(app.motherEducation || '');
+    setMotherIncome(app.motherIncome || '');
+    setOrganization(app.organization || 'Tidak Ada');
+
+    setAngketTujuan(app.angketTujuan || '');
+    setAngketKemauan(app.angketKemauan || '');
+    setAngketPernahPondok(app.angketPernahPondok || '');
+    setAngketPernahUjian(app.angketPernahUjian || '');
+    setAngketSaudara(app.angketSaudara || '');
+    setAngketPenanggungJawab(app.angketPenanggungJawab || 'ORANG TUA KANDUNG');
+    setAngketPenyakitDahulu(app.angketPenyakitDahulu || '');
+    setAngketPenyakitMenular(app.angketPenyakitMenular || '');
+    setAngketBelumDiterima(app.angketBelumDiterima || '');
+
+    setHealthPenyakitTertentu(app.healthPenyakitTertentu || 'Tidak');
+    setHealthRawatInap(app.healthRawatInap || 'Tidak');
+    setHealthRawatInapKapan(app.healthRawatInapKapan || '-');
+    setHealthDiagnosa(app.healthDiagnosa || '-');
+    setHealthOperasi(app.healthOperasi || 'Tidak');
+    setHealthAlergi(app.healthAlergi || 'Tidak');
+    setHealthKulit(app.healthKulit || 'Tidak');
+    setHealthEpilepsi(app.healthEpilepsi || 'Tidak');
+    setHealthPengobatan(app.healthPengobatan || 'Tidak');
+    setHealthObatRutin(app.healthObatRutin || 'Tidak');
+    setHealthRiwayatMenular(app.healthRiwayatMenular || 'Tidak');
+    setHealthPenyakitBawaan(app.healthPenyakitBawaan || 'Tidak');
+    setHealthGigi(app.healthGigi || 'Tidak');
+
     setDocuments(app.documents || []);
     setAgreementAccepted(Boolean(app.agreementAccepted));
   };
@@ -603,19 +695,61 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
     try {
       const agreedTimestamp = agreementAccepted ? new Date().toISOString() : undefined;
+      const effectiveParentName =
+        parentName.trim() || fatherName.trim() || motherName.trim();
       const payload = {
         fullName,
         nik,
         nisn,
         gender,
         level,
+        targetClass: targetClass.trim() || undefined,
         birthPlace,
         birthDate,
-        parentName,
+        parentName: effectiveParentName,
         whatsapp,
         email,
         previousSchool,
+        previousSchoolNpsn: previousSchoolNpsn.trim() || undefined,
+        previousSchoolAddress: previousSchoolAddress.trim() || undefined,
         address,
+        city: city.trim() || undefined,
+        province: province.trim() || undefined,
+        fatherName: fatherName.trim() || undefined,
+        fatherBirthPlace: fatherBirthPlace.trim() || undefined,
+        fatherBirthDate: fatherBirthDate.trim() || undefined,
+        fatherProfession: fatherProfession.trim() || undefined,
+        fatherEducation: fatherEducation.trim() || undefined,
+        fatherIncome: fatherIncome.trim() || undefined,
+        motherName: motherName.trim() || undefined,
+        motherBirthPlace: motherBirthPlace.trim() || undefined,
+        motherBirthDate: motherBirthDate.trim() || undefined,
+        motherProfession: motherProfession.trim() || undefined,
+        motherEducation: motherEducation.trim() || undefined,
+        motherIncome: motherIncome.trim() || undefined,
+        organization: organization.trim() || undefined,
+        angketTujuan: angketTujuan.trim() || undefined,
+        angketKemauan: angketKemauan.trim() || undefined,
+        angketPernahPondok: angketPernahPondok.trim() || undefined,
+        angketPernahUjian: angketPernahUjian.trim() || undefined,
+        angketSaudara: angketSaudara.trim() || undefined,
+        angketPenanggungJawab: angketPenanggungJawab.trim() || undefined,
+        angketPenyakitDahulu: angketPenyakitDahulu.trim() || undefined,
+        angketPenyakitMenular: angketPenyakitMenular.trim() || undefined,
+        angketBelumDiterima: angketBelumDiterima.trim() || undefined,
+        healthPenyakitTertentu,
+        healthRawatInap,
+        healthRawatInapKapan: healthRawatInap === 'Ya' ? healthRawatInapKapan : '-',
+        healthDiagnosa: healthRawatInap === 'Ya' ? healthDiagnosa : '-',
+        healthOperasi,
+        healthAlergi,
+        healthKulit,
+        healthEpilepsi,
+        healthPengobatan,
+        healthObatRutin,
+        healthRiwayatMenular,
+        healthPenyakitBawaan,
+        healthGigi,
         documents,
         agreementAccepted: agreementEnabled ? agreementAccepted : false,
         agreementAcceptedAt: agreedTimestamp,
@@ -627,7 +761,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         ? await updateSantriApplicant(foundApplicant.id, payload)
         : await registerSantriApplicant(payload);
 
-      // Always sync JSON dossier to Supabase Storage (kaizura01@gmail.com)
+      // Always sync JSON dossier to Supabase Storage
       try {
         const bucket = await ensureSupabaseBucket(driveFolderName);
         const dossierFile = await uploadApplicantDossierToSupabase(savedApplicant, bucket.name);
@@ -643,9 +777,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       onApplicantSaved(savedApplicant);
 
       // Automatically generate and download:
-      // 1) File JPEG Pertama: Formulir Resmi Pendaftaran + Foto Santri + Tautan Berkas
-      // 2) File JPEG Kedua: Kartu Tes Masuk + Foto Santri
+      // 1) File PDF Formulir Pendaftaran Lengkap + Lampiran Berkas
+      // 2) File JPEG Formulir Resmi & Kartu Tes Masuk
       // 3) File PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri
+      try {
+        await downloadCompleteDossierPdf(savedApplicant, config);
+      } catch (dossierPdfErr) {
+        console.warn('Auto Dossier PDF download warning:', dossierPdfErr);
+      }
+
       try {
         const jpegs = await downloadBothRegistrationJpegs(savedApplicant, config);
         setGeneratedJpegs(jpegs);
@@ -970,6 +1110,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                           Unduh Dokumen Resmi Pendaftaran & Kelulusan:
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => downloadCompleteDossierPdf(foundApplicant, config)}
+                            className="px-3 py-1.5 rounded-lg bg-[#06301E] hover:bg-[#0B4F32] text-[#E5C158] text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-[#C59B27]"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>PDF Formulir Lengkap</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => downloadRegistrationFormJpeg(foundApplicant, config)}
@@ -1676,13 +1824,14 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     Alhamdulillah, Data Pendaftaran Tersimpan &amp; Dokumen Resmi Otomatis Diunduh!
                   </h3>
                   <p className="text-xs sm:text-sm text-stone-600">
-                    Sistem secara otomatis telah mengunduh <strong>(1) File JPEG Formulir Resmi Pendaftaran</strong>,{' '}
-                    <strong>(2) File JPEG Kartu Tes Masuk PSB</strong>
+                    Sistem secara otomatis telah mengunduh <strong>PDF Formulir Pendaftaran Lengkap &amp; Lampiran</strong>,{' '}
+                    <strong>File JPEG Formulir Resmi</strong>, dan{' '}
+                    <strong>File JPEG Kartu Tes Masuk PSB</strong>
                     {registeredResult.agreementAccepted && (
                       <>
                         , serta{' '}
                         <strong>
-                          (3) File PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri
+                          File PDF Surat Pernyataan Resmi Kesediaan Menyerahkan Pendidikan Santri
                         </strong>
                       </>
                     )}
@@ -1770,8 +1919,16 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </div>
               )}
 
-              {/* Action Buttons to Re-Download File 1 JPEG, File 2 JPEG & PDF Surat Pernyataan */}
+              {/* Action Buttons to Re-Download Complete PDF, File 1 JPEG, File 2 JPEG & PDF Surat Pernyataan */}
               <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => downloadCompleteDossierPdf(registeredResult, config)}
+                  className="px-4 py-2.5 rounded-xl bg-[#06301E] hover:bg-[#0B4F32] text-[#E5C158] text-xs font-extrabold flex items-center gap-2 shadow-sm border border-[#C59B27] cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>Unduh PDF Formulir Lengkap + Lampiran Berkas</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => downloadRegistrationFormJpeg(registeredResult, config)}
@@ -2058,6 +2215,18 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
+                        Kelas yang Dituju
+                      </label>
+                      <input
+                        type="text"
+                        value={targetClass}
+                        onChange={(e) => setTargetClass(e.target.value)}
+                        placeholder={`Contoh: KELAS 7 ${level}`}
+                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">
                         Tempat Lahir *
                       </label>
                       <input
@@ -2081,9 +2250,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                       />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        Sekolah Asal *
+                        NPSN Sekolah Asal
+                      </label>
+                      <input
+                        type="text"
+                        value={previousSchoolNpsn}
+                        onChange={(e) => setPreviousSchoolNpsn(e.target.value)}
+                        placeholder="8 digit NPSN sekolah asal"
+                        className="w-full px-3.5 py-2 text-sm font-mono-tabular rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">
+                        Nama Sekolah Asal *
                       </label>
                       <input
                         type="text"
@@ -2094,25 +2275,74 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">
+                        Alamat Sekolah Asal
+                      </label>
+                      <input
+                        type="text"
+                        value={previousSchoolAddress}
+                        onChange={(e) => setPreviousSchoolAddress(e.target.value)}
+                        placeholder="Jalan, Kecamatan, Kabupaten/Kota sekolah asal"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">
+                        Kota / Kabupaten Domisili
+                      </label>
+                      <input
+                        type="text"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="Contoh: KABUPATEN PASER"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">
+                        Provinsi Domisili
+                      </label>
+                      <input
+                        type="text"
+                        value={province}
+                        onChange={(e) => setProvince(e.target.value)}
+                        placeholder="Contoh: KALIMANTAN TIMUR"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">
+                        Alamat Lengkap Domisili *
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="Jalan, RT/RW, Desa/Kelurahan, Kecamatan, Kabupaten/Kota, Provinsi"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Data Wali Santri */}
+                {/* Data Orang Tua / Wali */}
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-[#0B4F32] border-b border-stone-200 pb-2">
-                    B. Data Orang Tua / Wali & Kontak Notifikasi
+                    B. Data Diri Orang Tua / Wali &amp; Kontak Notifikasi
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        Nama Orang Tua / Wali *
+                        Nama Orang Tua / Wali Utama *
                       </label>
                       <input
                         type="text"
                         required
                         value={parentName}
                         onChange={(e) => setParentName(e.target.value)}
-                        placeholder="Nama Ayah / Ibu / Wali"
+                        placeholder="Nama Ayah / Ibu / Wali penanggung jawab"
                         className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                       />
                     </div>
@@ -2131,7 +2361,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        Alamat E-mail
+                        Alamat E-mail Aktif
                       </label>
                       <input
                         type="email"
@@ -2141,19 +2371,184 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                         className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
                       />
                     </div>
-                    <div className="sm:col-span-3">
-                      <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        Alamat Lengkap Domisili *
-                      </label>
-                      <textarea
-                        rows={2}
-                        required
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="Jalan, RT/RW, Desa/Kelurahan, Kecamatan, Kabupaten/Kota"
-                        className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
-                      />
+                  </div>
+
+                  {/* Sub-kartu Data Ayah & Ibu (Baris 17-29 PDF) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+                      <div className="text-xs font-extrabold text-[#0B4F32] border-b border-stone-200 pb-1.5">
+                        Identitas Ayah Kandung
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        <div className="sm:col-span-2">
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Nama Lengkap Ayah
+                          </label>
+                          <input
+                            type="text"
+                            value={fatherName}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFatherName(val);
+                              if (!parentName.trim()) setParentName(val);
+                            }}
+                            placeholder="Nama lengkap sesuai KTP/KK"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Tempat Lahir Ayah
+                          </label>
+                          <input
+                            type="text"
+                            value={fatherBirthPlace}
+                            onChange={(e) => setFatherBirthPlace(e.target.value)}
+                            placeholder="Kota/Kabupaten"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Tanggal Lahir Ayah
+                          </label>
+                          <input
+                            type="date"
+                            value={fatherBirthDate}
+                            onChange={(e) => setFatherBirthDate(e.target.value)}
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Profesi Ayah
+                          </label>
+                          <input
+                            type="text"
+                            value={fatherProfession}
+                            onChange={(e) => setFatherProfession(e.target.value)}
+                            placeholder="Contoh: GURU / WIRASWASTA"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Pendidikan Terakhir Ayah
+                          </label>
+                          <input
+                            type="text"
+                            value={fatherEducation}
+                            onChange={(e) => setFatherEducation(e.target.value)}
+                            placeholder="Contoh: SMA / S1/D4 / S2"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Penghasilan Ayah Per Bulan
+                          </label>
+                          <input
+                            type="text"
+                            value={fatherIncome}
+                            onChange={(e) => setFatherIncome(e.target.value)}
+                            placeholder="Contoh: 1.000.000 - 5.000.000"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                      </div>
                     </div>
+
+                    <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+                      <div className="text-xs font-extrabold text-[#0B4F32] border-b border-stone-200 pb-1.5">
+                        Identitas Ibu Kandung
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        <div className="sm:col-span-2">
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Nama Lengkap Ibu
+                          </label>
+                          <input
+                            type="text"
+                            value={motherName}
+                            onChange={(e) => setMotherName(e.target.value)}
+                            placeholder="Nama lengkap sesuai KTP/KK"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Tempat Lahir Ibu
+                          </label>
+                          <input
+                            type="text"
+                            value={motherBirthPlace}
+                            onChange={(e) => setMotherBirthPlace(e.target.value)}
+                            placeholder="Kota/Kabupaten"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Tanggal Lahir Ibu
+                          </label>
+                          <input
+                            type="date"
+                            value={motherBirthDate}
+                            onChange={(e) => setMotherBirthDate(e.target.value)}
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Profesi Ibu
+                          </label>
+                          <input
+                            type="text"
+                            value={motherProfession}
+                            onChange={(e) => setMotherProfession(e.target.value)}
+                            placeholder="Contoh: GURU / IRT"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Pendidikan Terakhir Ibu
+                          </label>
+                          <input
+                            type="text"
+                            value={motherEducation}
+                            onChange={(e) => setMotherEducation(e.target.value)}
+                            placeholder="Contoh: SMA / S1/D4 / S2"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block font-semibold text-stone-700 mb-1">
+                            Penghasilan Ibu Per Bulan
+                          </label>
+                          <input
+                            type="text"
+                            value={motherIncome}
+                            onChange={(e) => setMotherIncome(e.target.value)}
+                            placeholder="Contoh: 1.000.000 - 5.000.000 atau -"
+                            className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Organisasi Masyarakat yang Diikuti Orang Tua
+                    </label>
+                    <input
+                      type="text"
+                      value={organization}
+                      onChange={(e) => setOrganization(e.target.value)}
+                      placeholder="Contoh: Tidak Ada / NU / Muhammadiyah"
+                      className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 focus:outline-none focus:border-[#0B4F32]"
+                    />
                   </div>
                 </div>
 
@@ -2173,6 +2568,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       const existingDoc = documents.find((d) => d.docType === item.docType);
                       const isUploading = uploadingDocType === item.docType;
                       const isPasFoto = Boolean(item.isPasFoto || item.docType === 'foto');
+                      const isRaporDoc =
+                        item.docType === 'rapor' || item.docType === 'rapor_sekolah';
+                      const existingRapor2 = isRaporDoc
+                        ? documents.find((d) => d.docType === 'rapor_2')
+                        : undefined;
+                      const isUploadingRapor2 = uploadingDocType === 'rapor_2';
 
                       return (
                         <div
@@ -2284,9 +2685,360 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                               )}
                             </div>
                           )}
+
+                          {/* Optional 2nd Rapor/Tahfidz sheet slot matching Page 9 (2/2) of PDF */}
+                          {isRaporDoc && (
+                            <div className="mt-2.5 pt-2.5 border-t border-dashed border-stone-300 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-stone-700">
+                                  Foto Rapor Lembar 2 (Opsional · Lampiran 2/2 PDF)
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setStudioModalState({
+                                        isOpen: true,
+                                        docType: 'rapor_2',
+                                        docLabel: 'Rapor Sekolah Formal Terakhir (2/2)',
+                                        mode: 'camera',
+                                        initialFile: null
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-[#0B4F32] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Camera className="w-3 h-3 text-[#E5C158]" />
+                                    <span>Kamera (2/2)</span>
+                                  </button>
+                                  <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-white border border-stone-300 hover:border-[#0B4F32] text-[11px] font-semibold text-[#0B4F32] flex items-center gap-1">
+                                    {isUploadingRapor2 ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Upload className="w-3 h-3" />
+                                    )}
+                                    <span>{existingRapor2 ? 'Ganti (2/2)' : 'Pilih File (2/2)'}</span>
+                                    <input
+                                      type="file"
+                                      accept=".jpg,.jpeg,.png,.pdf"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        handleFileChange(
+                                          'rapor_2',
+                                          'Rapor Sekolah Formal Terakhir (2/2)',
+                                          e.target.files
+                                        );
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                              {existingRapor2 && (
+                                <div className="text-[11px] font-medium text-[#0B4F32] truncate">
+                                  ✓ {existingRapor2.fileName} (
+                                  {Math.round(existingRapor2.fileSize / 1024)} KB)
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
+                  </div>
+
+                  {/* Angket Data Tambahan (Baris 34-42 PDF) */}
+                  <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+                    <h4 className="text-xs sm:text-sm font-extrabold text-[#0B4F32] border-b border-stone-200 pb-2">
+                      D. Angket Data Tambahan Calon Santri (Pondok Pesantren Trubus Iman)
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="sm:col-span-2">
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          34. Apa tujuan ananda belajar di Pondok Pesantren Trubus Iman?
+                        </label>
+                        <input
+                          type="text"
+                          value={angketTujuan}
+                          onChange={(e) => setAngketTujuan(e.target.value)}
+                          placeholder="Contoh: Memperdalam Al-Qur'an, ibadah, dan akhlak islami"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          35. Atas kemauan siapa ananda berkeinginan belajar di pondok?
+                        </label>
+                        <input
+                          type="text"
+                          value={angketKemauan}
+                          onChange={(e) => setAngketKemauan(e.target.value)}
+                          placeholder="Contoh: Kemauan sendiri dan pengarahan orang tua"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          36. Pernah belajar di pondok pesantren sebelumnya? (Jika pernah, sebutkan)
+                        </label>
+                        <input
+                          type="text"
+                          value={angketPernahPondok}
+                          onChange={(e) => setAngketPernahPondok(e.target.value)}
+                          placeholder="Contoh: Belum Pernah / Nama Pondok"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          37. Pernah mengikuti ujian masuk Pondok Pesantren Trubus Iman sebelumnya?
+                        </label>
+                        <input
+                          type="text"
+                          value={angketPernahUjian}
+                          onChange={(e) => setAngketPernahUjian(e.target.value)}
+                          placeholder="Contoh: Belum Pernah / Tahun ..."
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          38. Saudara/i yang sedang/pernah menempuh pendidikan di Trubus Iman
+                        </label>
+                        <input
+                          type="text"
+                          value={angketSaudara}
+                          onChange={(e) => setAngketSaudara(e.target.value)}
+                          placeholder="Nama / Hubungan / Kelas atau Alumni tahun (atau Tidak Ada)"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          39. Penanggung jawab biaya pendidikan ananda
+                        </label>
+                        <input
+                          type="text"
+                          value={angketPenanggungJawab}
+                          onChange={(e) => setAngketPenanggungJawab(e.target.value)}
+                          placeholder="Contoh: ORANG TUA KANDUNG"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          40. Penyakit yang pernah diderita / dikeluhkan sekarang
+                        </label>
+                        <input
+                          type="text"
+                          value={angketPenyakitDahulu}
+                          onChange={(e) => setAngketPenyakitDahulu(e.target.value)}
+                          placeholder="Contoh: - / Tidak ada keluhan"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          41. Riwayat penyakit menular yang pernah diderita
+                        </label>
+                        <input
+                          type="text"
+                          value={angketPenyakitMenular}
+                          onChange={(e) => setAngketPenyakitMenular(e.target.value)}
+                          placeholder="Contoh: Tidak Ada / Campak"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          42. Rencana apabila belum diterima pada ujian masuk tahun ini
+                        </label>
+                        <input
+                          type="text"
+                          value={angketBelumDiterima}
+                          onChange={(e) => setAngketBelumDiterima(e.target.value)}
+                          placeholder="Contoh: Melanjutkan di lembaga pendidikan lain / mendaftar tahun depan"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white focus:outline-none focus:border-[#0B4F32]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Formulir Kesehatan Calon Santri (Baris 43-65 PDF) */}
+                  <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+                    <h4 className="text-xs sm:text-sm font-extrabold text-[#0B4F32] border-b border-stone-200 pb-2">
+                      E. Formulir Riwayat Kesehatan Calon Santri
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          43. Riwayat penyakit tertentu?
+                        </label>
+                        <select
+                          value={healthPenyakitTertentu}
+                          onChange={(e) => setHealthPenyakitTertentu(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          47. Pernah menjalani rawat inap?
+                        </label>
+                        <select
+                          value={healthRawatInap}
+                          onChange={(e) => setHealthRawatInap(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          48. Jika Ya, kapan dirawat inap?
+                        </label>
+                        <input
+                          type="text"
+                          disabled={healthRawatInap !== 'Ya'}
+                          value={healthRawatInap === 'Ya' ? healthRawatInapKapan : '-'}
+                          onChange={(e) => setHealthRawatInapKapan(e.target.value)}
+                          placeholder="Contoh: TAHUN 2024"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white disabled:bg-stone-100 disabled:text-stone-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          49. Apa diagnosa rawat inapnya?
+                        </label>
+                        <input
+                          type="text"
+                          disabled={healthRawatInap !== 'Ya'}
+                          value={healthRawatInap === 'Ya' ? healthDiagnosa : '-'}
+                          onChange={(e) => setHealthDiagnosa(e.target.value)}
+                          placeholder="Contoh: DEMAM / DBD"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white disabled:bg-stone-100 disabled:text-stone-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          50. Pernah menjalani operasi?
+                        </label>
+                        <select
+                          value={healthOperasi}
+                          onChange={(e) => setHealthOperasi(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          53. Alergi benda/makanan (gatal, asma)?
+                        </label>
+                        <select
+                          value={healthAlergi}
+                          onChange={(e) => setHealthAlergi(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          54. Permasalahan pada kulit?
+                        </label>
+                        <select
+                          value={healthKulit}
+                          onChange={(e) => setHealthKulit(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          55. Mengidap epilepsi / ayan?
+                        </label>
+                        <select
+                          value={healthEpilepsi}
+                          onChange={(e) => setHealthEpilepsi(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          59. Sedang dalam masa pengobatan?
+                        </label>
+                        <select
+                          value={healthPengobatan}
+                          onChange={(e) => setHealthPengobatan(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          61. Obat rutin yang dikonsumsi?
+                        </label>
+                        <select
+                          value={healthObatRutin}
+                          onChange={(e) => setHealthObatRutin(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          63. Riwayat penyakit menular tertentu?
+                        </label>
+                        <select
+                          value={healthRiwayatMenular}
+                          onChange={(e) => setHealthRiwayatMenular(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          64. Penyakit bawaan (jantung, asma, dll)?
+                        </label>
+                        <select
+                          value={healthPenyakitBawaan}
+                          onChange={(e) => setHealthPenyakitBawaan(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-stone-700 mb-1">
+                          65. Masalah kesehatan gigi &amp; mulut?
+                        </label>
+                        <select
+                          value={healthGigi}
+                          onChange={(e) => setHealthGigi(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white"
+                        >
+                          <option value="Tidak">Tidak</option>
+                          <option value="Ya">Ya</option>
+                        </select>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Formulir Digital Pernyataan Persetujuan Kesediaan Belajar di Pondok Pesantren Trubus Iman (Auto-Download PDF Saat Kirim) */}
@@ -2340,7 +3092,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   )}
                 </div>
 
-                {/* Section D: Tombol "adm. PSB 300" (Bukti Transfer Rp 300.000 ke BSI 7177124359 a.n. Pondok Pesantren Trubus Iman) */}
+                {/* Section F: Tombol "adm. PSB 300" (Bukti Transfer Rp 300.000 ke BSI 7177124359 a.n. Pondok Pesantren Trubus Iman) */}
                 {(() => {
                   const transferDoc = documents.find((d) => d.docType === 'bukti_transfer_adm');
                   const isUploadingAdm = uploadingDocType === 'bukti_transfer_adm';
@@ -2351,7 +3103,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     <div className="space-y-3">
                       <div className="border-b border-stone-200 pb-2">
                         <h3 className="text-sm font-bold text-[#0B4F32]">
-                          D. Biaya Administrasi PSB (Rp 300.000) & Nomor Urut Tes / Ujian Masuk
+                          F. Biaya Administrasi PSB (Rp 300.000) & Nomor Urut Tes / Ujian Masuk
                         </h3>
                         <p className="text-xs text-stone-500">
                           Transfer biaya administrasi pendaftaran sebesar <strong>Rp 300.000</strong>{' '}

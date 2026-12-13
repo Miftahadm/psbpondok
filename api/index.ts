@@ -1282,13 +1282,53 @@ router.post('/applicants', async (req, res) => {
     nisn: payload.nisn || '-',
     gender: targetGender,
     level: targetLevel,
+    targetClass: payload.targetClass || '',
     birthPlace: payload.birthPlace || '',
     birthDate: payload.birthDate || '',
-    parentName: payload.parentName || '',
+    parentName: payload.parentName || payload.fatherName || '',
     whatsapp: payload.whatsapp,
     email: payload.email || '',
     address: payload.address || '',
+    city: payload.city || '',
+    province: payload.province || '',
     previousSchool: payload.previousSchool || '',
+    previousSchoolNpsn: payload.previousSchoolNpsn || '',
+    previousSchoolAddress: payload.previousSchoolAddress || '',
+    fatherName: payload.fatherName || '',
+    fatherBirthPlace: payload.fatherBirthPlace || '',
+    fatherBirthDate: payload.fatherBirthDate || '',
+    fatherProfession: payload.fatherProfession || '',
+    fatherEducation: payload.fatherEducation || '',
+    fatherIncome: payload.fatherIncome || '',
+    motherName: payload.motherName || '',
+    motherBirthPlace: payload.motherBirthPlace || '',
+    motherBirthDate: payload.motherBirthDate || '',
+    motherProfession: payload.motherProfession || '',
+    motherEducation: payload.motherEducation || '',
+    motherIncome: payload.motherIncome || '',
+    organization: payload.organization || 'Tidak Ada',
+    angketTujuan: payload.angketTujuan || '',
+    angketKemauan: payload.angketKemauan || '',
+    angketPernahPondok: payload.angketPernahPondok || '',
+    angketPernahUjian: payload.angketPernahUjian || '',
+    angketSaudara: payload.angketSaudara || '',
+    angketPenanggungJawab: payload.angketPenanggungJawab || '',
+    angketPenyakitDahulu: payload.angketPenyakitDahulu || '',
+    angketPenyakitMenular: payload.angketPenyakitMenular || '',
+    angketBelumDiterima: payload.angketBelumDiterima || '',
+    healthPenyakitTertentu: payload.healthPenyakitTertentu || 'Tidak',
+    healthRawatInap: payload.healthRawatInap || 'Tidak',
+    healthRawatInapKapan: payload.healthRawatInapKapan || '',
+    healthDiagnosa: payload.healthDiagnosa || '',
+    healthOperasi: payload.healthOperasi || 'Tidak',
+    healthAlergi: payload.healthAlergi || 'Tidak',
+    healthKulit: payload.healthKulit || 'Tidak',
+    healthEpilepsi: payload.healthEpilepsi || 'Tidak',
+    healthPengobatan: payload.healthPengobatan || 'Tidak',
+    healthObatRutin: payload.healthObatRutin || 'Tidak',
+    healthRiwayatMenular: payload.healthRiwayatMenular || 'Tidak',
+    healthPenyakitBawaan: payload.healthPenyakitBawaan || 'Tidak',
+    healthGigi: payload.healthGigi || 'Tidak',
     bsiVaNumber: payload.bsiVaNumber || `90012027${padded}`,
     examQueueNumber:
       payload.examQueueNumber ||
@@ -1530,15 +1570,121 @@ router.put('/applicants/:id', async (req, res) => {
     nisn: canEditBiodata ? (updates.nisn ?? existing.nisn) : existing.nisn,
     gender: canEditBiodata ? (updates.gender ?? existing.gender) : existing.gender,
     level: canEditBiodata ? (updates.level ?? existing.level) : existing.level,
+    targetClass: canEditBiodata ? (updates.targetClass ?? existing.targetClass) : existing.targetClass,
     birthPlace: canEditBiodata ? (updates.birthPlace ?? existing.birthPlace) : existing.birthPlace,
     birthDate: canEditBiodata ? (updates.birthDate ?? existing.birthDate) : existing.birthDate,
     parentName: canEditBiodata ? (updates.parentName ?? existing.parentName) : existing.parentName,
     whatsapp: canEditBiodata ? (updates.whatsapp ?? existing.whatsapp) : existing.whatsapp,
     email: canEditBiodata ? (updates.email ?? existing.email) : existing.email,
     address: canEditBiodata ? (updates.address ?? existing.address) : existing.address,
+    city: canEditBiodata ? (updates.city ?? existing.city) : existing.city,
+    province: canEditBiodata ? (updates.province ?? existing.province) : existing.province,
     previousSchool: canEditBiodata
       ? (updates.previousSchool ?? existing.previousSchool)
       : existing.previousSchool,
+    previousSchoolNpsn: canEditBiodata
+      ? (updates.previousSchoolNpsn ?? existing.previousSchoolNpsn)
+      : existing.previousSchoolNpsn,
+    previousSchoolAddress: canEditBiodata
+      ? (updates.previousSchoolAddress ?? existing.previousSchoolAddress)
+      : existing.previousSchoolAddress,
+    fatherName: canEditBiodata ? (updates.fatherName ?? existing.fatherName) : existing.fatherName,
+    fatherBirthPlace: canEditBiodata
+      ? (updates.fatherBirthPlace ?? existing.fatherBirthPlace)
+      : existing.fatherBirthPlace,
+    fatherBirthDate: canEditBiodata
+      ? (updates.fatherBirthDate ?? existing.fatherBirthDate)
+      : existing.fatherBirthDate,
+    fatherProfession: canEditBiodata
+      ? (updates.fatherProfession ?? existing.fatherProfession)
+      : existing.fatherProfession,
+    fatherEducation: canEditBiodata
+      ? (updates.fatherEducation ?? existing.fatherEducation)
+      : existing.fatherEducation,
+    fatherIncome: canEditBiodata
+      ? (updates.fatherIncome ?? existing.fatherIncome)
+      : existing.fatherIncome,
+    motherName: canEditBiodata ? (updates.motherName ?? existing.motherName) : existing.motherName,
+    motherBirthPlace: canEditBiodata
+      ? (updates.motherBirthPlace ?? existing.motherBirthPlace)
+      : existing.motherBirthPlace,
+    motherBirthDate: canEditBiodata
+      ? (updates.motherBirthDate ?? existing.motherBirthDate)
+      : existing.motherBirthDate,
+    motherProfession: canEditBiodata
+      ? (updates.motherProfession ?? existing.motherProfession)
+      : existing.motherProfession,
+    motherEducation: canEditBiodata
+      ? (updates.motherEducation ?? existing.motherEducation)
+      : existing.motherEducation,
+    motherIncome: canEditBiodata
+      ? (updates.motherIncome ?? existing.motherIncome)
+      : existing.motherIncome,
+    organization: canEditBiodata
+      ? (updates.organization ?? existing.organization)
+      : existing.organization,
+    angketTujuan: canEditBiodata
+      ? (updates.angketTujuan ?? existing.angketTujuan)
+      : existing.angketTujuan,
+    angketKemauan: canEditBiodata
+      ? (updates.angketKemauan ?? existing.angketKemauan)
+      : existing.angketKemauan,
+    angketPernahPondok: canEditBiodata
+      ? (updates.angketPernahPondok ?? existing.angketPernahPondok)
+      : existing.angketPernahPondok,
+    angketPernahUjian: canEditBiodata
+      ? (updates.angketPernahUjian ?? existing.angketPernahUjian)
+      : existing.angketPernahUjian,
+    angketSaudara: canEditBiodata
+      ? (updates.angketSaudara ?? existing.angketSaudara)
+      : existing.angketSaudara,
+    angketPenanggungJawab: canEditBiodata
+      ? (updates.angketPenanggungJawab ?? existing.angketPenanggungJawab)
+      : existing.angketPenanggungJawab,
+    angketPenyakitDahulu: canEditBiodata
+      ? (updates.angketPenyakitDahulu ?? existing.angketPenyakitDahulu)
+      : existing.angketPenyakitDahulu,
+    angketPenyakitMenular: canEditBiodata
+      ? (updates.angketPenyakitMenular ?? existing.angketPenyakitMenular)
+      : existing.angketPenyakitMenular,
+    angketBelumDiterima: canEditBiodata
+      ? (updates.angketBelumDiterima ?? existing.angketBelumDiterima)
+      : existing.angketBelumDiterima,
+    healthPenyakitTertentu: canEditBiodata
+      ? (updates.healthPenyakitTertentu ?? existing.healthPenyakitTertentu)
+      : existing.healthPenyakitTertentu,
+    healthRawatInap: canEditBiodata
+      ? (updates.healthRawatInap ?? existing.healthRawatInap)
+      : existing.healthRawatInap,
+    healthRawatInapKapan: canEditBiodata
+      ? (updates.healthRawatInapKapan ?? existing.healthRawatInapKapan)
+      : existing.healthRawatInapKapan,
+    healthDiagnosa: canEditBiodata
+      ? (updates.healthDiagnosa ?? existing.healthDiagnosa)
+      : existing.healthDiagnosa,
+    healthOperasi: canEditBiodata
+      ? (updates.healthOperasi ?? existing.healthOperasi)
+      : existing.healthOperasi,
+    healthAlergi: canEditBiodata
+      ? (updates.healthAlergi ?? existing.healthAlergi)
+      : existing.healthAlergi,
+    healthKulit: canEditBiodata ? (updates.healthKulit ?? existing.healthKulit) : existing.healthKulit,
+    healthEpilepsi: canEditBiodata
+      ? (updates.healthEpilepsi ?? existing.healthEpilepsi)
+      : existing.healthEpilepsi,
+    healthPengobatan: canEditBiodata
+      ? (updates.healthPengobatan ?? existing.healthPengobatan)
+      : existing.healthPengobatan,
+    healthObatRutin: canEditBiodata
+      ? (updates.healthObatRutin ?? existing.healthObatRutin)
+      : existing.healthObatRutin,
+    healthRiwayatMenular: canEditBiodata
+      ? (updates.healthRiwayatMenular ?? existing.healthRiwayatMenular)
+      : existing.healthRiwayatMenular,
+    healthPenyakitBawaan: canEditBiodata
+      ? (updates.healthPenyakitBawaan ?? existing.healthPenyakitBawaan)
+      : existing.healthPenyakitBawaan,
+    healthGigi: canEditBiodata ? (updates.healthGigi ?? existing.healthGigi) : existing.healthGigi,
     bsiVaNumber:
       canEditBiodata || canEditPayment
         ? (updates.bsiVaNumber ?? existing.bsiVaNumber)

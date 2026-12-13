@@ -189,64 +189,20 @@
       "folderName": "psb-trubus-iman-2027-2028",
       "connectedAdminEmail": "kaizura01@gmail.com",
       "lastSyncedAt": ""
-    },
-    "quotaConfig": {
-      "enabled": true,
-      "autoLockWhenFull": true,
-      "activeWaveId": "gelombang-1",
-      "waves": [
-        {
-          "id": "gelombang-1",
-          "name": "Gelombang 1 (Reguler)",
-          "startDate": "2027-01-04",
-          "endDate": "2027-02-28",
-          "isActive": true,
-          "description": "Pengambilan & penyerahan formulir TA 2027–2028"
-        },
-        {
-          "id": "gelombang-2",
-          "name": "Gelombang 2 (Susulan)",
-          "startDate": "2027-03-01",
-          "endDate": "2027-03-20",
-          "isActive": false,
-          "description": "Gelombang susulan apabila kuota kursi masih tersedia"
-        }
-      ],
-      "quotas": [
-        {
-          "level": "MTs",
-          "gender": "Putra",
-          "capacity": 120
-        },
-        {
-          "level": "MTs",
-          "gender": "Putri",
-          "capacity": 120
-        },
-        {
-          "level": "MA",
-          "gender": "Putra",
-          "capacity": 80
-        },
-        {
-          "level": "MA",
-          "gender": "Putri",
-          "capacity": 80
-        },
-        {
-          "level": "SD / MI",
-          "gender": "Putra",
-          "capacity": 60
-        },
-        {
-          "level": "SD / MI",
-          "gender": "Putri",
-          "capacity": 60
-        }
-      ]
     }
   },
-  "supabaseFiles": [],
+  "supabaseFiles": [
+    {
+      "id": "psb-trubus-iman-2027-2028/Formulir_PSB-TI-2027-0003_Ahmad_Zaki_Test.json",
+      "name": "Formulir_PSB-TI-2027-0003_Ahmad_Zaki_Test.json",
+      "bucketName": "psb-trubus-iman-2027-2028",
+      "adminEmail": "2011",
+      "mimeType": "application/json",
+      "webViewLink": "/api/supabase/storage/public/psb-trubus-iman-2027-2028/Formulir_PSB-TI-2027-0003_Ahmad_Zaki_Test.json",
+      "createdTime": "2026-12-13T04:36:28.210Z",
+      "size": "2459"
+    }
+  ],
   "applicants": [
     {
       "id": "santri-001",
@@ -356,10 +312,11 @@
       "m11_remove_gallery_and_init_enterprise_features_2027"
     ],
     "createdAt": "2026-12-05T03:29:12.514Z",
-    "lastSavedAt": "2026-12-05T12:53:13.643Z",
-    "lastBuildFingerprint": "38a3dc6f70",
+    "lastSavedAt": "2026-12-13T04:36:51.263Z",
+    "lastBuildFingerprint": "642c781696",
     "deletedApplicantIds": {
-      "santri-1796441963404": "2026-12-05T03:39:23.414Z"
+      "santri-1796441963404": "2026-12-05T03:39:23.414Z",
+      "santri-1797136580310": "2026-12-13T04:36:51.263Z"
     }
   },
   "whatsappConfig": {
@@ -376,8 +333,50 @@
       "onReRegVerified": true
     }
   },
-  "waQueue": [],
+  "waQueue": [
+    {
+      "id": "waq-auto-1797136580311-santri-1797136580310",
+      "applicantId": "santri-1797136580310",
+      "registrationNumber": "PSB-TI-2027-0003",
+      "recipientName": "Ahmad Zaki Test",
+      "whatsapp": "081234567890",
+      "templateName": "Konfirmasi Pendaftaran PSB",
+      "message": "*KONFIRMASI PENDAFTARAN PSB 2027–2028*\n*PONDOK PESANTREN TRUBUS IMAN*\n\nAssalamu'alaikum Wr. Wb. Bapak/Ibu *Abdullah Test*,\nData pendaftaran ananda *Ahmad Zaki Test* telah kami terima dengan rincian:\n• No. Pendaftaran : *PSB-TI-2027-0003*\n• Jenjang & Kategori : MTs (Putra)\n• Rekening BSI-VA : *900120270003*\n\nSilakan melakukan transfer biaya pendaftaran Rp 300.000 ke BSI 7177124359 a.n. Pondok Pesantren Trubus Iman jika belum diunggah, lalu cek status berkas melalui tombol *Cek PSB*.\nWassalamu'alaikum Wr. Wb.",
+      "status": "Antrean",
+      "queuedAt": "2026-12-13T04:36:20.311Z"
+    }
+  ],
   "versionHistory": [
+    {
+      "id": "build-1797136529975",
+      "versionTag": "v2027.9.11",
+      "title": "Pembaruan Kode / Build Aplikasi (642c781696)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari 756798d1af ke 642c781696.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "642c781696",
+      "recordedAt": "2026-12-13T04:35:29.975Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
+    {
+      "id": "build-1797136122221",
+      "versionTag": "v2027.9.10",
+      "title": "Pembaruan Kode / Build Aplikasi (756798d1af)",
+      "category": "Pembaruan Sistem",
+      "summary": "Sistem mendeteksi pembaruan kode sumber aplikasi dan menyinkronkan panduan audio-visual beserta struktur data secara otomatis tanpa menghapus data tersimpan.",
+      "changes": [
+        "Build fingerprint diperbarui dari 38a3dc6f70 ke 756798d1af.",
+        "Data pendaftar, antrean WhatsApp, galeri, dan konfigurasi Admin tetap aman & utuh."
+      ],
+      "source": "auto_build",
+      "buildFingerprint": "756798d1af",
+      "recordedAt": "2026-12-13T04:28:42.221Z",
+      "recordedBy": "Deteksi Build Otomatis"
+    },
     {
       "id": "build-1796475182353",
       "versionTag": "v2027.9.9",
@@ -695,6 +694,33 @@
   ],
   "staffAccounts": [],
   "auditLogs": [
+    {
+      "id": "audit-1797136611263-nwym",
+      "actorName": "Administrator Utama PSB",
+      "actorRole": "admin_utama",
+      "action": "DELETE_APPLICANT",
+      "target": "PSB-TI-2027-0003",
+      "details": "Menghapus data Ahmad Zaki Test",
+      "createdAt": "2026-12-13T04:36:51.263Z"
+    },
+    {
+      "id": "audit-1797136588211-3rxs",
+      "actorName": "Administrator Utama PSB",
+      "actorRole": "admin_utama",
+      "action": "UPDATE_APPLICANT",
+      "target": "PSB-TI-2027-0003",
+      "details": "Pembaruan data Ahmad Zaki Test (Tahap 1, Verif: Menunggu Verifikasi, Lulus: Belum Ditentukan)",
+      "createdAt": "2026-12-13T04:36:28.211Z"
+    },
+    {
+      "id": "audit-1797136580312-wy2k",
+      "actorName": "Administrator Utama PSB",
+      "actorRole": "admin_utama",
+      "action": "REGISTER_APPLICANT",
+      "target": "PSB-TI-2027-0003",
+      "details": "Pendaftaran Ahmad Zaki Test (MTs Putra)",
+      "createdAt": "2026-12-13T04:36:20.312Z"
+    },
     {
       "id": "audit-1796475193643-i19v",
       "actorName": "Administrator Utama PSB",

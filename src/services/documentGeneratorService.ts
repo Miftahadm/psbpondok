@@ -1899,5 +1899,770 @@ export async function downloadInterviewAttendancePdf(
   triggerDownload(pdfBlob, `Daftar_Hadir_Wawancara_${safeRoom}.pdf`);
 }
 
+/**
+ * Draws a clean white-paper formal Kop Surat (Letterhead) for the 9-page PDF Dossier
+ * preserving Pondok Pesantren Trubus Iman branding.
+ */
+async function drawFormalPdfLetterhead(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  config?: PSBConfig
+): Promise<number> {
+  const instName = config?.institutionName || 'PONDOK PESANTREN TRUBUS IMAN';
+  const instSubtitle =
+    config?.institutionSubtitle || "Berfikir Modern, Berakhlak Al-Qur'an";
+  const address =
+    config?.contact?.address ||
+    'Jl. Salak Pondoh, Blok C, Desa Padang Pengrapat, Kec. Tanah Grogot, Kab. Paser, Kalimantan Timur 76251';
+  const website = config?.contact?.website || 'trubusiman.sch.id';
+  const wa = config?.contact?.whatsapp || '081532920683';
+  const emailPart = config?.contact?.email?.trim()
+    ? ` / E-mail: ${config.contact.email.trim()}`
+    : '';
+  const contactLine = `Website: ${website} / Telp/WA: ${wa}${emailPart}`;
+
+  const logoImg = await loadSafeImage(
+    config?.logoUrl ||
+      'https://trubusiman.sch.id/wp-content/uploads/2023/02/Desain-tanpa-judul.png'
+  );
+
+  if (logoImg) {
+    ctx.save();
+    ctx.drawImage(logoImg, 68, 34, 108, 108);
+    ctx.restore();
+  } else {
+    drawInstitutionEmblem(ctx, 122, 88, 50);
+  }
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  const textX = 194;
+  const maxTextW = width - textX - 70;
+
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText(
+    `Penerimaan Santri/ah Baru Tahun ${config?.academicYear || '2027-2028'}`,
+    textX,
+    54
+  );
+
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 32px sans-serif';
+  ctx.fillText(instName.toUpperCase(), textX, 90);
+
+  ctx.fillStyle = '#0B4F32';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText(instSubtitle, textX, 116);
+
+  ctx.fillStyle = '#1F2937';
+  ctx.font = '13.5px sans-serif';
+  const addrLines = wrapLinesForPdfCanvas(ctx, address, maxTextW);
+  let lineY = 138;
+  addrLines.slice(0, 2).forEach((line) => {
+    ctx.fillText(line, textX, lineY);
+    lineY += 17;
+  });
+  ctx.fillText(contactLine, textX, lineY);
+
+  const dividerY = Math.max(166, lineY + 12);
+  ctx.fillStyle = '#0B4F32';
+  ctx.fillRect(65, dividerY, width - 130, 4);
+  ctx.fillRect(65, dividerY + 6, width - 130, 1.5);
+  ctx.restore();
+
+  return dividerY + 26;
+}
+
+function formatIndoDateOnly(raw?: string): string {
+  if (!raw || !raw.trim()) return '-';
+  const clean = raw.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(clean);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    const dt = new Date(Date.UTC(year, month, day));
+    if (!Number.isNaN(dt.getTime())) {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'UTC',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric'
+      }).format(dt);
+    }
+  }
+  const parsed = new Date(clean);
+  if (!Number.isNaN(parsed.getTime())) {
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Makassar',
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric'
+    }).format(parsed);
+  }
+  return clean;
+}
+
+function formatIndoDateTimeWita(raw?: string): string {
+  const dt = raw ? new Date(raw) : new Date();
+  if (Number.isNaN(dt.getTime())) return '-';
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric'
+  }).format(dt);
+  const timePart = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+    .format(dt)
+    .replace(/\./g, ':');
+  return `${datePart} ${timePart} WITA`;
+}
+
+function deriveDossierOrderNumber(applicant: SantriApplicant): string {
+  if (applicant.examQueueNumber && applicant.examQueueNumber.trim()) {
+    return applicant.examQueueNumber.trim();
+  }
+  const match = /(\d+)$/.exec(applicant.registrationNumber || '');
+  if (match) {
+    return String(Number(match[1]));
+  }
+  return '-';
+}
+
+/**
+ * Generates and downloads the complete multi-page PDF Dossier matching the official PSB PDF structure:
+ * - Form pages (auto-paginated, typically 3 pages): 65 numbered rows across 5 sections + Signature block
+ * - Attachment pages (Pages 4-9+): Pas Photo, Akta Kelahiran, Kartu Keluarga, KTP Orang Tua, Rapor (1/2) & (2/2),
+ *   plus optional Surat Sehat if attached.
+ */
+export async function downloadCompleteDossierPdf(
+  applicant: SantriApplicant,
+  config?: PSBConfig
+): Promise<void> {
+  const PAGE_W = 1240;
+  const PAGE_H = 1754;
+  const TABLE_X = 65;
+  const TABLE_W = PAGE_W - 130; // 1110
+  const COL1_W = 62; // No.
+  const COL2_W = 478; // Pertanyaan / Field
+  const COL3_W = TABLE_W - COL1_W - COL2_W; // 570 Jawaban
+  const FOOTER_LIMIT_Y = PAGE_H - 78;
+
+  const docs = applicant.documents || [];
+  const findByDocTypes = (types: string[]) =>
+    docs.find((d) => types.includes(d.docType));
+
+  const fotoDoc = findByDocTypes(['foto']);
+  const aktaDoc = findByDocTypes(['akta', 'akta_kelahiran']);
+  const kkDoc = findByDocTypes(['kk', 'kartu_keluarga']);
+  const ktpDoc = findByDocTypes(['ktp_ortu']);
+  const rapor1Doc = findByDocTypes(['rapor', 'rapor_sekolah']);
+  const rapor2Explicit = findByDocTypes(['rapor_2']);
+  const extraRaporDocs = docs.filter(
+    (d) =>
+      (d.docType === 'rapor' || d.docType === 'rapor_sekolah') &&
+      d !== rapor1Doc
+  );
+  const rapor2Doc = rapor2Explicit || extraRaporDocs[0];
+  const suratSehatDoc = findByDocTypes(['surat_sehat']);
+  const raporCount = (rapor1Doc ? 1 : 0) + (rapor2Doc ? 1 : 0);
+
+  const pageCanvases: HTMLCanvasElement[] = [];
+
+  const createBlankPage = async (): Promise<{
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    contentTopY: number;
+  }> => {
+    const canvas = document.createElement('canvas');
+    canvas.width = PAGE_W;
+    canvas.height = PAGE_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context tidak tersedia.');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+    const contentTopY = await drawFormalPdfLetterhead(ctx, PAGE_W, config);
+    pageCanvases.push(canvas);
+    return { canvas, ctx, contentTopY };
+  };
+
+  // --- START PAGE 1 WITH HEADER + META + PAS PHOTO ---
+  let activePage = await createBlankPage();
+  let curCtx = activePage.ctx;
+  let curY = activePage.contentTopY;
+
+  // Title + Meta Left
+  curCtx.save();
+  curCtx.textAlign = 'left';
+  curCtx.fillStyle = '#111827';
+  curCtx.font = 'bold 23px sans-serif';
+  curCtx.fillText('FORMULIR PENDAFTARAN SANTRI/AH BARU', TABLE_X, curY + 20);
+
+  const metaLines: Array<[string, string]> = [
+    ['No. PSB', applicant.registrationNumber || '-'],
+    ['No. Urut Pendaftaran', deriveDossierOrderNumber(applicant)],
+    ['Tanggal Daftar', formatIndoDateTimeWita(applicant.createdAt)],
+    ['Nama', (applicant.fullName || '-').toUpperCase()]
+  ];
+
+  let metaY = curY + 56;
+  metaLines.forEach(([k, v]) => {
+    curCtx.fillStyle = '#1F2937';
+    curCtx.font = '16px sans-serif';
+    curCtx.fillText(k, TABLE_X, metaY);
+
+    curCtx.fillStyle = '#111827';
+    curCtx.font = 'bold 16px sans-serif';
+    const wrappedVal = wrapLinesForPdfCanvas(curCtx, `:  ${v}`, 640);
+    wrappedVal.forEach((wl, wIdx) => {
+      curCtx.fillText(wl, TABLE_X + 225, metaY + wIdx * 22);
+    });
+    metaY += Math.max(28, wrappedVal.length * 22 + 6);
+  });
+  curCtx.restore();
+
+  // Pas Photo Top Right (3x4)
+  await drawSantriPhotoBox(curCtx, applicant, PAGE_W - TABLE_X - 165, curY + 4, 165, 212);
+
+  curY = Math.max(metaY + 12, curY + 234);
+
+  type TableSection = {
+    title: string;
+    rows: Array<[number, string, string]>;
+  };
+
+  const targetClassDisplay =
+    applicant.targetClass?.trim() ||
+    (applicant.level ? `KELAS ${applicant.level}` : '-');
+
+  const sections: TableSection[] = [
+    {
+      title: 'DATA DIRI CALON SANTRI/AH',
+      rows: [
+        [1, 'NOMOR INDUK KEPENDUDUKAN (NIK)', applicant.nik || '-'],
+        [2, 'NAMA LENGKAP CALON SANTRI/AH', applicant.fullName || '-'],
+        [3, 'NOMOR WHATSAPP (WA)', applicant.whatsapp || '-'],
+        [4, 'EMAIL AKTIF', applicant.email || '-'],
+        [
+          5,
+          'JENIS KELAMIN',
+          applicant.gender === 'Putri' ? 'PEREMPUAN' : 'LAKI-LAKI'
+        ],
+        [6, 'KELAS YANG DITUJU', targetClassDisplay],
+        [7, 'TEMPAT LAHIR', applicant.birthPlace || '-'],
+        [8, 'TANGGAL LAHIR', formatIndoDateOnly(applicant.birthDate)],
+        [9, 'ALAMAT LENGKAP', applicant.address || '-'],
+        [10, 'KOTA/KABUPATEN', applicant.city || '-'],
+        [11, 'PROVINSI', applicant.province || '-'],
+        [12, 'NOMOR INDUK SISWA NASIONAL (NISN)', applicant.nisn || '-'],
+        [
+          13,
+          'NOMOR POKOK SEKOLAH NASIONAL (NPSN) SEKOLAH ASAL',
+          applicant.previousSchoolNpsn || '-'
+        ],
+        [14, 'NAMA SEKOLAH ASAL', applicant.previousSchool || '-'],
+        [15, 'ALAMAT SEKOLAH ASAL', applicant.previousSchoolAddress || '-'],
+        [
+          16,
+          'PAS PHOTO',
+          fotoDoc ? 'Terlampir (lihat halaman lampiran)' : 'Belum diunggah'
+        ]
+      ]
+    },
+    {
+      title: 'DATA DIRI ORANG TUA',
+      rows: [
+        [
+          17,
+          'NAMA LENGKAP AYAH',
+          applicant.fatherName || applicant.parentName || '-'
+        ],
+        [18, 'TEMPAT LAHIR AYAH', applicant.fatherBirthPlace || '-'],
+        [
+          19,
+          'TANGGAL LAHIR AYAH',
+          formatIndoDateOnly(applicant.fatherBirthDate)
+        ],
+        [20, 'PROFESI AYAH', applicant.fatherProfession || '-'],
+        [21, 'PENDIDIKAN TERAKHIR AYAH', applicant.fatherEducation || '-'],
+        [22, 'PENGHASILAN AYAH PER BULAN', applicant.fatherIncome || '-'],
+        [23, 'NAMA LENGKAP IBU', applicant.motherName || '-'],
+        [24, 'TEMPAT LAHIR IBU', applicant.motherBirthPlace || '-'],
+        [25, 'TANGGAL LAHIR IBU', formatIndoDateOnly(applicant.motherBirthDate)],
+        [26, 'PROFESI IBU', applicant.motherProfession || '-'],
+        [27, 'PENDIDIKAN TERAKHIR IBU', applicant.motherEducation || '-'],
+        [28, 'PENGHASILAN IBU PER BULAN', applicant.motherIncome || '-'],
+        [
+          29,
+          'ORGANISASI MASYARAKAT YANG DIIKUTI',
+          applicant.organization || 'Tidak Ada'
+        ]
+      ]
+    },
+    {
+      title: 'LAMPIRAN BERKAS',
+      rows: [
+        [
+          30,
+          'FILE/FOTO AKTA KELAHIRAN CALON SANTRI/AH',
+          aktaDoc ? 'Terlampir (lihat halaman lampiran)' : 'Belum diunggah'
+        ],
+        [
+          31,
+          'FILE/FOTO KARTU KELUARGA',
+          kkDoc ? 'Terlampir (lihat halaman lampiran)' : 'Belum diunggah'
+        ],
+        [
+          32,
+          'FILE/FOTO KTP ORANG TUA',
+          ktpDoc ? 'Terlampir (lihat halaman lampiran)' : 'Belum diunggah'
+        ],
+        [
+          33,
+          'FILE/FOTO RAPOR SEKOLAH FORMAL TERAKHIR CALON SANTRI/AH',
+          raporCount > 0
+            ? `Terlampir (lihat halaman lampiran) - ${raporCount} foto`
+            : 'Belum diunggah'
+        ]
+      ]
+    },
+    {
+      title: 'ANGKET DATA TAMBAHAN',
+      rows: [
+        [
+          34,
+          'Apa tujuan ananda belajar di Pondok Pesantren Trubus Iman?',
+          applicant.angketTujuan || '-'
+        ],
+        [
+          35,
+          'Atas kemauan siapa ananda berkeinginan untuk belajar di Pondok Pesantren Trubus Iman?',
+          applicant.angketKemauan || '-'
+        ],
+        [
+          36,
+          'Apakah ananda sebelumnya pernah belajar di pondok pesantren? Jika pernah, sebutkan nama pesantren tersebut!',
+          applicant.angketPernahPondok || '-'
+        ],
+        [
+          37,
+          'Pernahkah ananda mengikuti ujian masuk di Pondok Pesantren Trubus Iman sebelum ini? Jika pernah, pada tahun berapa ananda mengikutinya?',
+          applicant.angketPernahUjian || '-'
+        ],
+        [
+          38,
+          'Apakah ananda memiliki saudara/i yang sedang/telah menempuh pendidikan di Pondok Pesantren Trubus Iman? Jika ada, sebutkan nama, kelas, atau alumni tahun berapa!',
+          applicant.angketSaudara || '-'
+        ],
+        [
+          39,
+          'Siapakah yang akan bertanggung jawab membiayai ananda selama proses pendidikan di Pondok Pesantren Trubus Iman?',
+          applicant.angketPenanggungJawab || '-'
+        ],
+        [
+          40,
+          'Penyakit apa yang pernah ananda derita, dan penyakit apa yang ananda keluhkan sekarang?',
+          applicant.angketPenyakitDahulu || '-'
+        ],
+        [
+          41,
+          'Apakah ananda memiliki riwayat penyakit menular?',
+          applicant.angketPenyakitMenular || '-'
+        ],
+        [
+          42,
+          'Apabila belum diterima di Pondok Pesantren Trubus Iman pada ujian masuk tahun ini, apakah rencana ananda?',
+          applicant.angketBelumDiterima || '-'
+        ]
+      ]
+    },
+    {
+      title: 'FORMULIR KESEHATAN',
+      rows: [
+        [
+          43,
+          'Apakah ananda mempunyai riwayat penyakit tertentu?',
+          applicant.healthPenyakitTertentu || '-'
+        ],
+        [
+          47,
+          'Pernahkah ananda menjalani rawat inap?',
+          applicant.healthRawatInap || '-'
+        ],
+        [
+          48,
+          'Jika Ya, kapan ananda dirawat inap?',
+          applicant.healthRawatInapKapan || '-'
+        ],
+        [49, 'Apa diagnosanya?', applicant.healthDiagnosa || '-'],
+        [
+          50,
+          'Pernahkah ananda menjalani operasi?',
+          applicant.healthOperasi || '-'
+        ],
+        [
+          53,
+          'Apakah ananda mempunyai alergi pada benda/makanan tertentu (seperti gatal-gatal, asma)?',
+          applicant.healthAlergi || '-'
+        ],
+        [
+          54,
+          'Apakah ananda mempunyai permasalahan pada kulit?',
+          applicant.healthKulit || '-'
+        ],
+        [
+          55,
+          'Apakah ananda mengidap epilepsi/ayan?',
+          applicant.healthEpilepsi || '-'
+        ],
+        [
+          59,
+          'Apakah ananda dalam masa pengobatan?',
+          applicant.healthPengobatan || '-'
+        ],
+        [
+          61,
+          'Adakah obat yang rutin dikonsumsi oleh ananda?',
+          applicant.healthObatRutin || '-'
+        ],
+        [
+          63,
+          'Apakah ananda mempunyai riwayat penyakit menular tertentu (seperti campak, gondongan, tuberkulosis, cacar)?',
+          applicant.healthRiwayatMenular || '-'
+        ],
+        [
+          64,
+          'Apakah ananda mempunyai penyakit bawaan (seperti jantung, asma, diabetes, dll)?',
+          applicant.healthPenyakitBawaan || '-'
+        ],
+        [
+          65,
+          'Apakah ananda memiliki masalah kesehatan pada gigi dan mulut?',
+          applicant.healthGigi || '-'
+        ]
+      ]
+    }
+  ];
+
+  const LINE_H = 22;
+  const CELL_PAD_Y = 9;
+  const SECTION_H = 34;
+
+  const drawSectionBar = (title: string) => {
+    curCtx.save();
+    curCtx.fillStyle = '#0B4F32';
+    curCtx.fillRect(TABLE_X, curY, TABLE_W, SECTION_H);
+    curCtx.strokeStyle = '#1F2937';
+    curCtx.lineWidth = 1.2;
+    curCtx.strokeRect(TABLE_X, curY, TABLE_W, SECTION_H);
+    curCtx.fillStyle = '#FFFFFF';
+    curCtx.font = 'bold 15px sans-serif';
+    curCtx.textAlign = 'left';
+    curCtx.fillText(title, TABLE_X + 14, curY + 22);
+    curCtx.restore();
+    curY += SECTION_H;
+  };
+
+  const measureRow = (no: number, label: string, val: string) => {
+    curCtx.font = '14.5px sans-serif';
+    const labelLines = wrapLinesForPdfCanvas(curCtx, label, COL2_W - 22);
+    curCtx.font = 'bold 14.5px sans-serif';
+    const valLines = wrapLinesForPdfCanvas(curCtx, val || '-', COL3_W - 24);
+    const maxLines = Math.max(1, labelLines.length, valLines.length);
+    const rowH = Math.max(33, maxLines * LINE_H + CELL_PAD_Y * 2 - 4);
+    return { no, labelLines, valLines, rowH };
+  };
+
+  for (const section of sections) {
+    // Ensure section header fits with at least first row
+    const firstRowMetrics = section.rows[0]
+      ? measureRow(section.rows[0][0], section.rows[0][1], section.rows[0][2])
+      : { rowH: 34 };
+    if (curY + SECTION_H + firstRowMetrics.rowH > FOOTER_LIMIT_Y) {
+      activePage = await createBlankPage();
+      curCtx = activePage.ctx;
+      curY = activePage.contentTopY;
+    }
+
+    drawSectionBar(section.title);
+
+    for (const [no, label, val] of section.rows) {
+      const m = measureRow(no, label, val);
+      if (curY + m.rowH > FOOTER_LIMIT_Y) {
+        activePage = await createBlankPage();
+        curCtx = activePage.ctx;
+        curY = activePage.contentTopY;
+      }
+
+      // Row outer & column borders
+      curCtx.save();
+      curCtx.fillStyle = '#FFFFFF';
+      curCtx.fillRect(TABLE_X, curY, TABLE_W, m.rowH);
+      curCtx.strokeStyle = '#1F2937';
+      curCtx.lineWidth = 1;
+      curCtx.strokeRect(TABLE_X, curY, COL1_W, m.rowH);
+      curCtx.strokeRect(TABLE_X + COL1_W, curY, COL2_W, m.rowH);
+      curCtx.strokeRect(TABLE_X + COL1_W + COL2_W, curY, COL3_W, m.rowH);
+
+      curCtx.textAlign = 'left';
+      curCtx.fillStyle = '#111827';
+      curCtx.font = '14.5px sans-serif';
+      curCtx.fillText(`${m.no}.`, TABLE_X + 12, curY + CELL_PAD_Y + 14);
+
+      m.labelLines.forEach((line, lIdx) => {
+        curCtx.fillText(
+          line,
+          TABLE_X + COL1_W + 10,
+          curY + CELL_PAD_Y + 14 + lIdx * LINE_H
+        );
+      });
+
+      curCtx.font = 'bold 14.5px sans-serif';
+      m.valLines.forEach((line, vIdx) => {
+        curCtx.fillText(
+          line,
+          TABLE_X + COL1_W + COL2_W + 12,
+          curY + CELL_PAD_Y + 14 + vIdx * LINE_H
+        );
+      });
+      curCtx.restore();
+
+      curY += m.rowH;
+    }
+  }
+
+  // Signature block below table on last form page
+  if (curY + 185 > FOOTER_LIMIT_Y) {
+    activePage = await createBlankPage();
+    curCtx = activePage.ctx;
+    curY = activePage.contentTopY;
+  }
+
+  curY += 26;
+  curCtx.save();
+  curCtx.fillStyle = '#111827';
+  curCtx.font = '15.5px sans-serif';
+  curCtx.textAlign = 'left';
+  curCtx.fillText(
+    'Dengan ini saya menyatakan bahwa data yang diisikan pada formulir ini adalah benar dan dapat dipertanggungjawabkan.',
+    TABLE_X,
+    curY
+  );
+
+  const signerX = PAGE_W - TABLE_X - 290;
+  curCtx.textAlign = 'center';
+  curCtx.fillText('Orang Tua / Wali,', signerX + 145, curY + 38);
+
+  const parentSignerName =
+    (applicant.fatherName || applicant.parentName || '').trim();
+  curCtx.font = 'bold 15px sans-serif';
+  curCtx.fillText(
+    parentSignerName
+      ? `( ${parentSignerName} )`
+      : '( ................................................ )',
+    signerX + 145,
+    curY + 148
+  );
+  curCtx.restore();
+
+  // --- ATTACHMENT PAGES (Pages 4-9 matching sample PDF, plus optional Surat Sehat if uploaded) ---
+  const lampiranPages: Array<{
+    title: string;
+    doc: typeof fotoDoc;
+    fallbackText: string;
+  }> = [
+    {
+      title: 'LAMPIRAN No. 16 - PAS PHOTO',
+      doc: fotoDoc,
+      fallbackText: 'Pas Photo belum diunggah oleh pendaftar.'
+    },
+    {
+      title: 'LAMPIRAN No. 30 - FILE/FOTO AKTA KELAHIRAN CALON SANTRI/AH',
+      doc: aktaDoc,
+      fallbackText: 'Akta Kelahiran belum diunggah oleh pendaftar.'
+    },
+    {
+      title: 'LAMPIRAN No. 31 - FILE/FOTO KARTU KELUARGA',
+      doc: kkDoc,
+      fallbackText: 'Kartu Keluarga belum diunggah oleh pendaftar.'
+    },
+    {
+      title: 'LAMPIRAN No. 32 - FILE/FOTO KTP ORANG TUA',
+      doc: ktpDoc,
+      fallbackText: 'KTP Orang Tua belum diunggah oleh pendaftar.'
+    },
+    {
+      title:
+        'LAMPIRAN No. 33 - FILE/FOTO RAPOR SEKOLAH FORMAL TERAKHIR CALON SANTRI/AH (1/2)',
+      doc: rapor1Doc,
+      fallbackText: 'Rapor Sekolah Formal (1/2) belum diunggah oleh pendaftar.'
+    },
+    {
+      title:
+        'LAMPIRAN No. 33 - FILE/FOTO RAPOR SEKOLAH FORMAL TERAKHIR CALON SANTRI/AH (2/2)',
+      doc: rapor2Doc,
+      fallbackText: 'Rapor Sekolah Formal (2/2) belum diunggah oleh pendaftar.'
+    }
+  ];
+
+  if (suratSehatDoc) {
+    lampiranPages.push({
+      title: 'LAMPIRAN TAMBAHAN - SURAT KETERANGAN SEHAT',
+      doc: suratSehatDoc,
+      fallbackText: 'Surat Keterangan Sehat terlampir di arsip.'
+    });
+  }
+
+  for (const lamp of lampiranPages) {
+    const attPage = await createBlankPage();
+    const ctxL = attPage.ctx;
+    const topY = attPage.contentTopY;
+
+    ctxL.save();
+    ctxL.fillStyle = '#111827';
+    ctxL.font = 'bold 20px sans-serif';
+    ctxL.textAlign = 'left';
+    ctxL.fillText(lamp.title, TABLE_X, topY + 18);
+
+    const imgUrl = lamp.doc?.localDataUrl || lamp.doc?.driveWebViewLink;
+    const loadedImg = await loadSafeImage(imgUrl);
+
+    const boxX = TABLE_X;
+    const boxY = topY + 38;
+    const boxW = TABLE_W;
+    const boxH = FOOTER_LIMIT_Y - boxY - 12;
+
+    if (loadedImg) {
+      const ratio = Math.min(boxW / loadedImg.width, boxH / loadedImg.height);
+      const dw = loadedImg.width * ratio;
+      const dh = loadedImg.height * ratio;
+      const dx = boxX + (boxW - dw) / 2;
+      const dy = boxY + (boxH - dh) / 2;
+      ctxL.drawImage(loadedImg, dx, dy, dw, dh);
+    } else if (lamp.doc) {
+      ctxL.fillStyle = '#F8FAFC';
+      ctxL.fillRect(boxX + 40, boxY + 140, boxW - 80, 420);
+      ctxL.strokeStyle = '#CBD5E1';
+      ctxL.lineWidth = 2;
+      ctxL.strokeRect(boxX + 40, boxY + 140, boxW - 80, 420);
+
+      ctxL.textAlign = 'center';
+      ctxL.fillStyle = '#0B4F32';
+      ctxL.font = 'bold 22px sans-serif';
+      ctxL.fillText(
+        'BERKAS TERUNGGAH (FORMAT NON-GAMBAR / PDF)',
+        PAGE_W / 2,
+        boxY + 250
+      );
+      ctxL.fillStyle = '#111827';
+      ctxL.font = 'bold 18px sans-serif';
+      ctxL.fillText(
+        `Nama File: ${lamp.doc.fileName || '-'}`,
+        PAGE_W / 2,
+        boxY + 305
+      );
+      ctxL.fillStyle = '#475569';
+      ctxL.font = '15px sans-serif';
+      ctxL.fillText(
+        `Ukuran: ${Math.max(1, Math.round((lamp.doc.fileSize || 0) / 1024))} KB  |  Diunggah: ${formatIndoDateTimeWita(lamp.doc.uploadedAt)}`,
+        PAGE_W / 2,
+        boxY + 345
+      );
+      const docUrlText = resolveDocumentClickableUrl(
+        applicant,
+        lamp.doc.driveWebViewLink,
+        lamp.doc.docType
+      );
+      ctxL.fillStyle = '#1D4ED8';
+      ctxL.font = '14px monospace';
+      wrapLinesForPdfCanvas(ctxL, docUrlText, boxW - 140)
+        .slice(0, 2)
+        .forEach((uLine, uIdx) => {
+          ctxL.fillText(uLine, PAGE_W / 2, boxY + 400 + uIdx * 22);
+        });
+    } else {
+      ctxL.fillStyle = '#F8FAFC';
+      ctxL.fillRect(boxX + 60, boxY + 200, boxW - 120, 320);
+      ctxL.strokeStyle = '#CBD5E1';
+      ctxL.setLineDash([8, 6]);
+      ctxL.lineWidth = 2;
+      ctxL.strokeRect(boxX + 60, boxY + 200, boxW - 120, 320);
+      ctxL.setLineDash([]);
+
+      ctxL.textAlign = 'center';
+      ctxL.fillStyle = '#64748B';
+      ctxL.font = 'bold 20px sans-serif';
+      ctxL.fillText(lamp.fallbackText, PAGE_W / 2, boxY + 365);
+    }
+    ctxL.restore();
+  }
+
+  // --- STAMP ACCURATE FOOTER ON EVERY PAGE ---
+  const printedWitaStr = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+    .format(new Date())
+    .replace(/\./g, ':');
+
+  const totalPages = pageCanvases.length;
+  const pages: Array<{ jpegDataUrl: string; width: number; height: number }> = [];
+
+  pageCanvases.forEach((canvas, idx) => {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.save();
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(TABLE_X, PAGE_H - 54);
+      ctx.lineTo(PAGE_W - TABLE_X, PAGE_H - 54);
+      ctx.stroke();
+
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        `Formulir PSB ${applicant.registrationNumber} - ${applicant.fullName} | Dicetak ${printedWitaStr} WITA`,
+        TABLE_X,
+        PAGE_H - 30
+      );
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        `Halaman ${idx + 1} / ${totalPages}`,
+        PAGE_W - TABLE_X,
+        PAGE_H - 30
+      );
+      ctx.restore();
+    }
+    pages.push({
+      jpegDataUrl: canvas.toDataURL('image/jpeg', 0.92),
+      width: canvas.width,
+      height: canvas.height
+    });
+  });
+
+  const pdfBlob = buildMultiPagePdfBlobFromJpegs(pages, 'portrait');
+  const safeName = (applicant.fullName || 'Santri').replace(/[^a-zA-Z0-9_-]/g, '_');
+  triggerDownload(
+    pdfBlob,
+    `Formulir-PSB-${applicant.registrationNumber}-${safeName}.pdf`
+  );
+}
+
+
+
 
 
