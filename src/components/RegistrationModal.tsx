@@ -37,6 +37,7 @@ import {
   uploadFileToSupabase,
   uploadApplicantDossierToSupabase
 } from '../services/supabaseStorageService';
+import { subscribeToRealtimeSync } from '../services/realtimeSyncService';
 import {
   checkDuplicateNik,
   computeDefaultTotalFee,
@@ -297,6 +298,37 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       active = false;
     };
   }, [mode]);
+
+  useEffect(() => {
+    if (!mode) return;
+    const unsubscribe = subscribeToRealtimeSync((event) => {
+      if (event.scope === 'config' || event.scope === 'all') {
+        fetchPSBConfigBundle()
+          .then((bundle) => {
+            onConfigRefreshed?.(bundle.config, bundle.persistenceMeta);
+          })
+          .catch(() => {
+            // ignore offline error
+          });
+      }
+      if (
+        (event.scope === 'applicants' || event.scope === 'wa' || event.scope === 'all') &&
+        mode === 'cek' &&
+        foundApplicant?.registrationNumber
+      ) {
+        lookupSantriApplicant(foundApplicant.registrationNumber)
+          .then((fresh) => {
+            setFoundApplicant(fresh);
+          })
+          .catch(() => {
+            // ignore background lookup error
+          });
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [mode, foundApplicant?.registrationNumber]);
 
   useEffect(() => {
     if (!foundApplicant) return;

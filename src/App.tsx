@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   SquarePen,
   Pencil,
@@ -27,10 +27,8 @@ import { PersistenceMetaSummary, PSBConfig, TimelineStage } from './types';
 import { RegistrationModal, ModalMode } from './components/RegistrationModal';
 import { AdminModal } from './components/AdminModal';
 import { AudioVisualGuideModal } from './components/AudioVisualGuideModal';
-import {
-  initSupabaseConnection,
-  subscribeToCloudLiveSync
-} from './services/supabaseStorageService';
+import { initSupabaseConnection } from './services/supabaseStorageService';
+import { subscribeToRealtimeSync } from './services/realtimeSyncService';
 import {
   fetchPSBConfigBundle,
   DEFAULT_PSB_CONFIG
@@ -58,16 +56,46 @@ export default function App() {
 
   // Real-Time WITA Clock & Countdown State
   const [nowTime, setNowTime] = useState<Date>(() => new Date());
+  const lastSyncedConfigTimestampRef = useRef<string>('');
+  const isAdminModalOpenRef = useRef<boolean>(false);
 
-  const syncLiveConfig = useCallback(async () => {
-    try {
-      const { config: cfg, persistenceMeta: meta } = await fetchPSBConfigBundle();
-      setConfig(cfg);
-      if (meta) setPersistenceMeta(meta);
-    } catch {
-      // Keep current config cleanly if offline
-    }
+  useEffect(() => {
+    isAdminModalOpenRef.current = isAdminModalOpen;
+  }, [isAdminModalOpen]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 4000);
   }, []);
+
+  const syncLiveConfig = useCallback(
+    async (options: { notifyIfRemoteChanged?: boolean } = {}) => {
+      try {
+        const { config: cfg, persistenceMeta: meta } = await fetchPSBConfigBundle();
+        const incomingStamp = String(cfg.updatedAt || cfg.driveConfig?.lastSyncedAt || '');
+        const prevStamp = lastSyncedConfigTimestampRef.current;
+        if (
+          options.notifyIfRemoteChanged &&
+          prevStamp &&
+          incomingStamp &&
+          incomingStamp !== prevStamp &&
+          !isAdminModalOpenRef.current
+        ) {
+          showToast('Tampilan & info PSB diperbarui langsung oleh Admin.');
+        }
+        if (incomingStamp) {
+          lastSyncedConfigTimestampRef.current = incomingStamp;
+        }
+        setConfig(cfg);
+        if (meta) setPersistenceMeta(meta);
+      } catch {
+        // Keep current config cleanly if offline
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     initSupabaseConnection();
@@ -75,7 +103,7 @@ export default function App() {
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        void syncLiveConfig();
+        void syncLiveConfig({ notifyIfRemoteChanged: true });
       }
     };
 
@@ -83,9 +111,18 @@ export default function App() {
     window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
-    const unsubscribeRealtime = subscribeToCloudLiveSync((eventType) => {
-      if (eventType === 'config' || eventType === 'applicants' || eventType === 'versions') {
-        void syncLiveConfig();
+    const unsubscribeRealtime = subscribeToRealtimeSync((event) => {
+      if (
+        event.scope === 'config' ||
+        event.scope === 'applicants' ||
+        event.scope === 'versions' ||
+        event.scope === 'all'
+      ) {
+        const fromRemote = event.source !== 'broadcast_channel';
+        void syncLiveConfig({
+          notifyIfRemoteChanged:
+            fromRemote && (event.scope === 'config' || event.scope === 'all')
+        });
       }
     });
 
@@ -103,13 +140,6 @@ export default function App() {
     }, 1000);
     return () => clearInterval(timer);
   }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 4000);
-  };
 
   // Format current WITA Time (HH:mm:ss)
   const witaTimeString = new Intl.DateTimeFormat('id-ID', {

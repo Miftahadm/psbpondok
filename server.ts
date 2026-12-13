@@ -1,10 +1,12 @@
 import express from 'express';
+import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { WebSocketServer, WebSocket } from 'ws';
 
 dotenv.config();
 
@@ -52,6 +54,43 @@ function computeServerBuildFingerprint(): string {
 }
 
 const SERVER_BUILD_FINGERPRINT = computeServerBuildFingerprint();
+
+type LiveSyncScope = 'config' | 'applicants' | 'versions' | 'wa' | 'staff' | 'all';
+let liveRevision = 1;
+let lastLiveSyncAt = new Date().toISOString();
+let lastLiveSyncScope: LiveSyncScope = 'all';
+const wsClients = new Set<WebSocket>();
+const sseClients = new Set<express.Response>();
+
+function broadcastLiveSync(scope: LiveSyncScope, details?: Record<string, any>) {
+  liveRevision += 1;
+  lastLiveSyncAt = new Date().toISOString();
+  lastLiveSyncScope = scope;
+  const payload = JSON.stringify({
+    type: 'psb:sync',
+    scope,
+    revision: liveRevision,
+    updatedAt: lastLiveSyncAt,
+    buildFingerprint: SERVER_BUILD_FINGERPRINT,
+    ...(details || {})
+  });
+  for (const client of wsClients) {
+    try {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(payload);
+      }
+    } catch {
+      wsClients.delete(client);
+    }
+  }
+  for (const res of sseClients) {
+    try {
+      res.write(`event: psb_sync\ndata: ${payload}\n\n`);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
 
 const DEFAULT_ADMIN_PASSCODES = ['2011', '2022'];
 
@@ -1623,6 +1662,7 @@ async function pullRemoteSupabaseIfNewer(force = false): Promise<void> {
       const { store: migrated } = migrateStoreAdditive(store);
       writeAtomicJsonFile(STORE_PATH, migrated);
       writeAtomicJsonFile(BACKUP_STORE_PATH, migrated);
+      broadcastLiveSync('all', { source: 'remote_supabase_pull' });
     }
   } catch {
     // Keep serving local store cleanly if remote pull fails
@@ -1636,6 +1676,9 @@ async function initPersistentStore() {
   const { store: localStore, recoveredFrom } = recoverReadableStoreFromDisk();
   if (localStore) {
     const { store: migrated, changed } = migrateStoreAdditive(localStore);
+    if (Number(migrated._meta?.liveRevision) > liveRevision) {
+      liveRevision = Number(migrated._meta.liveRevision);
+    }
     if (recoveredFrom || changed || !fs.existsSync(BACKUP_STORE_PATH)) {
       saveStore(migrated, { forceSnapshot: true });
     }
@@ -1690,7 +1733,9 @@ function getPersistenceMeta(store: any) {
       ? store._meta.appliedMigrations.length
       : 0,
     currentWebVersion: getCurrentWebVersion(store?.versionHistory),
-    totalVersionLogs: Array.isArray(store?.versionHistory) ? store.versionHistory.length : 0
+    totalVersionLogs: Array.isArray(store?.versionHistory) ? store.versionHistory.length : 0,
+    liveRevision: Math.max(liveRevision, Number(store?._meta?.liveRevision || 1)),
+    buildFingerprint: SERVER_BUILD_FINGERPRINT
   };
 }
 
@@ -1707,6 +1752,9 @@ function loadStore() {
     }
 
     const { store: migrated, changed } = migrateStoreAdditive(recovered);
+    if (Number(migrated._meta?.liveRevision) > liveRevision) {
+      liveRevision = Number(migrated._meta.liveRevision);
+    }
     if (recoveredFrom || changed) {
       saveStore(migrated, { forceSnapshot: Boolean(recoveredFrom) });
     }
@@ -1723,6 +1771,8 @@ function saveStore(store: any, options: { forceSnapshot?: boolean } = {}) {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
+    const nextRev = Math.max(liveRevision + 1, Number(store._meta?.liveRevision || 0) + 1);
+    liveRevision = nextRev;
     store._meta = {
       ...(store._meta || {}),
       schemaVersion: STORE_SCHEMA_VERSION,
@@ -1730,7 +1780,8 @@ function saveStore(store: any, options: { forceSnapshot?: boolean } = {}) {
         ? store._meta.appliedMigrations
         : [],
       createdAt: store._meta?.createdAt || new Date().toISOString(),
-      lastSavedAt: new Date().toISOString()
+      lastSavedAt: new Date().toISOString(),
+      liveRevision: nextRev
     };
 
     writeAtomicJsonFile(STORE_PATH, store);
@@ -2149,7 +2200,59 @@ async function startServer() {
       config: cleanCfg,
       serverTime: new Date().toISOString(),
       totalApplicants: store.applicants.length,
+      liveRevision: Math.max(liveRevision, Number(store?._meta?.liveRevision || 1)),
+      buildFingerprint: SERVER_BUILD_FINGERPRINT,
       persistenceMeta: getPersistenceMeta(store)
+    });
+  });
+
+  // 1B. Live cross-device synchronization status & Server-Sent Events stream
+  app.get('/api/live/status', async (_req, res) => {
+    await pullRemoteSupabaseIfNewer();
+    const store = loadStore();
+    const rev = Math.max(liveRevision, Number(store?._meta?.liveRevision || 1));
+    res.json({
+      ok: true,
+      revision: rev,
+      lastSyncAt: lastLiveSyncAt,
+      lastSyncScope: lastLiveSyncScope,
+      configUpdatedAt: store?._meta?.configUpdatedAt || store?.config?.updatedAt || '',
+      lastSavedAt: store?._meta?.lastSavedAt || '',
+      currentWebVersion: getCurrentWebVersion(store?.versionHistory),
+      buildFingerprint: SERVER_BUILD_FINGERPRINT,
+      totalApplicants: Array.isArray(store?.applicants) ? store.applicants.length : 0,
+      connectedClients: wsClients.size + sseClients.size
+    });
+  });
+
+  app.get('/api/live/events', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    sseClients.add(res);
+    const helloPayload = JSON.stringify({
+      type: 'psb:hello',
+      revision: liveRevision,
+      updatedAt: lastLiveSyncAt,
+      buildFingerprint: SERVER_BUILD_FINGERPRINT
+    });
+    res.write(`event: psb_hello\ndata: ${helloPayload}\n\n`);
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(`: keepalive ${Date.now()}\n\n`);
+      } catch {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      }
+    }, 25_000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
     });
   });
 
@@ -2324,9 +2427,18 @@ async function startServer() {
 
     saveStore(store);
     const sbSync = await syncStoreSnapshotToRemoteSupabase(store);
+    broadcastLiveSync('config', {
+      updatedBy: actor.fullName,
+      changesCount: detectedDiffs.length,
+      configUpdatedAt: nowIso
+    });
+    if (detectedDiffs.length > 0) {
+      broadcastLiveSync('versions');
+    }
     res.json({
       config: store.config,
       serverTime: nowIso,
+      liveRevision,
       persistenceMeta: getPersistenceMeta(store),
       supabaseConfigured: Boolean(serverSupabase),
       supabaseSaved: sbSync.ok,
@@ -2515,9 +2627,15 @@ async function startServer() {
     store.applicants.unshift(newApplicant);
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
+    broadcastLiveSync('applicants', {
+      action: 'created',
+      applicantId: newApplicant.id,
+      registrationNumber
+    });
 
     res.status(201).json({
       applicant: newApplicant,
+      liveRevision,
       supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
       message: `Pendaftaran berhasil! Nomor Pendaftaran Anda adalah ${registrationNumber}`
     });
@@ -2927,9 +3045,15 @@ async function startServer() {
     store.applicants[idx] = updatedApplicant;
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
+    broadcastLiveSync('applicants', {
+      action: 'updated',
+      applicantId: updatedApplicant.id,
+      registrationNumber: updatedApplicant.registrationNumber
+    });
 
     res.json({
       applicant: updatedApplicant,
+      liveRevision,
       supabaseAdminAccount: SUPABASE_ADMIN_EMAIL,
       message: `Data calon santri berhasil diperbarui dan disinkronkan.`
     });
@@ -3011,9 +3135,15 @@ async function startServer() {
     store.applicants[idx] = updatedApplicant;
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
+    broadcastLiveSync('applicants', {
+      action: 'reregistration',
+      applicantId: updatedApplicant.id,
+      registrationNumber: updatedApplicant.registrationNumber
+    });
 
     res.json({
       applicant: updatedApplicant,
+      liveRevision,
       message: 'Data daftar ulang, bukti pembayaran, dan ukuran seragam berhasil disimpan.'
     });
   });
@@ -3085,7 +3215,8 @@ async function startServer() {
 
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
-    res.json({ assignedCount, applicants: store.applicants });
+    broadcastLiveSync('applicants', { action: 'auto_assign_rooms', assignedCount });
+    res.json({ assignedCount, applicants: store.applicants, liveRevision });
   });
 
   // 7D. QR Code Verification & Exam Attendance Check-In
@@ -3150,12 +3281,18 @@ async function startServer() {
       });
       saveStore(store);
       await syncStoreSnapshotToRemoteSupabase(store);
+      broadcastLiveSync('applicants', {
+        action: 'qr_checkin',
+        applicantId: applicant.id,
+        registrationNumber: applicant.registrationNumber
+      });
     }
 
     res.json({
       valid: true,
       docType,
       applicant,
+      liveRevision,
       message: markAttended
         ? `Kehadiran ${applicant.fullName} (${applicant.registrationNumber}) berhasil dicatat.`
         : `Dokumen ${docType === 'GRAD' ? 'Surat Kelulusan' : 'Kartu Tes'} milik ${applicant.fullName} VALID.`
@@ -3237,6 +3374,7 @@ async function startServer() {
       details: `Akun staf ${cleanFullName} (${cleanRole})`
     });
     saveStore(store);
+    broadcastLiveSync('staff');
 
     const safeList = store.staffAccounts.map((s: any) => ({
       id: s.id,
@@ -3266,6 +3404,7 @@ async function startServer() {
       });
     }
     saveStore(store);
+    broadcastLiveSync('staff');
     const safeList = store.staffAccounts.map((s: any) => ({
       id: s.id,
       username: s.username,
@@ -3312,7 +3451,8 @@ async function startServer() {
     }
     saveStore(store);
     await syncStoreSnapshotToRemoteSupabase(store);
-    res.json({ success: true });
+    broadcastLiveSync('applicants', { action: 'deleted', applicantId: id });
+    res.json({ success: true, liveRevision });
   });
 
   // ============================================================================
@@ -3385,6 +3525,8 @@ async function startServer() {
       details: `Auto-events: ${JSON.stringify(nextConfig.autoEvents)}`
     });
     saveStore(store);
+    broadcastLiveSync('wa');
+    broadcastLiveSync('versions');
 
     res.json({
       config: {
@@ -3451,6 +3593,8 @@ async function startServer() {
       details: `Antrean template "${templateName}"`
     });
     saveStore(store);
+    broadcastLiveSync('wa');
+    broadcastLiveSync('applicants');
 
     res.status(201).json({
       addedCount: addedItems.length,
@@ -3531,6 +3675,8 @@ async function startServer() {
       details: `Mode: ${mode}, Gagal: ${failedCount}`
     });
     saveStore(store);
+    broadcastLiveSync('wa');
+    broadcastLiveSync('applicants');
     res.json({
       sentCount,
       failedCount,
@@ -3578,6 +3724,8 @@ async function startServer() {
       details: `Status WA: ${nextStatus} (${templateName})`
     });
     saveStore(store);
+    broadcastLiveSync('wa');
+    broadcastLiveSync('applicants', { applicantId });
     res.json({
       applicant: store.applicants[aIdx],
       queue: store.waQueue
@@ -3593,6 +3741,7 @@ async function startServer() {
       store.waQueue = (store.waQueue || []).filter((q: any) => q.id !== req.params.id);
     }
     saveStore(store);
+    broadcastLiveSync('wa');
     res.json({ queue: store.waQueue });
   });
 
@@ -3729,6 +3878,7 @@ async function startServer() {
       details: `Pemulihan backup mode=${mode} (${migrated.applicants?.length || 0} pendaftar)`
     });
     saveStore(migrated, { forceSnapshot: true });
+    broadcastLiveSync('all', { action: 'restore_backup', mode });
 
     res.json({
       success: true,
@@ -3804,6 +3954,7 @@ async function startServer() {
       details: entry.title
     });
     saveStore(store);
+    broadcastLiveSync('versions');
 
     res.status(201).json({
       entry,
@@ -3832,6 +3983,7 @@ async function startServer() {
       details: 'Menghapus catatan versi web'
     });
     saveStore(store);
+    broadcastLiveSync('versions');
     res.json({
       currentVersion: getCurrentWebVersion(store.versionHistory),
       versions: store.versionHistory
@@ -3869,6 +4021,7 @@ async function startServer() {
       lastSyncedAt: new Date().toISOString()
     };
     saveStore(store);
+    broadcastLiveSync('config');
 
     res.json({
       connected: true,
@@ -4163,10 +4316,93 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  wss.on('connection', (ws) => {
+    wsClients.add(ws);
+    (ws as any).isAlive = true;
+
+    ws.on('pong', () => {
+      (ws as any).isAlive = true;
+    });
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(String(raw || '{}'));
+        if (msg?.type === 'ping') {
+          ws.send(
+            JSON.stringify({
+              type: 'pong',
+              revision: liveRevision,
+              serverTime: new Date().toISOString()
+            })
+          );
+        }
+      } catch {
+        // ignore malformed frames
+      }
+    });
+
+    ws.on('close', () => {
+      wsClients.delete(ws);
+    });
+    ws.on('error', () => {
+      wsClients.delete(ws);
+    });
+
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'psb:hello',
+          revision: liveRevision,
+          updatedAt: lastLiveSyncAt,
+          buildFingerprint: SERVER_BUILD_FINGERPRINT
+        })
+      );
+    } catch {
+      wsClients.delete(ws);
+    }
+  });
+
+  const wsHeartbeatTimer = setInterval(() => {
+    for (const client of wsClients) {
+      if ((client as any).isAlive === false) {
+        wsClients.delete(client);
+        try {
+          client.terminate();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      (client as any).isAlive = false;
+      try {
+        client.ping();
+      } catch {
+        wsClients.delete(client);
+      }
+    }
+  }, 25_000);
+  wsHeartbeatTimer.unref?.();
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    try {
+      const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+      if (reqUrl.pathname === '/ws/psb-live') {
+        wss.handleUpgrade(request, socket, head, (ws) => {
+          wss.emit('connection', ws, request);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+
   const PORT = Number(process.env.PORT) || 3000;
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `PSB Pondok Pesantren Trubus Iman (Supabase Storage: ${SUPABASE_ADMIN_EMAIL}) running on http://0.0.0.0:${PORT}`
+      `PSB Pondok Pesantren Trubus Iman (Live WS + Supabase: ${SUPABASE_ADMIN_EMAIL}) running on http://0.0.0.0:${PORT}`
     );
   });
 }

@@ -995,10 +995,17 @@ router.get('/config', async (_req, res) => {
     ? storeSnap.versionHistory
     : BASELINE_VERSIONS;
 
+  const latestRevisionTs = Math.max(
+    config.updatedAt ? new Date(config.updatedAt).getTime() || 0 : 0,
+    appsSnap?.updatedAt ? new Date(appsSnap.updatedAt).getTime() || 0 : 0,
+    versSnap?.updatedAt ? new Date(versSnap.updatedAt).getTime() || 0 : 0
+  );
+
   res.json({
     config,
     serverTime: new Date().toISOString(),
     totalApplicants: applicants.length,
+    liveRevision: latestRevisionTs || Date.now(),
     persistenceMeta: {
       schemaVersion: 5,
       lastSavedAt: config.updatedAt || new Date().toISOString(),
@@ -1008,8 +1015,31 @@ router.get('/config', async (_req, res) => {
       totalWaQueue: Array.isArray(storeSnap?.waQueue) ? storeSnap.waQueue.length : 0,
       appliedMigrationsCount: 11,
       currentWebVersion: versions[0]?.versionTag || 'v2027.9.2',
-      totalVersionLogs: versions.length
+      totalVersionLogs: versions.length,
+      liveRevision: latestRevisionTs || Date.now()
     }
+  });
+});
+
+router.get('/live/status', async (_req, res) => {
+  const [cfgSnap, appsSnap, versSnap] = await Promise.all([
+    readSupabaseJson(CLOUD_CONFIG_SNAPSHOT),
+    readSupabaseJson(CLOUD_APPLICANTS_SNAPSHOT),
+    readSupabaseJson(CLOUD_VERSIONS_SNAPSHOT)
+  ]);
+  const cfgTs = cfgSnap?.updatedAt ? new Date(cfgSnap.updatedAt).getTime() || 0 : 0;
+  const appTs = appsSnap?.updatedAt ? new Date(appsSnap.updatedAt).getTime() || 0 : 0;
+  const verTs = versSnap?.updatedAt ? new Date(versSnap.updatedAt).getTime() || 0 : 0;
+  const rev = Math.max(cfgTs, appTs, verTs, 1);
+  const versions = Array.isArray(versSnap?.versions) ? versSnap.versions : BASELINE_VERSIONS;
+  res.json({
+    ok: true,
+    revision: rev,
+    lastSyncAt: new Date(rev).toISOString(),
+    configUpdatedAt: cfgSnap?.updatedAt || '',
+    currentWebVersion: versions[0]?.versionTag || 'v2027.9.2',
+    buildFingerprint: 'vercel-cloud',
+    totalApplicants: Array.isArray(appsSnap?.applicants) ? appsSnap.applicants.length : 0
   });
 });
 

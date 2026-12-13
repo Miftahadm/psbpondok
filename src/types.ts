@@ -310,6 +310,8 @@ export interface PersistenceMetaSummary {
   appliedMigrationsCount?: number;
   currentWebVersion?: string;
   totalVersionLogs?: number;
+  liveRevision?: number;
+  buildFingerprint?: string;
 }
 
 export type WebVersionCategory =

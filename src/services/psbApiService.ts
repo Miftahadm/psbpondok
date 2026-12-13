@@ -34,6 +34,10 @@ import {
   testBrowserSupabaseReadWrite,
   BrowserSupabaseDiagnoseResult
 } from './supabaseStorageService';
+import {
+  notifyLocalRealtimeMutation,
+  updateKnownLiveRevision
+} from './realtimeSyncService';
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
 
 declare const __PSB_BUILD_FINGERPRINT__: string;
@@ -1092,12 +1096,17 @@ export async function fetchPSBConfigBundle(): Promise<{
   const [apiRes, cloudCfg] = await Promise.all([
     safeApiFetch<{
       config?: PSBConfig;
+      liveRevision?: number;
       persistenceMeta?: PersistenceMetaSummary;
     }>('/api/config'),
     isCloudSupabaseConfigured()
       ? fetchCloudConfigSnapshot(bucketName).catch(() => null)
       : Promise.resolve(null)
   ]);
+
+  updateKnownLiveRevision(
+    apiRes.data?.liveRevision ?? apiRes.data?.persistenceMeta?.liveRevision
+  );
 
   const serverCfg =
     apiRes.isJson && apiRes.ok && apiRes.data?.config
@@ -1159,6 +1168,7 @@ export async function updatePSBConfigWithStatus(
 
   const apiRes = await safeApiFetch<{
     config?: PSBConfig;
+    liveRevision?: number;
     ephemeralOnly?: boolean;
     supabaseConfigured?: boolean;
     supabaseSaved?: boolean;
@@ -1169,6 +1179,10 @@ export async function updatePSBConfigWithStatus(
     headers: getStaffHeaders(password),
     body: JSON.stringify({ config: normalized })
   });
+
+  updateKnownLiveRevision(
+    apiRes.data?.liveRevision ?? apiRes.data?.persistenceMeta?.liveRevision
+  );
 
   const apiOk = Boolean(apiRes.isJson && apiRes.ok && apiRes.data?.config);
   const serverSaved = apiOk && !apiRes.data?.ephemeralOnly;
@@ -1185,9 +1199,7 @@ export async function updatePSBConfigWithStatus(
   const cloudRes = isCloudSupabaseConfigured()
     ? await autoBackupConfigToSupabase(finalConfig)
     : { ok: false };
-  if (isCloudSupabaseConfigured()) {
-    void broadcastCloudLiveSync('config');
-  }
+  notifyLocalRealtimeMutation('config');
 
   const cloudConfigured = Boolean(
     isCloudSupabaseConfigured() ||
@@ -1529,8 +1541,11 @@ export async function registerSantriApplicant(
 
   if (isCloudSupabaseConfigured()) {
     await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
-    void broadcastCloudLiveSync('applicants');
   }
+  notifyLocalRealtimeMutation('applicants', {
+    applicantId: createdApplicant.id,
+    registrationNumber: createdApplicant.registrationNumber
+  });
 
   return createdApplicant;
 }
@@ -1642,8 +1657,11 @@ export async function updateSantriApplicant(
 
   if (isCloudSupabaseConfigured()) {
     await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
-    void broadcastCloudLiveSync('applicants');
   }
+  notifyLocalRealtimeMutation('applicants', {
+    applicantId: updatedApplicant.id,
+    registrationNumber: updatedApplicant.registrationNumber
+  });
 
   return updatedApplicant;
 }
@@ -1652,10 +1670,11 @@ export async function removeSantriApplicant(
   id: string,
   password = DEFAULT_ADMIN_PIN
 ): Promise<void> {
-  await safeApiFetch(`/api/admin/applicants/${id}`, {
+  const apiRes = await safeApiFetch<{ liveRevision?: number }>(`/api/admin/applicants/${id}`, {
     method: 'DELETE',
     headers: getStaffHeaders(password)
   });
+  updateKnownLiveRevision(apiRes.data?.liveRevision);
 
   const deletedMap = {
     ...getDeletedApplicantsMap(),
@@ -1670,8 +1689,8 @@ export async function removeSantriApplicant(
   if (isCloudSupabaseConfigured()) {
     const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
     await pushCloudApplicantsSnapshot(nextList, deletedMap, bucketName);
-    void broadcastCloudLiveSync('applicants');
   }
+  notifyLocalRealtimeMutation('applicants', { applicantId: id, deleted: true });
 }
 
 // ============================================================================
@@ -1755,6 +1774,7 @@ export async function saveWhatsAppConfig(
       } catch {
         // ignore
       }
+      notifyLocalRealtimeMutation('wa');
       return apiRes.data.config;
     }
   }
@@ -1927,6 +1947,8 @@ export async function enqueueWhatsAppBroadcast(
       setLocalApplicants(apiRes.data.applicants);
       setLocalWaQueue(apiRes.data.queue);
       void syncFullStateToCloud();
+      notifyLocalRealtimeMutation('wa');
+      notifyLocalRealtimeMutation('applicants');
       return {
         addedCount: apiRes.data.addedCount || 0,
         queue: apiRes.data.queue,
@@ -2002,6 +2024,8 @@ export async function processWhatsAppQueue(
       setLocalApplicants(apiRes.data.applicants);
       setLocalWaQueue(apiRes.data.queue);
       void syncFullStateToCloud();
+      notifyLocalRealtimeMutation('wa');
+      notifyLocalRealtimeMutation('applicants');
       return {
         sentCount: apiRes.data.sentCount || 0,
         failedCount: apiRes.data.failedCount || 0,
@@ -2074,6 +2098,8 @@ export async function markApplicantWhatsAppSent(
     );
     setLocalApplicants(updatedList);
     void syncFullStateToCloud();
+    notifyLocalRealtimeMutation('wa');
+    notifyLocalRealtimeMutation('applicants', { applicantId });
     return {
       applicant: apiRes.data.applicant,
       queue: apiRes.data.queue || []
@@ -2243,6 +2269,7 @@ export async function restoreFullDatabaseBackup(
   }
 
   if (apiRes.isJson && apiRes.ok && apiRes.data?.config) {
+    updateKnownLiveRevision(apiRes.data.persistenceMeta?.liveRevision);
     const normalized = normalizeConfig({
       ...apiRes.data.config,
       updatedAt: new Date().toISOString()
@@ -2252,6 +2279,7 @@ export async function restoreFullDatabaseBackup(
       setLocalApplicants(apiRes.data.applicants);
     }
     void syncFullStateToCloud(normalized);
+    notifyLocalRealtimeMutation('all');
     return {
       mode: apiRes.data.mode || mode,
       addedApplicants: apiRes.data.addedApplicants || 0,
@@ -2607,11 +2635,12 @@ export async function addWebVersionEntry(
       throw new Error(apiRes.data?.error || 'Gagal menyimpan catatan versi web.');
     }
     if (apiRes.data?.entry && Array.isArray(apiRes.data?.versions)) {
+      updateKnownLiveRevision(apiRes.data.persistenceMeta?.liveRevision);
       if (isCloudSupabaseConfigured()) {
         await pushCloudVersionsSnapshot(apiRes.data.versions, bucketName);
       }
       void syncFullStateToCloud();
-      void broadcastCloudLiveSync('versions');
+      notifyLocalRealtimeMutation('versions');
       return {
         entry: apiRes.data.entry,
         currentVersion: apiRes.data.currentVersion || apiRes.data.entry.versionTag,
@@ -2680,7 +2709,7 @@ export async function deleteWebVersionEntry(
       await pushCloudVersionsSnapshot(apiRes.data.versions, bucketName);
     }
     void syncFullStateToCloud();
-    void broadcastCloudLiveSync('versions');
+    notifyLocalRealtimeMutation('versions');
     return {
       currentVersion: apiRes.data.currentVersion || 'v2027.9.2',
       versions: apiRes.data.versions
@@ -2750,6 +2779,7 @@ export async function submitPublicReRegistration(
       );
       setLocalApplicants(list);
       void syncFullStateToCloud();
+      notifyLocalRealtimeMutation('applicants', { applicantId: apiRes.data.applicant.id });
       return apiRes.data.applicant;
     }
   }
@@ -2816,6 +2846,7 @@ export async function autoAssignInterviewRooms(
     if (Array.isArray(apiRes.data?.applicants)) {
       setLocalApplicants(apiRes.data.applicants);
       void syncFullStateToCloud();
+      notifyLocalRealtimeMutation('applicants');
       return {
         assignedCount: apiRes.data.assignedCount || 0,
         applicants: apiRes.data.applicants
@@ -2856,6 +2887,7 @@ export async function verifyQrAndCheckIn(
         a.id === apiRes.data!.applicant!.id ? apiRes.data!.applicant! : a
       );
       setLocalApplicants(updated);
+      notifyLocalRealtimeMutation('applicants', { applicantId: apiRes.data.applicant.id });
     }
     return {
       valid: Boolean(apiRes.data.valid),
@@ -2909,6 +2941,7 @@ export async function saveStaffAccount(
   );
   if (apiRes.isJson) {
     if (!apiRes.ok) throw new Error(apiRes.data?.error || 'Gagal menyimpan akun panitia.');
+    notifyLocalRealtimeMutation('staff');
     return apiRes.data?.staff || [];
   }
   throw new Error('Server backend diperlukan untuk mengelola akun panitia.');
@@ -2927,6 +2960,7 @@ export async function deleteStaffAccount(
   );
   if (apiRes.isJson) {
     if (!apiRes.ok) throw new Error(apiRes.data?.error || 'Gagal menghapus akun panitia.');
+    notifyLocalRealtimeMutation('staff');
     return apiRes.data?.staff || [];
   }
   return [];

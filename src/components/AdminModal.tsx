@@ -93,10 +93,10 @@ import {
 import {
   DEFAULT_SUPABASE_BUCKET,
   isCloudSupabaseConfigured,
-  subscribeToCloudLiveSync,
   SUPABASE_ADMIN_ACCOUNT,
   uploadFileToSupabase
 } from '../services/supabaseStorageService';
+import { subscribeToRealtimeSync } from '../services/realtimeSyncService';
 import {
   downloadGraduationLetterPdf,
   downloadAgreementStatementPdf,
@@ -306,6 +306,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [newVerChangesText, setNewVerChangesText] = useState('');
   const [savingVersion, setSavingVersion] = useState(false);
   const [versionNotice, setVersionNotice] = useState<string | null>(null);
+  const [staffAuditRefreshTick, setStaffAuditRefreshTick] = useState(0);
 
   useEffect(() => {
     setBackupMeta(persistenceMeta);
@@ -394,15 +395,31 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
     void loadWebVersions();
 
-    const unsubscribe = subscribeToCloudLiveSync((eventType) => {
-      if (eventType === 'applicants') {
-        void loadApplicants();
-      } else if (eventType === 'config') {
+    const unsubscribe = subscribeToRealtimeSync((event) => {
+      if (event.scope === 'applicants' || event.scope === 'all') {
+        void loadApplicants(true);
+        setStaffAuditRefreshTick((n) => n + 1);
+      }
+      if (event.scope === 'config' || event.scope === 'all') {
         fetchPSBConfigBundle()
-          .then((bundle) => onConfigUpdated(bundle.config))
+          .then((bundle) => {
+            onConfigUpdated(bundle.config);
+            if (bundle.persistenceMeta) {
+              setBackupMeta(bundle.persistenceMeta);
+              onPersistenceMetaUpdated?.(bundle.persistenceMeta);
+            }
+          })
           .catch(() => {});
-      } else if (eventType === 'versions') {
+        setStaffAuditRefreshTick((n) => n + 1);
+      }
+      if (event.scope === 'versions' || event.scope === 'all') {
         void loadWebVersions();
+      }
+      if (event.scope === 'wa' || event.scope === 'all') {
+        void loadWhatsAppState();
+      }
+      if (event.scope === 'staff') {
+        setStaffAuditRefreshTick((n) => n + 1);
       }
     });
 
@@ -427,15 +444,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
 
   if (!isOpen) return null;
 
-  const loadApplicants = async () => {
-    setLoadingApplicants(true);
+  const loadApplicants = async (silent = false) => {
+    if (!silent) setLoadingApplicants(true);
     try {
       const list = await fetchAllApplicants(passwordInput || DEFAULT_ADMIN_PIN);
       setApplicants(list);
     } catch {
       // ignore
     } finally {
-      setLoadingApplicants(false);
+      if (!silent) setLoadingApplicants(false);
     }
   };
 
@@ -599,7 +616,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       } else if (result.serverSaved) {
         setSaveMessage({
           type: 'success',
-          text: 'Perubahan konfigurasi berhasil disimpan di Server Aplikasi & dicatat pada Versi Web.'
+          text: 'Perubahan berhasil disimpan & otomatis tersinkronisasi online ke semua perangkat aktif!'
         });
         setTimeout(() => setSaveMessage(null), 5000);
       } else {
@@ -648,6 +665,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       const rawText = await file.text();
       const parsed = JSON.parse(rawText);
       const res = await restoreFullDatabaseBackup(parsed, restoreMode, passwordInput || DEFAULT_ADMIN_PIN);
+      lastAppliedConfigRef.current = res.config;
       setDraftConfig(res.config);
       onConfigUpdated(res.config);
       setApplicants(res.applicants);
@@ -2198,6 +2216,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               <AdminStaffAuditTab
                 sessionRole={staffRole}
                 adminPassword={passwordInput || DEFAULT_ADMIN_PIN}
+                refreshSignal={staffAuditRefreshTick}
               />
             )}
 

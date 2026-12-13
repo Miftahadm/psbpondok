@@ -20,6 +20,7 @@ import {
 interface AdminStaffAuditTabProps {
   sessionRole: StaffRole;
   adminPassword: string;
+  refreshSignal?: number;
 }
 
 const ROLE_LABELS: Record<StaffRole, string> = {
@@ -32,7 +33,8 @@ const ROLE_LABELS: Record<StaffRole, string> = {
 
 export const AdminStaffAuditTab: React.FC<AdminStaffAuditTabProps> = ({
   sessionRole,
-  adminPassword
+  adminPassword,
+  refreshSignal = 0
 }) => {
   const isMainAdmin = sessionRole === 'admin_utama';
 
@@ -69,7 +71,7 @@ export const AdminStaffAuditTab: React.FC<AdminStaffAuditTabProps> = ({
 
   useEffect(() => {
     void loadData();
-  }, [sessionRole]);
+  }, [sessionRole, refreshSignal]);
 
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
