@@ -38,6 +38,19 @@ import {
   notifyLocalRealtimeMutation,
   updateKnownLiveRevision
 } from './realtimeSyncService';
+import {
+  canCurrentUserWriteAdminFirestore,
+  deleteFirestoreApplicant,
+  fetchFirestoreApplicants,
+  fetchFirestorePortalConfig,
+  fetchFirestoreWaQueue,
+  fetchFirestoreWebVersions,
+  saveFirestorePortalConfig,
+  syncAllAdminStateToFirestore,
+  syncFirestoreWaQueue,
+  upsertFirestoreApplicant,
+  upsertFirestoreWebVersion
+} from './firestoreSyncService';
 import { getRegistrationCountdownState } from '../utils/registrationSchedule';
 
 declare const __PSB_BUILD_FINGERPRINT__: string;
@@ -798,9 +811,33 @@ async function autoBackupConfigToSupabase(config: PSBConfig): Promise<CloudSyncR
 }
 
 export async function syncFullStateToCloud(overrideConfig?: PSBConfig): Promise<boolean> {
-  if (!isCloudSupabaseConfigured()) return false;
+  const localCfg = normalizeConfig(overrideConfig || getLocalConfig());
+  let firestoreOk = false;
+
   try {
-    const localCfg = normalizeConfig(overrideConfig || getLocalConfig());
+    if (await canCurrentUserWriteAdminFirestore()) {
+      const fsApplicants = await fetchFirestoreApplicants().catch(() => null);
+      const mergedForFs = fsApplicants
+        ? mergeApplicantsNewestWins(getLocalApplicants(), fsApplicants, getDeletedApplicantsMap())
+        : getLocalApplicants();
+      setLocalApplicants(mergedForFs);
+      const fsRes = await syncAllAdminStateToFirestore({
+        config: localCfg,
+        applicants: mergedForFs,
+        waQueue: getLocalWaQueue(),
+        versions: getLocalWebVersionBundle().versions
+      });
+      firestoreOk = fsRes.ok;
+    }
+  } catch {
+    firestoreOk = false;
+  }
+
+  if (!isCloudSupabaseConfigured()) {
+    return firestoreOk;
+  }
+
+  try {
     const bucketName = localCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
 
     const [remoteCfg, remoteAppsSnap] = await Promise.all([
@@ -849,9 +886,9 @@ export async function syncFullStateToCloud(overrideConfig?: PSBConfig): Promise<
         bucketName
       )
     ]);
-    return Boolean(cfgOk || appsOk || fullOk);
+    return Boolean(firestoreOk || cfgOk || appsOk || fullOk);
   } catch {
-    return false;
+    return firestoreOk;
   }
 }
 
@@ -1093,7 +1130,7 @@ export async function fetchPSBConfigBundle(): Promise<{
   const localCfg = getLocalConfig();
   const bucketName = localCfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
 
-  const [apiRes, cloudCfg] = await Promise.all([
+  const [apiRes, cloudCfg, firestoreCfg] = await Promise.all([
     safeApiFetch<{
       config?: PSBConfig;
       liveRevision?: number;
@@ -1101,7 +1138,8 @@ export async function fetchPSBConfigBundle(): Promise<{
     }>('/api/config'),
     isCloudSupabaseConfigured()
       ? fetchCloudConfigSnapshot(bucketName).catch(() => null)
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    fetchFirestorePortalConfig().catch(() => null)
   ]);
 
   updateKnownLiveRevision(
@@ -1113,9 +1151,27 @@ export async function fetchPSBConfigBundle(): Promise<{
       ? normalizeConfig(apiRes.data.config)
       : null;
   const normalizedCloudCfg = cloudCfg ? normalizeConfig(cloudCfg) : null;
+  const normalizedFirestoreCfg = firestoreCfg
+    ? normalizeConfig({
+        ...localCfg,
+        ...firestoreCfg,
+        contact: {
+          ...localCfg.contact,
+          ...(firestoreCfg.contact || {})
+        },
+        socialLinks: {
+          ...(localCfg.socialLinks || {}),
+          ...(firestoreCfg.socialLinks || {})
+        } as any,
+        formConfig: {
+          ...(localCfg.formConfig || {}),
+          ...(firestoreCfg.formConfig || {})
+        } as any
+      })
+    : null;
 
   let winningCfg: PSBConfig | null = null;
-  for (const candidate of [serverCfg, normalizedCloudCfg]) {
+  for (const candidate of [serverCfg, normalizedCloudCfg, normalizedFirestoreCfg]) {
     if (candidate) {
       winningCfg = pickNewerConfig(winningCfg, candidate);
     }
@@ -1123,8 +1179,8 @@ export async function fetchPSBConfigBundle(): Promise<{
 
   if (!winningCfg) {
     winningCfg = localCfg;
-  } else if (!serverCfg && normalizedCloudCfg) {
-    winningCfg = pickNewerConfig(localCfg, normalizedCloudCfg);
+  } else if (!serverCfg && (normalizedCloudCfg || normalizedFirestoreCfg)) {
+    winningCfg = pickNewerConfig(localCfg, winningCfg);
   }
 
   const finalCfg = normalizeConfig(winningCfg || localCfg);
@@ -1145,8 +1201,10 @@ export interface SavePSBConfigResult {
   config: PSBConfig;
   serverSaved: boolean;
   cloudSaved: boolean;
+  firestoreSaved: boolean;
   cloudConfigured: boolean;
   cloudError?: string;
+  requiresGoogleAdminAuth?: boolean;
 }
 
 export async function updatePSBConfigWithStatus(
@@ -1195,27 +1253,32 @@ export async function updatePSBConfigWithStatus(
     setLocalConfig(finalConfig);
   }
 
-  // Supabase cloud sync
-  const cloudRes = isCloudSupabaseConfigured()
-    ? await autoBackupConfigToSupabase(finalConfig)
-    : { ok: false };
+  // Primary Cloud Sync (Firebase Firestore + optional Supabase)
+  const [firestoreRes, cloudRes] = await Promise.all([
+    saveFirestorePortalConfig(finalConfig),
+    isCloudSupabaseConfigured()
+      ? autoBackupConfigToSupabase(finalConfig)
+      : Promise.resolve({ ok: false } as CloudSyncResult)
+  ]);
+
   notifyLocalRealtimeMutation('config');
 
-  const cloudConfigured = Boolean(
-    isCloudSupabaseConfigured() ||
-      apiRes.data?.supabaseConfigured ||
-      apiRes.data?.persistenceMeta?.supabaseRemoteConfigured
-  );
-  const cloudSaved = Boolean(cloudRes.ok || apiRes.data?.supabaseSaved);
+  const firestoreSaved = Boolean(firestoreRes.ok);
+  const supabaseSaved = Boolean(cloudRes.ok || apiRes.data?.supabaseSaved);
+  const cloudConfigured = true;
+  const cloudSaved = firestoreSaved || supabaseSaved;
+  const requiresGoogleAdminAuth = !firestoreSaved && !serverSaved && !supabaseSaved;
 
   return {
     config: finalConfig,
     serverSaved,
     cloudSaved,
+    firestoreSaved,
     cloudConfigured,
+    requiresGoogleAdminAuth,
     cloudError: cloudSaved
       ? undefined
-      : apiRes.data?.supabaseError || cloudRes.error
+      : firestoreRes.error || apiRes.data?.supabaseError || cloudRes.error
   };
 }
 
@@ -1230,24 +1293,29 @@ export async function updatePSBConfig(
 export async function syncApplicantsWithCloud(): Promise<SantriApplicant[]> {
   const localList = getLocalApplicants();
   const deletedMap = getDeletedApplicantsMap();
-  if (!isCloudSupabaseConfigured()) {
-    return localList;
-  }
+  const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
+
   try {
-    const cfg = getLocalConfig();
-    const bucketName = cfg.driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-    const cloudSnap = await fetchCloudApplicantsSnapshot(bucketName);
-    if (!cloudSnap || !Array.isArray(cloudSnap.applicants)) {
-      return localList;
-    }
+    const [cloudSnap, fsApplicants] = await Promise.all([
+      isCloudSupabaseConfigured()
+        ? fetchCloudApplicantsSnapshot(bucketName).catch(() => null)
+        : Promise.resolve(null),
+      fetchFirestoreApplicants().catch(() => null)
+    ]);
+
     const mergedDeletes = {
       ...deletedMap,
-      ...(cloudSnap.deletedApplicantIds || {})
+      ...(cloudSnap?.deletedApplicantIds || {})
     };
     setDeletedApplicantsMap(mergedDeletes);
 
-    // If cloud has newer snapshot, merge cleanly so new online registrations appear on every device
-    const merged = mergeApplicantsNewestWins(localList, cloudSnap.applicants, mergedDeletes);
+    let merged = localList;
+    if (cloudSnap && Array.isArray(cloudSnap.applicants)) {
+      merged = mergeApplicantsNewestWins(merged, cloudSnap.applicants, mergedDeletes);
+    }
+    if (Array.isArray(fsApplicants) && fsApplicants.length > 0) {
+      merged = mergeApplicantsNewestWins(merged, fsApplicants, mergedDeletes);
+    }
     setLocalApplicants(merged);
     return merged;
   } catch {
@@ -1259,13 +1327,14 @@ export async function fetchAllApplicants(
   password = DEFAULT_ADMIN_PIN
 ): Promise<SantriApplicant[]> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  const [apiRes, cloudSnap] = await Promise.all([
+  const [apiRes, cloudSnap, fsApplicants] = await Promise.all([
     safeApiFetch<{ applicants?: SantriApplicant[] }>('/api/admin/applicants', {
       headers: getStaffHeaders(password)
     }),
     isCloudSupabaseConfigured()
       ? fetchCloudApplicantsSnapshot(bucketName).catch(() => null)
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    fetchFirestoreApplicants().catch(() => null)
   ]);
 
   const deletedMap = {
@@ -1286,6 +1355,9 @@ export async function fetchAllApplicants(
   }
   if (cloudList) {
     merged = mergeApplicantsNewestWins(merged, cloudList, deletedMap);
+  }
+  if (Array.isArray(fsApplicants)) {
+    merged = mergeApplicantsNewestWins(merged, fsApplicants, deletedMap);
   }
 
   setLocalApplicants(merged);
@@ -1542,6 +1614,7 @@ export async function registerSantriApplicant(
   if (isCloudSupabaseConfigured()) {
     await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
   }
+  await upsertFirestoreApplicant(createdApplicant).catch(() => null);
   notifyLocalRealtimeMutation('applicants', {
     applicantId: createdApplicant.id,
     registrationNumber: createdApplicant.registrationNumber
@@ -1658,6 +1731,7 @@ export async function updateSantriApplicant(
   if (isCloudSupabaseConfigured()) {
     await pushCloudApplicantsSnapshot(nextList, getDeletedApplicantsMap(), bucketName);
   }
+  await upsertFirestoreApplicant(updatedApplicant).catch(() => null);
   notifyLocalRealtimeMutation('applicants', {
     applicantId: updatedApplicant.id,
     registrationNumber: updatedApplicant.registrationNumber
@@ -1690,6 +1764,7 @@ export async function removeSantriApplicant(
     const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
     await pushCloudApplicantsSnapshot(nextList, deletedMap, bucketName);
   }
+  await deleteFirestoreApplicant(id).catch(() => null);
   notifyLocalRealtimeMutation('applicants', { applicantId: id, deleted: true });
 }
 
@@ -1897,15 +1972,20 @@ export async function fetchWhatsAppQueue(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WhatsAppQueueItem[]> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  const [apiRes, cloudWa] = await Promise.all([
+  const [apiRes, cloudWa, fsWa] = await Promise.all([
     safeApiFetch<{ queue?: WhatsAppQueueItem[] }>('/api/admin/whatsapp/queue', {
       headers: getStaffHeaders(adminPassword)
     }),
     isCloudSupabaseConfigured()
       ? fetchCloudWaSnapshot(bucketName).catch(() => null)
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    fetchFirestoreWaQueue().catch(() => null)
   ]);
 
+  if (Array.isArray(fsWa) && fsWa.length > 0) {
+    setLocalWaQueue(fsWa);
+    return fsWa;
+  }
   if (cloudWa && Array.isArray(cloudWa.waQueue) && cloudWa.waQueue.length > 0) {
     setLocalWaQueue(cloudWa.waQueue);
     return cloudWa.waQueue;
@@ -2165,10 +2245,12 @@ export async function deleteWhatsAppQueueItem(
   );
   if (apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.queue)) {
     setLocalWaQueue(apiRes.data.queue);
+    void syncFirestoreWaQueue(apiRes.data.queue).catch(() => null);
     return apiRes.data.queue;
   }
   const nextQueue = getLocalWaQueue().filter((q) => q.id !== id);
   setLocalWaQueue(nextQueue);
+  void syncFirestoreWaQueue(nextQueue).catch(() => null);
   return nextQueue;
 }
 
@@ -2562,13 +2644,14 @@ export async function fetchWebVersions(
   adminPassword = DEFAULT_ADMIN_PIN
 ): Promise<WebVersionBundle> {
   const bucketName = getLocalConfig().driveConfig?.folderName || DEFAULT_SUPABASE_BUCKET;
-  const [apiRes, cloudVers] = await Promise.all([
+  const [apiRes, cloudVers, fsVersions] = await Promise.all([
     safeApiFetch<WebVersionBundle>('/api/admin/versions', {
       headers: getStaffHeaders(adminPassword)
     }),
     isCloudSupabaseConfigured()
       ? fetchCloudVersionsSnapshot(bucketName).catch(() => null)
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    fetchFirestoreWebVersions().catch(() => null)
   ]);
 
   const baseFallback = getLocalWebVersionBundle();
@@ -2576,7 +2659,8 @@ export async function fetchWebVersions(
   for (const list of [
     baseFallback.versions,
     apiRes.isJson && apiRes.ok && Array.isArray(apiRes.data?.versions) ? apiRes.data.versions : [],
-    cloudVers && Array.isArray(cloudVers.versions) ? cloudVers.versions : []
+    cloudVers && Array.isArray(cloudVers.versions) ? cloudVers.versions : [],
+    Array.isArray(fsVersions) ? fsVersions : []
   ]) {
     for (const v of list) {
       if (v?.id) byId.set(v.id, v);
@@ -2639,6 +2723,7 @@ export async function addWebVersionEntry(
       if (isCloudSupabaseConfigured()) {
         await pushCloudVersionsSnapshot(apiRes.data.versions, bucketName);
       }
+      await upsertFirestoreWebVersion(apiRes.data.entry).catch(() => null);
       void syncFullStateToCloud();
       notifyLocalRealtimeMutation('versions');
       return {
@@ -2650,7 +2735,7 @@ export async function addWebVersionEntry(
     }
   }
 
-  // Fallback for static Vercel deployments without Express /api backend
+  // Fallback for static deployments without Express /api backend
   const bundle = getLocalWebVersionBundle();
   const topTag = bundle.versions[0]?.versionTag || 'v2027.9.2';
   const match = topTag.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
@@ -2682,6 +2767,7 @@ export async function addWebVersionEntry(
   if (isCloudSupabaseConfigured()) {
     await pushCloudVersionsSnapshot(nextVersions, bucketName);
   }
+  await upsertFirestoreWebVersion(entry).catch(() => null);
   void syncFullStateToCloud();
   void broadcastCloudLiveSync('versions');
   return {

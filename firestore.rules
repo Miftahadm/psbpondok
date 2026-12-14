@@ -1,0 +1,527 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isPrimaryOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'kaizura01@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryOwner() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalMap(data, key) {
+      return !(key in data) || (data[key] is map);
+    }
+
+    function isValidAdminAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() > 3 && data.email.size() <= 200 &&
+        isOptionalString(data, 'displayName', 150) &&
+        data.role in ['admin_utama', 'verifikator', 'bendahara', 'penguji', 'pimpinan'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalConfig(data) {
+      return data.keys().hasAll([
+          'institutionName',
+          'institutionSubtitle',
+          'academicYear',
+          'heroHeading',
+          'heroSubheading',
+          'registrationOpenDate',
+          'registrationCloseDate',
+          'isRegistrationOpen',
+          'announcements',
+          'timeline',
+          'contact',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'institutionName',
+          'institutionSubtitle',
+          'academicYear',
+          'logoUrl',
+          'heroHeading',
+          'heroSubheading',
+          'registrationOpenDate',
+          'registrationCloseDate',
+          'isRegistrationOpen',
+          'announcements',
+          'timeline',
+          'contact',
+          'socialLinks',
+          'formConfig',
+          'clientUpdatedAt',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.institutionName is string && data.institutionName.size() <= 200 &&
+        data.institutionSubtitle is string && data.institutionSubtitle.size() <= 250 &&
+        data.academicYear is string && data.academicYear.size() <= 50 &&
+        isOptionalString(data, 'logoUrl', 250000) &&
+        data.heroHeading is string && data.heroHeading.size() <= 250 &&
+        data.heroSubheading is string && data.heroSubheading.size() <= 500 &&
+        data.registrationOpenDate is string && data.registrationOpenDate.size() <= 64 &&
+        data.registrationCloseDate is string && data.registrationCloseDate.size() <= 64 &&
+        data.isRegistrationOpen is bool &&
+        data.announcements is list && data.announcements.size() <= 30 &&
+        (data.announcements.size() == 0 || data.announcements[0] is map) &&
+        data.timeline is list && data.timeline.size() <= 20 &&
+        (data.timeline.size() == 0 || data.timeline[0] is map) &&
+        data.contact is map &&
+        isOptionalMap(data, 'socialLinks') &&
+        isOptionalMap(data, 'formConfig') &&
+        isOptionalString(data, 'clientUpdatedAt', 64) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApplicantRecord(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'registrationNumber',
+          'fullName',
+          'nik',
+          'gender',
+          'level',
+          'parentName',
+          'whatsapp',
+          'currentStage',
+          'verificationStatus',
+          'graduationStatus',
+          'documents',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'registrationNumber',
+          'fullName',
+          'nik',
+          'nisn',
+          'gender',
+          'level',
+          'targetClass',
+          'birthPlace',
+          'birthDate',
+          'parentName',
+          'whatsapp',
+          'email',
+          'address',
+          'city',
+          'province',
+          'previousSchool',
+          'previousSchoolNpsn',
+          'previousSchoolAddress',
+          'fatherName',
+          'fatherBirthPlace',
+          'fatherBirthDate',
+          'fatherProfession',
+          'fatherEducation',
+          'fatherIncome',
+          'motherName',
+          'motherBirthPlace',
+          'motherBirthDate',
+          'motherProfession',
+          'motherEducation',
+          'motherIncome',
+          'organization',
+          'angketTujuan',
+          'angketKemauan',
+          'angketPernahPondok',
+          'angketPernahUjian',
+          'angketSaudara',
+          'angketPenanggungJawab',
+          'angketPenyakitDahulu',
+          'angketPenyakitMenular',
+          'angketBelumDiterima',
+          'healthPenyakitTertentu',
+          'healthRawatInap',
+          'healthRawatInapKapan',
+          'healthDiagnosa',
+          'healthOperasi',
+          'healthAlergi',
+          'healthKulit',
+          'healthEpilepsi',
+          'healthPengobatan',
+          'healthObatRutin',
+          'healthRiwayatMenular',
+          'healthPenyakitBawaan',
+          'healthGigi',
+          'bsiVaNumber',
+          'examQueueNumber',
+          'paymentProofUrl',
+          'isPaymentVerified',
+          'waSentStatus',
+          'waSentAt',
+          'waLastTemplate',
+          'waLastError',
+          'agreementAccepted',
+          'agreementAcceptedAt',
+          'agreementStatementSnapshot',
+          'currentStage',
+          'verificationStatus',
+          'examScore',
+          'examScores',
+          'interview',
+          'reRegistration',
+          'graduationStatus',
+          'documents',
+          'driveDossierFileId',
+          'driveDossierLink',
+          'clientCreatedAt',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.registrationNumber is string && data.registrationNumber.size() <= 64 &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 150 &&
+        data.nik is string && data.nik.size() <= 32 &&
+        isOptionalString(data, 'nisn', 32) &&
+        data.gender in ['Putra', 'Putri'] &&
+        data.level is string && data.level.size() <= 80 &&
+        isOptionalString(data, 'targetClass', 80) &&
+        isOptionalString(data, 'birthPlace', 100) &&
+        isOptionalString(data, 'birthDate', 32) &&
+        data.parentName is string && data.parentName.size() <= 150 &&
+        data.whatsapp is string && data.whatsapp.size() <= 40 &&
+        isOptionalString(data, 'email', 150) &&
+        isOptionalString(data, 'address', 500) &&
+        isOptionalString(data, 'city', 100) &&
+        isOptionalString(data, 'province', 100) &&
+        isOptionalString(data, 'previousSchool', 200) &&
+        isOptionalString(data, 'previousSchoolNpsn', 32) &&
+        isOptionalString(data, 'previousSchoolAddress', 300) &&
+        isOptionalString(data, 'fatherName', 150) &&
+        isOptionalString(data, 'fatherBirthPlace', 100) &&
+        isOptionalString(data, 'fatherBirthDate', 32) &&
+        isOptionalString(data, 'fatherProfession', 120) &&
+        isOptionalString(data, 'fatherEducation', 80) &&
+        isOptionalString(data, 'fatherIncome', 80) &&
+        isOptionalString(data, 'motherName', 150) &&
+        isOptionalString(data, 'motherBirthPlace', 100) &&
+        isOptionalString(data, 'motherBirthDate', 32) &&
+        isOptionalString(data, 'motherProfession', 120) &&
+        isOptionalString(data, 'motherEducation', 80) &&
+        isOptionalString(data, 'motherIncome', 80) &&
+        isOptionalString(data, 'organization', 200) &&
+        isOptionalString(data, 'angketTujuan', 1000) &&
+        isOptionalString(data, 'angketKemauan', 100) &&
+        isOptionalString(data, 'angketPernahPondok', 100) &&
+        isOptionalString(data, 'angketPernahUjian', 100) &&
+        isOptionalString(data, 'angketSaudara', 300) &&
+        isOptionalString(data, 'angketPenanggungJawab', 200) &&
+        isOptionalString(data, 'angketPenyakitDahulu', 500) &&
+        isOptionalString(data, 'angketPenyakitMenular', 500) &&
+        isOptionalString(data, 'angketBelumDiterima', 500) &&
+        isOptionalString(data, 'healthPenyakitTertentu', 500) &&
+        isOptionalString(data, 'healthRawatInap', 100) &&
+        isOptionalString(data, 'healthRawatInapKapan', 150) &&
+        isOptionalString(data, 'healthDiagnosa', 300) &&
+        isOptionalString(data, 'healthOperasi', 300) &&
+        isOptionalString(data, 'healthAlergi', 300) &&
+        isOptionalString(data, 'healthKulit', 300) &&
+        isOptionalString(data, 'healthEpilepsi', 150) &&
+        isOptionalString(data, 'healthPengobatan', 300) &&
+        isOptionalString(data, 'healthObatRutin', 300) &&
+        isOptionalString(data, 'healthRiwayatMenular', 300) &&
+        isOptionalString(data, 'healthPenyakitBawaan', 300) &&
+        isOptionalString(data, 'healthGigi', 300) &&
+        isOptionalString(data, 'bsiVaNumber', 64) &&
+        isOptionalString(data, 'examQueueNumber', 64) &&
+        isOptionalString(data, 'paymentProofUrl', 50000) &&
+        (!('isPaymentVerified' in data) || data.isPaymentVerified is bool) &&
+        (!('waSentStatus' in data) || data.waSentStatus in ['Belum Dikirim', 'Antrean', 'Sudah Dikirim', 'Gagal']) &&
+        isOptionalString(data, 'waSentAt', 64) &&
+        isOptionalString(data, 'waLastTemplate', 150) &&
+        isOptionalString(data, 'waLastError', 500) &&
+        (!('agreementAccepted' in data) || data.agreementAccepted is bool) &&
+        isOptionalString(data, 'agreementAcceptedAt', 64) &&
+        isOptionalString(data, 'agreementStatementSnapshot', 4000) &&
+        data.currentStage is int && data.currentStage >= 1 && data.currentStage <= 6 &&
+        data.verificationStatus in ['Menunggu Verifikasi', 'Terverifikasi', 'Perlu Perbaikan'] &&
+        (!('examScore' in data) || data.examScore is number) &&
+        isOptionalMap(data, 'examScores') &&
+        isOptionalMap(data, 'interview') &&
+        isOptionalMap(data, 'reRegistration') &&
+        data.graduationStatus in ['Belum Ditentukan', 'Lulus Seleksi', 'Cadangan', 'Tidak Lulus'] &&
+        data.documents is list && data.documents.size() <= 30 &&
+        (data.documents.size() == 0 || data.documents[0] is map) &&
+        isOptionalString(data, 'driveDossierFileId', 200) &&
+        isOptionalString(data, 'driveDossierLink', 1000) &&
+        isOptionalString(data, 'clientCreatedAt', 64) &&
+        isOptionalString(data, 'clientUpdatedAt', 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaQueueEntry(data) {
+      return data.keys().hasAll([
+          'id',
+          'applicantId',
+          'registrationNumber',
+          'recipientName',
+          'whatsapp',
+          'templateName',
+          'message',
+          'status',
+          'queuedAt',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'applicantId',
+          'registrationNumber',
+          'recipientName',
+          'whatsapp',
+          'templateName',
+          'message',
+          'status',
+          'error',
+          'queuedAt',
+          'sentAt',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.applicantId) &&
+        data.registrationNumber is string && data.registrationNumber.size() <= 64 &&
+        data.recipientName is string && data.recipientName.size() <= 150 &&
+        data.whatsapp is string && data.whatsapp.size() <= 40 &&
+        data.templateName is string && data.templateName.size() <= 120 &&
+        data.message is string && data.message.size() <= 2000 &&
+        data.status in ['Antrean', 'Sudah Dikirim', 'Gagal'] &&
+        isOptionalString(data, 'error', 500) &&
+        data.queuedAt is string && data.queuedAt.size() <= 64 &&
+        isOptionalString(data, 'sentAt', 64) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebVersionLog(data) {
+      return data.keys().hasAll([
+          'id',
+          'versionTag',
+          'title',
+          'category',
+          'summary',
+          'changes',
+          'source',
+          'recordedAt',
+          'recordedBy',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'versionTag',
+          'title',
+          'category',
+          'summary',
+          'changes',
+          'source',
+          'buildFingerprint',
+          'recordedAt',
+          'recordedBy',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.versionTag is string && data.versionTag.size() <= 64 &&
+        data.title is string && data.title.size() <= 200 &&
+        data.category is string && data.category.size() <= 80 &&
+        data.summary is string && data.summary.size() <= 1000 &&
+        data.changes is list && data.changes.size() <= 30 &&
+        (data.changes.size() == 0 || data.changes[0] is string) &&
+        data.source is string && data.source.size() <= 40 &&
+        isOptionalString(data, 'buildFingerprint', 64) &&
+        data.recordedAt is string && data.recordedAt.size() <= 64 &&
+        data.recordedBy is string && data.recordedBy.size() <= 150 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Admins registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isPrimaryOwner() || isOwner(uid));
+      allow list: if isPrimaryOwner();
+      allow create: if isPrimaryOwner() &&
+        isValidId(uid) &&
+        isValidAdminAccount(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isPrimaryOwner() &&
+        isValidId(uid) &&
+        isValidAdminAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isPrimaryOwner() && isValidId(uid);
+    }
+
+    // 2. Public non-PII Portal Configuration ('main' only)
+    match /portal_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        configId == 'main' &&
+        isValidPortalConfig(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        configId == 'main' &&
+        isValidPortalConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 3. Santri Applicants (PII Protected)
+    match /applicants/{applicantId} {
+      allow get: if isValidId(applicantId) && (isAdmin() || isOwner(existing().ownerUid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(applicantId) &&
+        isValidApplicantRecord(incoming()) &&
+        incoming().id == applicantId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().ownerUid == request.auth.uid) ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().graduationStatus == 'Belum Ditentukan' &&
+            incoming().verificationStatus == 'Menunggu Verifikasi' &&
+            incoming().currentStage == 1
+          )
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(applicantId) &&
+        isValidApplicantRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().ownerUid) &&
+            existing().graduationStatus == 'Belum Ditentukan' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName',
+              'parentName',
+              'whatsapp',
+              'email',
+              'address',
+              'previousSchool',
+              'documents',
+              'clientUpdatedAt',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(applicantId);
+    }
+
+    // 4. WhatsApp Queue (Admin only)
+    match /wa_queue/{queueId} {
+      allow get: if isValidId(queueId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(queueId) &&
+        isValidWaQueueEntry(incoming()) &&
+        incoming().id == queueId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(queueId) &&
+        isValidWaQueueEntry(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(queueId);
+    }
+
+    // 5. Web Version Logs (Admin only)
+    match /web_versions/{versionId} {
+      allow get: if isValidId(versionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(versionId) &&
+        isValidWebVersionLog(incoming()) &&
+        incoming().id == versionId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(versionId) &&
+        isValidWebVersionLog(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(versionId);
+    }
+  }
+}

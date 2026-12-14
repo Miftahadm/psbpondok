@@ -2,6 +2,7 @@ import {
   broadcastCloudLiveSync,
   subscribeToCloudLiveSync
 } from './supabaseStorageService';
+import { subscribeToFirestorePortalConfig } from './firestoreSyncService';
 
 export type LiveSyncScope =
   | 'config'
@@ -15,7 +16,7 @@ export interface LiveSyncEvent {
   scope: LiveSyncScope;
   revision?: number;
   updatedAt?: string;
-  source: 'websocket' | 'sse' | 'broadcast_channel' | 'supabase' | 'reconnect';
+  source: 'websocket' | 'sse' | 'broadcast_channel' | 'supabase' | 'firestore' | 'reconnect';
   detail?: Record<string, any>;
 }
 
@@ -29,6 +30,7 @@ class CrossDeviceRealtimeSyncManager {
   private sse: EventSource | null = null;
   private channel: BroadcastChannel | null = null;
   private supabaseUnsub: (() => void) | null = null;
+  private firestoreConfigUnsub: (() => void) | null = null;
 
   private started = false;
   private wsEverOpened = false;
@@ -142,6 +144,19 @@ class CrossDeviceRealtimeSyncManager {
       });
     });
 
+    // 2b. Firebase Firestore live listener for portal_config/main across ALL devices & hosts
+    try {
+      this.firestoreConfigUnsub = subscribeToFirestorePortalConfig((cfgPartial) => {
+        this.emit({
+          scope: 'config',
+          updatedAt: cfgPartial.updatedAt,
+          source: 'firestore'
+        });
+      });
+    } catch {
+      this.firestoreConfigUnsub = null;
+    }
+
     // 3. Browser lifecycle listeners
     window.addEventListener('online', this.handleOnline);
     window.addEventListener('focus', this.handleVisibilityOrFocus);
@@ -198,6 +213,10 @@ class CrossDeviceRealtimeSyncManager {
     if (this.supabaseUnsub) {
       this.supabaseUnsub();
       this.supabaseUnsub = null;
+    }
+    if (this.firestoreConfigUnsub) {
+      this.firestoreConfigUnsub();
+      this.firestoreConfigUnsub = null;
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleOnline);

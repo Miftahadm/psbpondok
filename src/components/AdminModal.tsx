@@ -96,6 +96,18 @@ import {
   SUPABASE_ADMIN_ACCOUNT,
   uploadFileToSupabase
 } from '../services/supabaseStorageService';
+import {
+  PRIMARY_ADMIN_EMAIL,
+  signInFirebaseAdminWithGoogle,
+  signOutFirebaseUser,
+  subscribeFirebaseAuthState
+} from '../firebase';
+import {
+  canCurrentUserWriteAdminFirestore,
+  saveFirestorePortalConfig,
+  subscribeToFirestoreApplicants,
+  syncAllAdminStateToFirestore
+} from '../services/firestoreSyncService';
 import { subscribeToRealtimeSync } from '../services/realtimeSyncService';
 import {
   downloadGraduationLetterPdf,
@@ -286,6 +298,12 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [supabaseDiagnose, setSupabaseDiagnose] = useState<SupabaseDiagnoseSummary | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
 
+  // Firebase Firestore Cloud Online Auth state
+  const [firebaseCloudReady, setFirebaseCloudReady] = useState(false);
+  const [firebaseCloudEmail, setFirebaseCloudEmail] = useState<string | null>(null);
+  const [connectingFirebaseCloud, setConnectingFirebaseCloud] = useState(false);
+  const [firebaseCloudError, setFirebaseCloudError] = useState<string | null>(null);
+
   const lastAppliedConfigRef = useRef<PSBConfig>(config);
   const wasUnlockedOpenRef = useRef<boolean>(false);
 
@@ -311,6 +329,27 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   useEffect(() => {
     setBackupMeta(persistenceMeta);
   }, [persistenceMeta]);
+
+  useEffect(() => {
+    const unsub = subscribeFirebaseAuthState(({ user }) => {
+      setFirebaseCloudEmail(user?.email || null);
+      if (!user) {
+        setFirebaseCloudReady(false);
+        return;
+      }
+      void canCurrentUserWriteAdminFirestore().then((ok) => {
+        setFirebaseCloudReady(ok);
+        if (!ok && user.email) {
+          setFirebaseCloudError(
+            `Akun ${user.email} belum terdaftar sebagai Admin Cloud. Gunakan akun Google ${PRIMARY_ADMIN_EMAIL}.`
+          );
+        } else {
+          setFirebaseCloudError(null);
+        }
+      });
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     const isNowUnlockedOpen = Boolean(isOpen && isUnlocked);
@@ -429,6 +468,16 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   }, [isOpen, isUnlocked]);
 
   useEffect(() => {
+    if (!isOpen || !isUnlocked || !firebaseCloudReady) return;
+    const unsubApps = subscribeToFirestoreApplicants(() => {
+      void loadApplicants(true);
+    });
+    return () => {
+      unsubApps();
+    };
+  }, [isOpen, isUnlocked, firebaseCloudReady]);
+
+  useEffect(() => {
     setCurrentPage(1);
   }, [
     searchQuery,
@@ -510,6 +559,54 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setAuthError(null);
   };
 
+  const handleConnectFirebaseCloud = async (alsoSaveConfig = true) => {
+    setConnectingFirebaseCloud(true);
+    setFirebaseCloudError(null);
+    try {
+      const user = await signInFirebaseAdminWithGoogle();
+      setFirebaseCloudEmail(user?.email || null);
+      const allowed = await canCurrentUserWriteAdminFirestore();
+      setFirebaseCloudReady(allowed);
+      if (!allowed) {
+        const msg = `Akun ${user?.email || 'terpilih'} bukan Admin Cloud (${PRIMARY_ADMIN_EMAIL}). Silakan pilih akun Google ${PRIMARY_ADMIN_EMAIL}.`;
+        setFirebaseCloudError(msg);
+        setBackupNotice(msg);
+        return;
+      }
+      const syncRes = await syncAllAdminStateToFirestore({
+        config: draftConfig,
+        applicants,
+        waQueue,
+        versions: webVersions
+      });
+      if (alsoSaveConfig && syncRes.ok) {
+        await saveFirestorePortalConfig(draftConfig);
+        onConfigUpdated(draftConfig);
+        setSaveMessage({
+          type: 'success',
+          text: `Cloud Online aktif (${user.email})! Seluruh perubahan & data (${syncRes.syncedApplicants} santri) tersimpan online dan langsung sinkron ke semua perangkat.`
+        });
+      }
+      setBackupNotice(
+        syncRes.ok
+          ? `Cloud Online Firebase aktif (${user.email}) · ${syncRes.syncedApplicants} data santri tersinkron lintas perangkat.`
+          : syncRes.error || 'Gagal menyinkronkan ke Cloud Online.'
+      );
+    } catch (err: any) {
+      const errMsg = err?.message || 'Login Google dibatalkan atau gagal.';
+      setFirebaseCloudError(errMsg);
+      setBackupNotice(errMsg);
+    } finally {
+      setConnectingFirebaseCloud(false);
+    }
+  };
+
+  const handleDisconnectFirebaseCloud = async () => {
+    await signOutFirebaseUser();
+    setFirebaseCloudReady(false);
+    setFirebaseCloudEmail(null);
+  };
+
   const handleSyncCloudNow = async () => {
     setSyncingCloud(true);
     setBackupNotice(null);
@@ -517,11 +614,11 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       const ok = await syncFullStateToCloud(draftConfig);
       if (ok) {
         setBackupNotice(
-          `Sinkronisasi penuh ke Supabase (${draftConfig.driveConfig?.connectedAdminEmail || SUPABASE_ADMIN_ACCOUNT}) berhasil.`
+          `Sinkronisasi penuh ke Cloud Online (${firebaseCloudEmail || draftConfig.driveConfig?.connectedAdminEmail || SUPABASE_ADMIN_ACCOUNT}) berhasil untuk semua perangkat.`
         );
       } else {
         setBackupNotice(
-          'Supabase belum terhubung. Cek konfigurasi Environment Variable atau gunakan cadangan JSON.'
+          `Cloud Online belum terhubung. Klik "Hubungkan Cloud Online (${PRIMARY_ADMIN_EMAIL})" di atas agar sinkron di semua perangkat.`
         );
       }
     } finally {
@@ -607,22 +704,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       onConfigUpdated(result.config);
       void loadWebVersions();
 
-      if (result.cloudSaved) {
+      if (result.firestoreSaved || result.cloudSaved) {
         setSaveMessage({
           type: 'success',
-          text: 'Perubahan berhasil disimpan ke Supabase Cloud dan langsung aktif di semua perangkat!'
+          text: result.firestoreSaved
+            ? 'Perubahan berhasil disimpan ke Cloud Online (Firebase Firestore) dan langsung aktif di semua perangkat!'
+            : 'Perubahan berhasil disimpan ke Cloud dan langsung aktif di semua perangkat!'
         });
         setTimeout(() => setSaveMessage(null), 5000);
       } else if (result.serverSaved) {
         setSaveMessage({
           type: 'success',
-          text: 'Perubahan berhasil disimpan & otomatis tersinkronisasi online ke semua perangkat aktif!'
+          text: 'Perubahan tersimpan di server & tersinkron ke semua perangkat aktif!'
         });
         setTimeout(() => setSaveMessage(null), 5000);
       } else {
         setSaveMessage({
           type: 'warning',
-          text: `Perubahan tersimpan lokal. ${result.cloudError || 'Pastikan koneksi Supabase aktif agar sinkron di semua perangkat.'}`
+          text: `Perubahan baru tersimpan lokal di browser ini. Hubungkan Akun Google Admin (${PRIMARY_ADMIN_EMAIL}) di atas agar tersimpan online di semua perangkat.`
         });
       }
     } catch (err: any) {
@@ -1397,7 +1496,35 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               </h3>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isUnlocked && (
+              firebaseCloudReady ? (
+                <button
+                  type="button"
+                  onClick={handleDisconnectFirebaseCloud}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-700 border border-emerald-400/50 text-[11px] font-bold text-white inline-flex items-center gap-1.5 transition cursor-pointer"
+                  title="Cloud Online Firebase Aktif (Klik untuk ganti akun Google)"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#E5C158]" />
+                  <span>Cloud Online: {firebaseCloudEmail || PRIMARY_ADMIN_EMAIL}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={connectingFirebaseCloud}
+                  onClick={() => void handleConnectFirebaseCloud(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#C59B27] hover:bg-[#b58c1f] text-[#06301E] text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer shadow-sm disabled:opacity-60"
+                  title="Hubungkan Akun Google Admin agar perubahan tersimpan online di semua perangkat"
+                >
+                  {connectingFirebaseCloud ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Globe className="w-3.5 h-3.5" />
+                  )}
+                  <span>Aktifkan Cloud Online (Google Admin)</span>
+                </button>
+              )
+            )}
             {isUnlocked && (
               <button
                 type="button"
@@ -1673,7 +1800,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
             {/* Notification Banner */}
             {saveMessage && (
               <div
-                className={`mx-6 mt-4 p-3.5 rounded-xl border text-xs font-semibold flex items-start gap-2.5 ${
+                className={`mx-6 mt-4 p-3.5 rounded-xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2.5 ${
                   saveMessage.type === 'warning'
                     ? 'bg-amber-50 border-amber-300 text-amber-900'
                     : saveMessage.type === 'error'
@@ -1681,14 +1808,31 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     : 'bg-emerald-50 border-emerald-200 text-emerald-800'
                 }`}
               >
-                {saveMessage.type === 'warning' ? (
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-                ) : saveMessage.type === 'error' ? (
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                <div className="flex items-start gap-2.5 flex-1">
+                  {saveMessage.type === 'warning' ? (
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                  ) : saveMessage.type === 'error' ? (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                  )}
+                  <span className="leading-relaxed">{saveMessage.text}</span>
+                </div>
+                {saveMessage.type === 'warning' && !firebaseCloudReady && (
+                  <button
+                    type="button"
+                    disabled={connectingFirebaseCloud}
+                    onClick={() => void handleConnectFirebaseCloud(true)}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    {connectingFirebaseCloud ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5 text-[#E5C158]" />
+                    )}
+                    <span>Hubungkan Google Cloud &amp; Simpan Online</span>
+                  </button>
                 )}
-                <span className="leading-relaxed">{saveMessage.text}</span>
               </div>
             )}
 
@@ -2029,21 +2173,37 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   </div>
                 </div>
 
-                {/* PENYIMPANAN SUPABASE & CADANGAN DATA */}
+                {/* PENYIMPANAN CLOUD ONLINE & CADANGAN DATA */}
                 <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Database className="w-4 h-4 text-[#0B4F32]" />
                       <h5 className="text-xs font-extrabold text-[#0B4F32] uppercase tracking-wider">
-                        Penyimpanan Supabase &amp; Cadangan Data
+                        Penyimpanan Cloud Online (Semua Perangkat) &amp; Cadangan Data
                       </h5>
                     </div>
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-emerald-300 text-[#0B4F32]">
-                      {isCloudSupabaseConfigured() || backupMeta?.supabaseRemoteConfigured
-                        ? `Terhubung · ${SUPABASE_ADMIN_ACCOUNT}`
-                        : `Siap (Lokal/Server) · ${SUPABASE_ADMIN_ACCOUNT}`}
+                    <span
+                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                        firebaseCloudReady ||
+                        isCloudSupabaseConfigured() ||
+                        backupMeta?.supabaseRemoteConfigured
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-amber-100 text-amber-900 border-amber-300'
+                      }`}
+                    >
+                      {firebaseCloudReady
+                        ? `Cloud Online Aktif · ${firebaseCloudEmail || PRIMARY_ADMIN_EMAIL}`
+                        : isCloudSupabaseConfigured() || backupMeta?.supabaseRemoteConfigured
+                        ? `Supabase Terhubung · ${SUPABASE_ADMIN_ACCOUNT}`
+                        : `Klik Hubungkan Google Admin (${PRIMARY_ADMIN_EMAIL})`}
                     </span>
                   </div>
+
+                  {firebaseCloudError && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900 font-medium">
+                      {firebaseCloudError}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                     <div className="p-2.5 rounded-lg bg-white border border-emerald-200">
@@ -2071,6 +2231,24 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={connectingFirebaseCloud}
+                      onClick={() => void handleConnectFirebaseCloud(true)}
+                      className="px-3 py-2 rounded-xl bg-[#0B4F32] hover:bg-[#083B25] text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {connectingFirebaseCloud ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Globe className="w-3.5 h-3.5 text-[#E5C158]" />
+                      )}
+                      <span>
+                        {firebaseCloudReady
+                          ? 'Sinkronkan Cloud Online (Firebase)'
+                          : `Hubungkan Cloud Online (${PRIMARY_ADMIN_EMAIL})`}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
                       disabled={diagnosingSupabase}
                       onClick={async () => {
                         setDiagnosingSupabase(true);
@@ -2090,7 +2268,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       ) : (
                         <Database className="w-3.5 h-3.5" />
                       )}
-                      <span>Cek Koneksi Supabase</span>
+                      <span>Cek Koneksi Supabase (Opsional)</span>
                     </button>
 
                     <button
@@ -2179,7 +2357,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    Simpan Pengaturan ke Supabase
+                    Simpan &amp; Sinkronkan Online
                   </button>
                 </div>
               </form>
@@ -2422,7 +2600,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    Simpan Pengumuman ke Supabase
+                    Simpan Pengumuman &amp; Sinkronkan Online
                   </button>
                 </div>
               </form>
@@ -2726,7 +2904,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    Simpan Pengaturan Formulir ke Supabase
+                    Simpan Pengaturan Formulir &amp; Sinkronkan Online
                   </button>
                 </div>
               </form>
@@ -3242,7 +3420,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    Simpan Profil, Sosmed & Maps ke Supabase
+                    Simpan Profil, Sosmed &amp; Maps Online
                   </button>
                 </div>
               </form>

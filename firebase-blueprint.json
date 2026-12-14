@@ -1,0 +1,431 @@
+{
+  "entities": {
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Akun administrator / panitia PSB yang diotorisasi untuk menulis dan mengelola data cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID milik admin",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Alamat email Google terverifikasi milik admin",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nama tampilan admin",
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin_utama", "verifikator", "bendahara", "penguji", "pimpinan"],
+          "description": "Peran akses panitia PSB"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat dibuat"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat diperbarui"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "PortalConfig": {
+      "title": "PortalConfig",
+      "description": "Konfigurasi publik Portal PSB Pondok Pesantren Trubus Iman yang tersinkron real-time ke seluruh perangkat.",
+      "type": "object",
+      "properties": {
+        "institutionName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "institutionSubtitle": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "heroHeading": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "heroSubheading": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "registrationOpenDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "registrationCloseDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isRegistrationOpen": {
+          "type": "boolean"
+        },
+        "announcements": {
+          "type": "array",
+          "description": "Daftar kartu pengumuman (maksimal 30 item)"
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Tahapan alur pendaftaran (maksimal 20 item)"
+        },
+        "contact": {
+          "type": "object",
+          "description": "Informasi alamat, kontak resmi pesantren, narahubung, dan Google Maps"
+        },
+        "socialLinks": {
+          "type": "object",
+          "description": "Tautan media sosial resmi pesantren"
+        },
+        "formConfig": {
+          "type": "object",
+          "description": "Pengaturan formulir pendaftaran, jenjang, dan berkas wajib"
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "institutionName",
+        "institutionSubtitle",
+        "academicYear",
+        "heroHeading",
+        "heroSubheading",
+        "registrationOpenDate",
+        "registrationCloseDate",
+        "isRegistrationOpen",
+        "announcements",
+        "timeline",
+        "contact",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SantriApplicantRecord": {
+      "title": "SantriApplicantRecord",
+      "description": "Data calon santri/santriwati PSB yang dikelola admin dan wali santri terautentikasi.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "registrationNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "nik": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "nisn": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Putra", "Putri"]
+        },
+        "level": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "birthPlace": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "birthDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "parentName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "previousSchool": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "currentStage": {
+          "type": "number"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["Menunggu Verifikasi", "Terverifikasi", "Perlu Perbaikan"]
+        },
+        "graduationStatus": {
+          "type": "string",
+          "enum": ["Belum Ditentukan", "Lulus Seleksi", "Cadangan", "Tidak Lulus"]
+        },
+        "documents": {
+          "type": "array"
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "registrationNumber",
+        "fullName",
+        "nik",
+        "gender",
+        "level",
+        "parentName",
+        "whatsapp",
+        "currentStage",
+        "verificationStatus",
+        "graduationStatus",
+        "documents",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WaQueueEntry": {
+      "title": "WaQueueEntry",
+      "description": "Item antrean notifikasi WhatsApp calon santri (khusus akses Admin).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "applicantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "registrationNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recipientName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "templateName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Antrean", "Sudah Dikirim", "Gagal"]
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "queuedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sentAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "applicantId",
+        "registrationNumber",
+        "recipientName",
+        "whatsapp",
+        "templateName",
+        "message",
+        "status",
+        "queuedAt",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebVersionLog": {
+      "title": "WebVersionLog",
+      "description": "Catatan riwayat pembaruan sistem dan konfigurasi Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "versionTag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "changes": {
+          "type": "array"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "buildFingerprint": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recordedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recordedBy": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "versionTag",
+        "title",
+        "category",
+        "summary",
+        "changes",
+        "source",
+        "recordedAt",
+        "recordedBy",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminAccount" },
+      "description": "Daftar UID panitia/admin yang diizinkan mengelola database PSB."
+    },
+    "/portal_config/{configId}": {
+      "schema": { "$ref": "#/entities/PortalConfig" },
+      "description": "Konfigurasi utama portal PSB (dokumen 'main') untuk sinkronisasi langsung lintas perangkat."
+    },
+    "/applicants/{applicantId}": {
+      "schema": { "$ref": "#/entities/SantriApplicantRecord" },
+      "description": "Data calon santri PSB Pondok Pesantren Trubus Iman."
+    },
+    "/wa_queue/{queueId}": {
+      "schema": { "$ref": "#/entities/WaQueueEntry" },
+      "description": "Antrean pesan WhatsApp panitia PSB."
+    },
+    "/web_versions/{versionId}": {
+      "schema": { "$ref": "#/entities/WebVersionLog" },
+      "description": "Riwayat versi dan pembaruan aplikasi PSB."
+    }
+  }
+}
