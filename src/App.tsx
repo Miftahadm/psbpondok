@@ -33,7 +33,11 @@ import {
   fetchPSBConfigBundle,
   DEFAULT_PSB_CONFIG
 } from './services/psbApiService';
-import { getRegistrationCountdownState } from './utils/registrationSchedule';
+import {
+  getEffectiveTimelineStageStatus,
+  getRegistrationCountdownState,
+  getScheduleAccessTermsSummary
+} from './utils/registrationSchedule';
 import {
   buildDynamicGuideChapters,
   hasGuideUpdate,
@@ -163,6 +167,7 @@ export default function App() {
 
   // Compute 3-phase registration schedule & countdown state (upcoming -> open -> ended)
   const scheduleState = getRegistrationCountdownState(config, nowTime);
+  const accessTerms = getScheduleAccessTermsSummary(config, scheduleState);
 
   // Automatically synchronize Audio-Visual Guide whenever app code or config updates
   const guideBundle = useMemo(
@@ -483,6 +488,8 @@ export default function App() {
 
                   {scheduleState.phase === 'upcoming' && (
                     <div className="pt-1.5 text-[11px] text-amber-100/95 leading-snug">
+                      Periode: <strong>{scheduleState.dateRangeReadableWita}</strong>
+                      <br />
                       Dibuka: <strong>{scheduleState.openDateFormattedWita}</strong>
                       <br />
                       <span className="text-amber-200/90">
@@ -492,15 +499,19 @@ export default function App() {
                   )}
 
                   {scheduleState.phase === 'open' && (
-                    <div className="pt-1 text-[11px] text-emerald-100/85">
+                    <div className="pt-1 text-[11px] text-emerald-100/90 leading-snug">
+                      Periode: <strong>{scheduleState.dateRangeReadableWita}</strong>
+                      <br />
                       Batas Akhir: <strong>{scheduleState.closeDateFormattedWita}</strong>
                     </div>
                   )}
 
                   {scheduleState.phase === 'ended' && (
-                    <div className="pt-1 text-[11px] text-red-100/90">
+                    <div className="pt-1 text-[11px] text-red-100/90 leading-snug">
+                      Periode: <strong>{scheduleState.dateRangeReadableWita}</strong>
+                      <br />
                       Jadwal Berakhir: <strong>{scheduleState.closeDateFormattedWita}</strong> ·
-                      Input publik ditutup
+                      Input publik ditutup (kecuali Admin)
                     </div>
                   )}
                 </div>
@@ -591,10 +602,10 @@ export default function App() {
                       <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
                         <span className="text-xs text-stone-500">
                           {scheduleState.canPublicInput
-                            ? 'Seluruh data & berkas otomatis tersimpan di Supabase'
+                            ? `Dibuka hingga ${scheduleState.closeDateFormattedWita} · Tersimpan online`
                             : scheduleState.phase === 'upcoming'
-                            ? `Input formulir dibuka pada ${scheduleState.openDateFormattedWita}`
-                            : 'Pendaftaran Berakhir · Penginputan publik ditutup'}
+                            ? `Input formulir dibuka ${scheduleState.openDateFormattedWita} (kecuali Admin)`
+                            : 'Pendaftaran Berakhir · Penginputan publik ditutup (kecuali Admin)'}
                         </span>
                         <button
                           type="button"
@@ -639,32 +650,67 @@ export default function App() {
             </button>
           </div>
 
+          <div className="rounded-xl border border-stone-200/90 bg-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-start sm:items-center gap-2.5">
+              <span
+                className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold shrink-0 ${
+                  scheduleState.phase === 'open'
+                    ? 'bg-emerald-50 text-[#0B4F32] border border-emerald-200'
+                    : scheduleState.phase === 'upcoming'
+                    ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                    : 'bg-red-50 text-red-700 border border-red-200'
+                }`}
+              >
+                {accessTerms.modeBadge}
+              </span>
+              <span className="text-stone-700 leading-relaxed">
+                <strong className="text-[#0B4F32]">{accessTerms.modeTitle}:</strong>{' '}
+                {accessTerms.modeDescription}
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-stone-500 shrink-0">
+              Jadwal WITA: {accessTerms.periodText}
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {config.timeline.map((stage) => {
               const isAdmStage =
                 stage.id === 3 ||
                 stage.title.toLowerCase().includes('adm. psb 300') ||
                 stage.title.toLowerCase().includes('upload adm');
+              const { isEffectiveActive, statusLabel } = getEffectiveTimelineStageStatus(
+                stage,
+                scheduleState
+              );
               return (
                 <div
                   key={stage.id}
                   onClick={() => setModalMode('cek')}
                   className={`group rounded-2xl bg-white p-5 border transition-all cursor-pointer flex flex-col justify-between ${
-                    isAdmStage
+                    isAdmStage && isEffectiveActive
                       ? 'border-[#C59B27] bg-[#FDF8E7]/40 shadow-xs hover:border-[#0B4F32]'
-                      : stage.isActive
+                      : isEffectiveActive
                       ? 'border-[#0B4F32]/40 shadow-xs hover:border-[#0B4F32]'
                       : 'border-stone-200/90 hover:border-stone-300'
                   }`}
                 >
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="w-9 h-9 rounded-xl bg-[#FDF8E7] border border-[#E5C158]/50 flex items-center justify-center">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="w-9 h-9 rounded-xl bg-[#FDF8E7] border border-[#E5C158]/50 flex items-center justify-center shrink-0">
                         {renderTimelineIcon(stage.iconName)}
                       </div>
-                      {stage.isActive && (
-                        <span className="text-[11px] font-bold text-[#0B4F32]">
-                          Tahap Berjalan
+                      {statusLabel && (
+                        <span
+                          className={`text-[11px] font-bold ${
+                            isEffectiveActive
+                              ? 'text-[#0B4F32]'
+                              : statusLabel === 'Belum Dibuka'
+                              ? 'text-amber-700'
+                              : 'text-stone-500'
+                          }`}
+                        >
+                          {statusLabel}
                         </span>
                       )}
                     </div>
@@ -681,7 +727,9 @@ export default function App() {
 
                   {isAdmStage && (
                     <div className="pt-3 mt-3 border-t border-[#E5C158]/50 flex items-center justify-between text-[11px] font-extrabold text-[#0B4F32] group-hover:underline">
-                      <span>Upload di Cek PSB →</span>
+                      <span>
+                        {isEffectiveActive ? 'Upload di Cek PSB →' : 'Lihat Status di Cek PSB →'}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -756,8 +804,12 @@ export default function App() {
                     </span>
                     <span>
                       Pengambilan dan penyerahan formulir pendaftaran dimulai pada tanggal{' '}
-                      <strong className="text-[#0B4F32]">04 Januari 2027 – 28 Februari 2027</strong>{' '}
-                      di kantor Al-Fatihah Pondok Pesantren Trubus Iman.
+                      <strong className="text-[#0B4F32]">
+                        {scheduleState.dateRangeReadableWita}
+                      </strong>{' '}
+                      ({scheduleState.openDateFormattedWita} s.d.{' '}
+                      {scheduleState.closeDateFormattedWita}) secara online atau di kantor Al-Fatihah
+                      Pondok Pesantren Trubus Iman.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
@@ -789,6 +841,18 @@ export default function App() {
                     </span>
                   </li>
                 </ol>
+                <div
+                  className={`mt-2 p-2.5 rounded-xl border text-[11px] leading-relaxed ${
+                    scheduleState.canPublicInput
+                      ? 'bg-emerald-50/70 border-emerald-200 text-[#0B4F32]'
+                      : scheduleState.phase === 'upcoming'
+                      ? 'bg-amber-50/80 border-amber-200 text-amber-900'
+                      : 'bg-red-50/80 border-red-200 text-red-800'
+                  }`}
+                >
+                  <strong>Status Input Online ({accessTerms.modeBadge}):</strong>{' '}
+                  {accessTerms.modeDescription}
+                </div>
               </div>
             </div>
 

@@ -121,7 +121,9 @@ import {
 import {
   toWitaDateTimeLocal,
   fromWitaDateTimeLocal,
-  getRegistrationCountdownState
+  getRegistrationCountdownState,
+  getScheduleAccessTermsSummary,
+  syncConfigWithScheduleDates
 } from '../utils/registrationSchedule';
 import { AdminAnalyticsTab } from './admin/AdminAnalyticsTab';
 import { AdminSelectionTab } from './admin/AdminSelectionTab';
@@ -170,6 +172,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   >('analytics');
 
   const [draftConfig, setDraftConfig] = useState<PSBConfig>(config);
+  const [autoSyncScheduleInfo, setAutoSyncScheduleInfo] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{
     type: 'success' | 'warning' | 'error';
@@ -690,13 +693,34 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
 
+  const applySchedulePatch = (
+    patch: Partial<
+      Pick<PSBConfig, 'registrationOpenDate' | 'registrationCloseDate' | 'isRegistrationOpen'>
+    >,
+    forceText = false
+  ) => {
+    setDraftConfig((prev) => {
+      const next: PSBConfig = { ...prev, ...patch };
+      return autoSyncScheduleInfo || forceText
+        ? syncConfigWithScheduleDates(prev, next, new Date(), { forceSyncText: forceText })
+        : next;
+    });
+  };
+
   const handleSaveConfig = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setSavingConfig(true);
     setSaveMessage(null);
     try {
+      const configToSave = autoSyncScheduleInfo
+        ? syncConfigWithScheduleDates(
+            lastAppliedConfigRef.current || config,
+            draftConfig,
+            new Date()
+          )
+        : draftConfig;
       const result = await updatePSBConfigWithStatus(
-        draftConfig,
+        configToSave,
         passwordInput || DEFAULT_ADMIN_PIN
       );
       lastAppliedConfigRef.current = result.config;
@@ -1956,8 +1980,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       <select
                         value={draftConfig.isRegistrationOpen ? 'open' : 'closed'}
                         onChange={(e) =>
-                          setDraftConfig({
-                            ...draftConfig,
+                          applySchedulePatch({
                             isRegistrationOpen: e.target.value === 'open'
                           })
                         }
@@ -1979,8 +2002,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           value={toWitaDateTimeLocal(draftConfig.registrationOpenDate)}
                           onChange={(e) => {
                             if (!e.target.value) return;
-                            setDraftConfig({
-                              ...draftConfig,
+                            applySchedulePatch({
                               registrationOpenDate: fromWitaDateTimeLocal(e.target.value)
                             });
                           }}
@@ -2003,8 +2025,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           value={toWitaDateTimeLocal(draftConfig.registrationCloseDate)}
                           onChange={(e) => {
                             if (!e.target.value) return;
-                            setDraftConfig({
-                              ...draftConfig,
+                            applySchedulePatch({
                               registrationCloseDate: fromWitaDateTimeLocal(e.target.value)
                             });
                           }}
@@ -2018,9 +2039,32 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                       </div>
                     </div>
 
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/90 border border-[#C59B27]/40 text-xs">
+                      <label className="flex items-center gap-2 font-semibold text-gray-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoSyncScheduleInfo}
+                          onChange={(e) => setAutoSyncScheduleInfo(e.target.checked)}
+                          className="rounded text-[#0B4F32]"
+                        />
+                        <span>
+                          Otomatis perbarui tanggal &amp; ketentuan pada Pengumuman, Alur
+                          Pendaftaran, Mekanisme, &amp; Modal Formulir
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => applySchedulePatch({}, true)}
+                        className="px-2.5 py-1 rounded-lg bg-[#0B4F32]/10 hover:bg-[#0B4F32]/20 text-[#0B4F32] font-bold text-[11px] cursor-pointer"
+                      >
+                        Sinkronkan Teks Jadwal Sekarang
+                      </button>
+                    </div>
+
                     {/* Live Preview of Dashboard Countdown Behavior */}
                     {(() => {
                       const previewState = getRegistrationCountdownState(draftConfig, new Date());
+                      const previewTerms = getScheduleAccessTermsSummary(draftConfig, previewState);
                       const openMs = new Date(draftConfig.registrationOpenDate).getTime();
                       const closeMs = new Date(draftConfig.registrationCloseDate).getTime();
                       const invalidRange = !isNaN(openMs) && !isNaN(closeMs) && closeMs <= openMs;
@@ -2039,10 +2083,14 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                           <div className="p-3 rounded-xl bg-[#06301E] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                             <div className="space-y-0.5">
                               <div className="text-[10px] uppercase tracking-wider text-emerald-200 font-bold">
-                                Preview Tampilan Dashboard Saat Ini ({previewState.countdownLabel})
+                                Preview Tampilan &amp; Ketentuan Saat Ini ({previewState.countdownLabel})
                               </div>
                               <div className="font-mono font-extrabold text-[#E5C158] text-sm">
                                 {previewState.countdownText}
+                              </div>
+                              <div className="text-[11px] text-emerald-100/90">
+                                Info Periode Otomatis: <strong>{previewState.dateRangeReadableWita}</strong>{' '}
+                                · {previewTerms.modeBadge}
                               </div>
                             </div>
                             <span

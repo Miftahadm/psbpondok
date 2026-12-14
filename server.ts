@@ -2158,9 +2158,30 @@ async function triggerAutoWaEvent(
   store.waQueue = [qItem, ...(store.waQueue || [])];
 }
 
+function formatServerWitaDateTime(isoStr?: string): string {
+  if (!isoStr) return '-';
+  const date = new Date(isoStr);
+  if (isNaN(date.getTime())) return '-';
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric'
+  }).format(date);
+  const timePart = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  })
+    .format(date)
+    .replace(/\./g, ':');
+  return `${datePart}, ${timePart} WITA`;
+}
+
 function getPublicRegistrationWindowError(config: any): string | null {
   if (!config?.isRegistrationOpen) {
-    return 'Pendaftaran Berakhir. Penginputan data oleh publik ditutup (hanya Admin yang dapat mengelola data).';
+    return 'Pendaftaran Berakhir. Penginputan dan perubahan data oleh publik saat ini ditutup oleh Panitia (kecuali Admin).';
   }
   const nowMs = Date.now();
   const openMs = config.registrationOpenDate
@@ -2171,10 +2192,12 @@ function getPublicRegistrationWindowError(config: any): string | null {
     : NaN;
 
   if (!isNaN(openMs) && nowMs < openMs) {
-    return 'Waktu mulai pendaftaran belum tiba. Aplikasi saat ini hanya dapat dilihat oleh publik dan belum dapat menerima input data (kecuali Admin).';
+    const openWita = formatServerWitaDateTime(config.registrationOpenDate);
+    return `Waktu mulai pendaftaran belum tiba (dibuka mulai ${openWita}). Aplikasi saat ini hanya dapat dilihat oleh publik dan belum dapat menerima input data (kecuali Admin).`;
   }
   if (!isNaN(closeMs) && nowMs >= closeMs) {
-    return 'Pendaftaran Berakhir. Waktu pendaftaran telah selesai sehingga publik tidak dapat lagi menginput atau mengubah data (kecuali Admin).';
+    const closeWita = formatServerWitaDateTime(config.registrationCloseDate);
+    return `Pendaftaran Berakhir pada ${closeWita}. Waktu pendaftaran telah selesai sehingga publik tidak dapat lagi menginput atau mengubah data (kecuali Admin).`;
   }
   return null;
 }

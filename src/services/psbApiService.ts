@@ -51,7 +51,10 @@ import {
   upsertFirestoreApplicant,
   upsertFirestoreWebVersion
 } from './firestoreSyncService';
-import { getRegistrationCountdownState } from '../utils/registrationSchedule';
+import {
+  getPublicInputRestrictionReason,
+  getRegistrationCountdownState
+} from '../utils/registrationSchedule';
 
 declare const __PSB_BUILD_FINGERPRINT__: string;
 
@@ -1456,14 +1459,15 @@ export async function registerSantriApplicant(
   const latestCfgBundle = await fetchPSBConfigBundle();
   const latestCfg = latestCfgBundle.config;
 
-  if (!adminPassword) {
-    const schedule = getRegistrationCountdownState(latestCfg, new Date());
-    if (!schedule.canPublicInput) {
-      throw new Error(
-        schedule.phase === 'upcoming'
-          ? `Pendaftaran belum dibuka. Pendaftaran dimulai pada ${schedule.openDateFormattedWita}.`
-          : 'Pendaftaran Berakhir. Input data publik telah ditutup.'
-      );
+  const hasStaffBypass = Boolean(
+    adminPassword ||
+      ((adminSession.token || adminSession.adminPassword) &&
+        (adminSession.role === 'admin_utama' || adminSession.role === 'verifikator'))
+  );
+  if (!hasStaffBypass) {
+    const restrictionMsg = getPublicInputRestrictionReason(latestCfg, new Date());
+    if (restrictionMsg) {
+      throw new Error(restrictionMsg);
     }
   }
 
@@ -1631,14 +1635,15 @@ export async function updateSantriApplicant(
   const latestCfgBundle = await fetchPSBConfigBundle();
   const latestCfg = latestCfgBundle.config;
 
-  if (!password) {
-    const schedule = getRegistrationCountdownState(latestCfg, new Date());
-    if (!schedule.canPublicInput) {
-      throw new Error(
-        schedule.phase === 'upcoming'
-          ? `Pendaftaran belum dibuka. Input data publik dimulai pada ${schedule.openDateFormattedWita}.`
-          : 'Pendaftaran Berakhir. Perubahan atau input data publik telah ditutup.'
-      );
+  const hasStaffBypass = Boolean(
+    password ||
+      adminSession.token ||
+      adminSession.adminPassword
+  );
+  if (!hasStaffBypass) {
+    const restrictionMsg = getPublicInputRestrictionReason(latestCfg, new Date());
+    if (restrictionMsg) {
+      throw new Error(restrictionMsg);
     }
   }
 

@@ -1,5 +1,8 @@
 import { PersistenceMetaSummary, PSBConfig } from '../types';
-import { RegistrationCountdownState } from './registrationSchedule';
+import {
+  getScheduleAccessTermsSummary,
+  RegistrationCountdownState
+} from './registrationSchedule';
 import {
   PONDOK_ADM_BSI_NUMBER,
   PONDOK_ADM_BSI_HOLDER
@@ -116,12 +119,8 @@ export function buildDynamicGuideChapters(
   const levelsListText = levels.join(', ');
   const requiredDocsNames = requiredDocs.map((d) => d.label).join(', ');
 
-  const phaseNarration =
-    scheduleState.phase === 'upcoming'
-      ? `Saat ini status jadwal masih menunggu pembukaan pendaftaran pada ${scheduleState.openDateFormattedWita}, sehingga publik hanya dapat melihat informasi dan belum dapat menginput data.`
-      : scheduleState.phase === 'open'
-      ? `Saat ini pendaftaran sedang dibuka hingga ${scheduleState.closeDateFormattedWita}, sehingga calon santri dapat mengisi formulir secara langsung.`
-      : `Saat ini periode pendaftaran telah berakhir pada ${scheduleState.closeDateFormattedWita}, sehingga penginputan data publik otomatis ditutup.`;
+  const accessTerms = getScheduleAccessTermsSummary(config, scheduleState);
+  const phaseNarration = accessTerms.modeDescription;
 
   const chapters: GuideChapter[] = [
     {
@@ -131,11 +130,11 @@ export function buildDynamicGuideChapters(
       shortTitle: '1. Dashboard & WITA',
       badge: 'WITA · Brosur',
       durationSec: 17,
-      narrationText: `Selamat datang di Portal Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Halaman utama dilengkapi jam real-time zona waktu WITA beserta hitung mundur tiga fase otomatis. ${phaseNarration} Di halaman ini juga tersedia ${announcements.length} kartu Pengumuman, rincian biaya dan Brosur Resmi 2027–2028, peta interaktif Google Maps, serta media sosial resmi: ${activeSocials.join(', ')}.`,
+      narrationText: `Selamat datang di Portal Pendaftaran Santri dan Santriwati Baru ${config.institutionName} Tahun Ajaran ${config.academicYear}. Halaman utama dilengkapi jam real-time zona waktu WITA beserta hitung mundur tiga fase otomatis untuk periode ${scheduleState.dateRangeReadableWita}. ${phaseNarration} Di halaman ini juga tersedia ${announcements.length} kartu Pengumuman, rincian biaya dan Brosur Resmi 2027–2028, peta interaktif Google Maps, serta media sosial resmi: ${activeSocials.join(', ')}.`,
       summaryPoints: [
-        `Jadwal WITA Aktif: Mulai ${scheduleState.openDateFormattedWita} s.d. Berakhir ${scheduleState.closeDateFormattedWita} (Status: ${scheduleState.badgeLabel}).`,
-        `Menampilkan ${announcements.length} Pengumuman resmi, Brosur PSB 2027–2028 & rincian biaya.`,
-        `Kanal Media Sosial Resmi aktif: ${activeSocials.join(' · ')}.`
+        `Jadwal WITA Aktif (${scheduleState.badgeLabel}): ${scheduleState.openDateFormattedWita} s.d. ${scheduleState.closeDateFormattedWita}.`,
+        `${accessTerms.modeTitle}.`,
+        `Menampilkan ${announcements.length} Pengumuman resmi, Brosur PSB 2027–2028 & kanal media sosial resmi.`
       ],
       actionLabel: 'Lihat Halaman Dashboard',
       actionType: 'dashboard'
@@ -147,11 +146,11 @@ export function buildDynamicGuideChapters(
       shortTitle: '2. Formulir & Validasi NIK',
       badge: `${levels.length} Jenjang`,
       durationSec: 15,
-      narrationText: `Untuk mendaftar sebagai calon santri atau santriwati baru, klik tombol Pendaftaran PSB pada bagian atas halaman. Pilih jenjang pendidikan yang tersedia yaitu ${levelsListText}, kategori Putra atau Putri, lalu lengkapi biodata sesuai Akta Kelahiran. Sistem secara otomatis memeriksa duplikasi NIK 16 digit agar data bebas ganda.`,
+      narrationText: `Untuk mendaftar sebagai calon santri atau santriwati baru pada periode ${scheduleState.dateRangeReadableWita}, klik tombol Pendaftaran PSB pada bagian atas halaman. Pilih jenjang pendidikan yang tersedia yaitu ${levelsListText}, kategori Putra atau Putri, lalu lengkapi biodata sesuai Akta Kelahiran. Sistem secara otomatis memeriksa duplikasi NIK 16 digit agar data bebas ganda.`,
       summaryPoints: [
-        'Klik tombol "Pendaftaran PSB" pada header aplikasi saat periode pendaftaran dibuka.',
+        `Klik tombol "Pendaftaran PSB" saat periode dibuka (${scheduleState.dateRangeReadableWita}).`,
         `Pilihan jenjang aktif saat ini: ${levelsListText} (Kategori Putra / Putri).`,
-        'Validasi otomatis duplikasi NIK 16 digit & penyimpanan cloud real-time.'
+        'Validasi otomatis duplikasi NIK 16 digit & penyimpanan cloud real-time lintas perangkat.'
       ],
       actionLabel: 'Buka Formulir Pendaftaran PSB',
       actionType: 'pendaftaran'
@@ -227,11 +226,11 @@ export function buildDynamicGuideChapters(
       shortTitle: '7. Edit Formulir Santri',
       badge: 'Pembaruan Data',
       durationSec: 13,
-      narrationText: `Jika ada kekeliruan pengisian biodata atau berkas yang perlu diperbaiki selama masa pendaftaran masih dibuka, klik tombol Edit Formulir di bagian atas layar. Cari data memakai Nomor Pendaftaran atau NIK, lakukan pembaruan biodata maupun unggah ulang berkas, lalu konfirmasi penyimpanan agar arsip di server dan Supabase ikut terbarui.`,
+      narrationText: `Jika ada kekeliruan pengisian biodata atau berkas yang perlu diperbaiki selama masa pendaftaran masih dibuka (${scheduleState.dateRangeReadableWita}), klik tombol Edit Formulir di bagian atas layar. Cari data memakai Nomor Pendaftaran atau NIK, lakukan pembaruan biodata maupun unggah ulang berkas, lalu konfirmasi penyimpanan agar arsip online ikut terbarui.`,
       summaryPoints: [
         'Klik tombol "Edit Formulir" dan cari memakai No. Pendaftaran, NIK, atau WhatsApp.',
         'Perbarui biodata maupun unggah ulang dokumen persyaratan dengan dialog konfirmasi aman.',
-        'Otomatis terkunci ketika masa pendaftaran belum dibuka atau telah berakhir.'
+        `Otomatis terkunci di luar rentang ${scheduleState.openDateFormattedWita} s.d. ${scheduleState.closeDateFormattedWita} (kecuali Admin).`
       ],
       actionLabel: 'Buka Menu Edit Formulir',
       actionType: 'edit'
@@ -239,14 +238,14 @@ export function buildDynamicGuideChapters(
     {
       id: 'panel-admin-manajemen',
       stepNumber: 8,
-      title: 'Panel Admin PSB: Kelola Konten, Pencarian, Ekspor Massal & Versi Web',
-      shortTitle: '8. Admin, Ekspor & Versi Web',
+      title: 'Panel Admin PSB: Kelola Jadwal, Konten, Ekspor Massal & Versi Web',
+      shortTitle: '8. Admin, Jadwal & Versi Web',
       badge: 'Admin Panitia',
       durationSec: 18,
-      narrationText: `Bagi Panitia PSB, klik Logo Pondok Pesantren Trubus Iman di pojok kiri atas lalu masukkan kode keamanan Admin untuk membuka Panel Administrasi. Panitia dapat mengatur waktu mulai dan berakhir hitung mundur WITA, Galeri, Pengumuman, kolom Formulir, Profil, Media Sosial, serta Google Maps. Pada tab Data Santri, tersedia fitur pencarian cepat, filter multi-kriteria, paginasi tabel, verifikasi pembayaran adm 300 dan input rekening BSI-VA, ekspor massal ke Excel dan PDF, serta menu Versi Web yang mencatat seluruh riwayat pembaruan dan perubahan aplikasi secara otomatis.`,
+      narrationText: `Bagi Panitia PSB, klik Logo Pondok Pesantren Trubus Iman di pojok kiri atas lalu masukkan kode keamanan Admin untuk membuka Panel Administrasi. Setiap perubahan tanggal hitung mundur WITA oleh Admin otomatis memperbarui status akses publik, pengumuman, alur tahapan, serta mekanisme pendaftaran secara langsung di semua perangkat. Panitia juga dapat mengelola formulir, profil, media sosial, Google Maps, verifikasi pembayaran adm 300, ekspor massal Excel dan PDF, serta memantau Versi Web.`,
       summaryPoints: [
         'Klik Logo Pesantren di pojok kiri atas header dan masukkan Kode Keamanan Admin Panitia PSB.',
-        'Kelola jadwal hitung mundur WITA, Galeri, Pengumuman, Formulir, Sosmed, Maps & tab Versi Web (riwayat update aplikasi).',
+        'Perubahan tanggal hitung mundur WITA otomatis menyinkronkan ketentuan teknis & info jadwal di seluruh web.',
         'Tabel Santri dilengkapi Pencarian, Filter multi-kriteria, Paginasi, serta Ekspor Massal Excel (.xls) & PDF.'
       ],
       actionLabel: 'Buka Panel Admin PSB',
